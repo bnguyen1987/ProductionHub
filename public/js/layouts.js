@@ -1335,18 +1335,24 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
   const yb = y0 + H + 18;
   if (lp.length) {
     // top: size of each length panel
-    const dimRow = (yl, label, edit = false) => lp.forEach((v, i) => {
-      const a = X(scores[i]), b = X(scores[i + 1]), lab = label(i), w = lab.length * 6.2 + 6, narrow = b - a < w + 4;
+    // label(i) = [inches, mm or ''], dir = -1 for the top row (spare room above), +1 for the bottom row (below)
+    const dimRow = (yl, label, edit = false, dir = -1) => lp.forEach((v, i) => {
+      const a = X(scores[i]), b = X(scores[i + 1]), cx = (a + b) / 2, [inch, mmL] = label(i);
+      const full = inch + (mmL ? ` (${mmL})` : ''), wOf = (s2) => s2.length * 6.2 + 6, room = b - a - 4;
       o.push(arrow(a + 0.5, b - 0.5, yl, INK));
       const g0 = edit ? `<g class="ls-dimedit" data-edit="lp:${i}">` : '', g1 = edit ? '</g>' : '';
-      if (narrow) o.push(g0 + t(i === 0 ? a - 3 : b + 3, yl + 3.5, lab, { size: 10, weight: 700, anchor: i === 0 ? 'end' : 'start' }) + g1);
-      else o.push(g0 + `<rect x="${((a + b) / 2 - w / 2).toFixed(1)}" y="${(yl - 7).toFixed(1)}" width="${w.toFixed(1)}" height="13" fill="#fff"/>` + t((a + b) / 2, yl + 3.5, lab, { size: 10, weight: 700 }) + g1);
+      const onLine = (s2) => `<rect x="${(cx - wOf(s2) / 2).toFixed(1)}" y="${(yl - 7).toFixed(1)}" width="${wOf(s2).toFixed(1)}" height="13" fill="#fff"/>` + t(cx, yl + 3.5, s2, { size: 10, weight: 700 });
+      const off = (s2, k, sz = 10) => t(cx, yl + 3.5 + dir * 11 * k, s2, { size: sz, weight: sz === 10 ? 700 : 400 });
+      if (wOf(full) <= room) o.push(g0 + onLine(full) + g1); // fits on the arrow
+      else if (i === 0) o.push(g0 + t(a - 3, yl + 3.5, full, { size: 10, weight: 700, anchor: 'end' }) + g1); // first (glue tab): outside on the left
+      else if (wOf(inch) <= room) o.push(g0 + onLine(inch) + (mmL ? off(`(${mmL})`, 1, 9) : '') + g1); // narrow: mm just outside
+      else o.push(g0 + off(inch, 1) + (mmL ? off(`(${mmL})`, dir < 0 ? 1 : 2, 9).replace(/x="([\d.]+)"/, (m0, x) => `x="${(+x + (dir < 0 ? wOf(inch) / 2 + 14 : 0)).toFixed(1)}"`) : '') + g1); // very narrow: beside the line
     });
     scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 - 18}" x2="${X(sc).toFixed(1)}" y2="${y0 - 3}" stroke="${INK}" stroke-width=".8"/>`));
-    dimRow(y0 - 10, (i) => f(lp[i]) + (mmOn ? ` (${mm(lp[i])})` : ''), true); // the top row can be clicked to change a panel
+    dimRow(y0 - 10, (i) => [f(lp[i]), mmOn ? String(mm(lp[i])) : ''], true, -1); // the top row can be clicked to change a panel
     // bottom: running total at the end of each panel, centered under that panel (same layout as the top row)
     scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 + H + 3}" x2="${X(sc).toFixed(1)}" y2="${y0 + H + 18}" stroke="${INK}" stroke-width=".8"/>`));
-    dimRow(y0 + H + 11, (i) => f(scores[i + 1]) + (mmOn ? ` (${mm(scores[i + 1])})` : ''));
+    dimRow(y0 + H + 11, (i) => [f(scores[i + 1]), mmOn ? String(mm(scores[i + 1])) : ''], false, 1);
   }
   const blankNote = isFinite(bl) && bl > 0 && lp.length && !near(bl, totL) ? ` (blank ${f(bl)})` : '';
   o.push(t((x0 + x1) / 2, yb + 24, lp.length ? `${f(totL)} scored length${blankNote}` : isFinite(bl) && bl > 0 ? `${f(bl)} blank length` : '', { size: 10.5, weight: 600 }));
