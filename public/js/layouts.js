@@ -169,9 +169,9 @@ function setSpace(p, side, v, idx = sel) {
 // plates and hand holes both have a typed Width and Length
 const hasW = (p) => p.kind === 'plate' || p.kind === 'hole';
 const isHinge = (p) => p.kind === 'hole' && p.hole === 'hinge';
-// Stretch a logo to its plate box only when that changes its shape a little; a big stretch (e.g. a wide logo
+// Stretch a logo to fill its plate box (Width x Length); only a huge stretch (e.g. a wide logo
 // turned sideways into a tall box) smears it, so then it keeps its own shape
-const fitsShape = (ir, w, h) => { if (!ir || !(w > 0) || !(h > 0)) return false; const k = (h / w) / ir; return k > 0.6 && k < 1.67; };
+const fitsShape = (ir, w, h) => { if (!ir || !(w > 0) || !(h > 0)) return false; const k = (h / w) / ir; return k > 0.25 && k < 4; /* up to 4x fills the plate; more (e.g. a wrong Turn) would smear it */ };
 const angleOf = (p) => (((+p.turn || 0) + (p.flip ? 180 : 0)) % 360 + 360) % 360;
 function setAngle(p, a) { p.turn = ((+a % 360) + 360) % 360; p.flip = false; }
 const TURNS = [[0, 'Upright'], [90, 'Sideways ↓'], [180, 'Upside down'], [270, 'Sideways ↑']];
