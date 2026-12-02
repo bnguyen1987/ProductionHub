@@ -4,8 +4,8 @@ import { checkAll, estimateBlank, runHours, slitterCheck, SPEC_REV } from './ord
 const STYLES = ['RSC', 'HSC', 'FOL', 'DST', 'Tube', 'Die Cut', 'Sheet', 'Other'];
 const STYLE_LABEL = { Tube: 'Scored tube' };
 const FLUTES = ['E', 'B', 'C', 'BC', 'A', 'SF'];
-const EMPTY = { customer: '', part: '', style: 'RSC', L: '', W: '', D: '', sheetW: '', sheetL: '', flute: 'C', grade: '', colors: '0', qty: '', up: '1', rule: '', handholes: '', upMode: 'piece', notes: '' };
-let o;
+const EMPTY = { customer: '', part: '', spec: '', style: 'RSC', L: '', W: '', D: '', sheetW: '', sheetL: '', flute: 'C', grade: '', colors: '0', qty: '', up: '1', rule: '', handholes: '', upMode: 'piece', notes: '' };
+let o, saved = [], listAll = false, lastVerdict = '';
 
 export function render(view) {
   o = { ...EMPTY, ...(loadForm('order') || {}) };
@@ -28,6 +28,7 @@ export function render(view) {
           <div class="row">
             <div class="field"><label>Customer</label><input type="text" data-f="customer"></div>
             <div class="field"><label>Part / design #</label><input type="text" data-f="part"></div>
+            <div class="field"><label>Spec #</label><input type="text" data-f="spec" placeholder="if known"></div>
           </div>
           <div class="lbl" style="margin:2px 0 6px">Style</div>
           <div class="seg" id="oStyle" style="margin-bottom:12px">${STYLES.map((s) => `<button type="button" data-k="${s}">${STYLE_LABEL[s] || s}</button>`).join('')}</div>
@@ -58,7 +59,16 @@ export function render(view) {
             <div class="field"><label>Hand holes</label><select data-f="handholes"><option value="">No</option><option value="yes">Yes</option></select></div>
             <div class="field" style="flex:2"><label>Notes</label><input type="text" data-f="notes" placeholder="anything special"></div>
           </div>
-          <div class="btn-row" style="margin-top:12px"><button class="btn ghost" type="button" id="oReset">Start new order</button></div>
+          <div class="btn-row" style="margin-top:12px;align-items:center">
+            <input type="text" id="oName" placeholder="Your name" aria-label="Your name" style="max-width:170px">
+            <button class="btn" type="button" id="oSave">Save check</button>
+            <button class="btn ghost" type="button" id="oReset">Start new order</button></div>
+          <div id="oSaveMsg" style="margin-top:8px"></div>
+        </section>
+        <section class="card">
+          <h2>Saved checks</h2>
+          <input type="search" id="oFind" placeholder="Search customer, part # or Spec #" aria-label="Search saved checks" style="margin-bottom:8px">
+          <div id="oList" class="lay-list"><div class="hint">Loading…</div></div>
         </section>
       </div>
       <div class="stack">
@@ -70,7 +80,11 @@ export function render(view) {
   $$('#oStyle button').forEach((b) => b.addEventListener('click', () => { o.style = b.dataset.k; run(); }));
   $$('#oFlute button').forEach((b) => b.addEventListener('click', () => { o.flute = b.dataset.k; run(); }));
   $$('#oUpSeg button').forEach((b) => b.addEventListener('click', () => { o.upMode = b.dataset.k; run(); }));
-  $('#oReset').addEventListener('click', () => { o = { ...EMPTY }; $$('[data-f]').forEach((el) => (el.value = o[el.dataset.f])); $('#oAiMsg').innerHTML = ''; $('#oFile').classList.add('hidden'); run(); });
+  $('#oName').value = loadForm('order_name') || '';
+  $('#oSave').addEventListener('click', saveCheck);
+  $('#oFind').addEventListener('input', paintList);
+  loadList();
+  $('#oReset').addEventListener('click', () => { $('#oSaveMsg').innerHTML = ''; o = { ...EMPTY }; $$('[data-f]').forEach((el) => (el.value = o[el.dataset.f])); $('#oAiMsg').innerHTML = ''; $('#oFile').classList.add('hidden'); run(); });
   setupDrop($('#oDrop'), readQuote);
   run();
 }
@@ -95,7 +109,8 @@ function run() {
 
   const box = $('#oResult');
   if (!(sheetW > 0 && sheetL > 0)) {
-    box.innerHTML = '<h2>Can we run it?</h2><p class="hint" style="margin:0">Upload a quote, or enter the sheet size (or box L × W × D for RSC/HSC/FOL).</p>';
+    lastVerdict = '';
+    box.innerHTML = `<h2>Can we run it?</h2>${createdLine()}<p class="hint" style="margin:0">Upload a quote, or enter the sheet size (or box L × W × D for RSC/HSC/FOL).</p>`;
     return;
   }
   const up = Math.max(1, parseInt(o.up, 10) || 1), qty = Math.max(0, Math.floor(+o.qty || 0));
@@ -111,7 +126,9 @@ function run() {
       ? `<div class="alert warn"><b>Maybe.</b> ${warn.length} machine${warn.length > 1 ? 's' : ''} could run it with conditions. Read the notes below.</div>`
       : '<div class="alert err"><b>No.</b> None of the machines can run this as entered.</div>';
 
+  lastVerdict = pass.length ? `Yes: ${pass[0].machine.name}` : warn.length ? `Maybe: ${warn.length} machine(s) with conditions` : 'No machine can run it';
   box.innerHTML = `<h2>Can we run it?</h2>
+    ${createdLine()}
     ${verdict}
     ${slit ? `<div class="alert info" style="margin-top:10px"><b>Small order:</b> about ${fmtNum(slit.sqft)} sq ft, under 2,000 sq ft. Policy: run it on the slitter from stock sheets${slit.fits.length ? ` (${slit.fits.map((s) => `#${s.id} ${esc(s.name)}`).join(' or ')})` : ''}.${slit.under12 ? ' Anything under 12" goes to the bandsaw.' : slit.fits.length ? '' : ' Sheet is over the slitter limits (80" × 142").'} Check the Stock Sheet tab for a sheet to cut from.</div>` : ''}    <dl class="kv" style="margin:12px 0">
       <dt>${up > 1 && (o.upMode || 'piece') === 'piece' ? 'Piece (blank)' : 'Sheet'}</dt><dd>${fmtIn(sheetW)} × ${fmtIn(sheetL)}${up > 1 ? ` · ${up}-up` : ''}${estimated ? ' <span class="pill warn">estimated</span>' : ''}</dd>
@@ -142,6 +159,9 @@ function run() {
     }).join('')}
     <p class="note" style="margin:12px 0 0">Checks sheet size, flute, print colors, panel sizes, inches of rule, number-up and machine minimums against the machine spec sheets (${SPEC_REV}). It does not check die board size, tooling on hand, or schedule capacity. Run time = quantity at the DPR standard speed plus standard setup. Setup times are estimates; shifts are counted as 8 hours.</p>`;
 }
+
+// who made this saved check (empty for a check that has not been saved)
+const createdLine = () => (o.createdBy ? `<p class="hint" style="margin:0 0 8px">Created by ${esc(o.createdBy)}${o.updatedBy && o.updatedBy !== o.createdBy ? ` · last saved by ${esc(o.updatedBy)}` : ''}</p>` : '');
 
 // 2.25 → "2 hr 15 min"
 function dur(h) {
@@ -178,4 +198,55 @@ async function readQuote(file) {
   } catch (e) {
     msg.innerHTML = `<div class="alert err">${esc(e.message)}</div>`;
   }
+}
+
+// ---- saved checks ----
+async function saveCheck() {
+  const msg = $('#oSaveMsg'), name = $('#oName').value.trim();
+  if (!name) { msg.innerHTML = '<div class="alert warn">Type your name first.</div>'; $('#oName').focus(); return; }
+  if (!o.customer && !o.part && !o.spec) { msg.innerHTML = '<div class="alert warn">Add a customer, part # or Spec # first.</div>'; return; }
+  saveForm('order_name', name);
+  if (!o.id) o.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  msg.innerHTML = '<div class="alert info"><span class="spinner"></span> Saving…</div>';
+  try {
+    const r = await api('/api/orders?id=' + encodeURIComponent(o.id), { method: 'PUT', body: JSON.stringify({ ...o, verdict: lastVerdict, updatedBy: name }) });
+    o.createdBy = r.check.createdBy; o.updatedBy = r.check.updatedBy;
+    run();
+    msg.innerHTML = '<div class="alert ok">Saved. Anyone can open it from Saved checks.</div>';
+    loadList();
+  } catch (e) { msg.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
+}
+async function loadList() {
+  try { saved = (await api('/api/orders')).checks || []; } catch (e) { const b = $('#oList'); if (b) b.innerHTML = `<div class="alert warn">${esc(e.message)}</div>`; return; }
+  paintList();
+}
+function paintList() {
+  const box = $('#oList'); if (!box) return;
+  const q = $('#oFind').value.trim().toLowerCase().replace(/^(spec|part)\s*#?\s*|^#\s*/, '');
+  const rows = saved.filter((x) => !q || [x.spec, x.part, x.customer].join(' ').toLowerCase().includes(q));
+  if (!rows.length) { box.innerHTML = `<div class="hint">${saved.length ? 'Nothing matches.' : 'No saved checks yet.'}</div>`; return; }
+  const SHOW = 3, cut = !q && !listAll && rows.length > SHOW;
+  box.innerHTML = rows.slice(0, cut ? SHOW : 100).map((x) => `<div class="lay-item">
+      <div><b>${x.spec ? 'Spec # ' + esc(x.spec) + ' · ' : ''}${esc(x.customer || 'No customer')}</b>
+        <div class="hint">${[x.part && 'Part # ' + x.part, x.style, x.verdict].filter(Boolean).map(esc).join(' · ')}</div>
+        <div class="hint">${x.createdBy && x.createdBy !== x.updatedBy ? `Created by ${esc(x.createdBy)} · last saved by ` : x.createdBy ? 'Created by ' : ''}${esc(x.updatedBy || '')}${x.updatedAt ? ' · ' + new Date(x.updatedAt).toLocaleDateString() : ''}</div></div>
+      <div class="btn-row"><button type="button" class="btn small" data-oopen="${esc(x.id)}">Open</button><button type="button" class="btn small ghost danger" data-orm="${esc(x.id)}" aria-label="Delete">✕</button></div>
+    </div>`).join('') + (cut ? `<button type="button" class="btn small ghost" id="oListAll" style="margin-top:6px">Show all ${rows.length} saved checks</button>`
+      : !q && listAll && rows.length > SHOW ? `<button type="button" class="btn small ghost" id="oListAll" style="margin-top:6px">Show only the last ${SHOW}</button>` : '');
+  if ($('#oListAll')) $('#oListAll').onclick = () => { listAll = !listAll; paintList(); };
+  $$('[data-oopen]', box).forEach((b) => b.onclick = async () => {
+    try {
+      const { check } = await api('/api/orders?id=' + encodeURIComponent(b.dataset.oopen));
+      o = { ...EMPTY, ...check };
+      $$('[data-f]').forEach((el) => (el.value = o[el.dataset.f] ?? ''));
+      $('#oAiMsg').innerHTML = ''; $('#oFile').classList.add('hidden');
+      run();
+      $('#oSaveMsg').innerHTML = `<div class="alert info">Opened ${esc(o.customer || 'the check')}. Save again to update it.</div>`;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) { alert(e.message); }
+  });
+  $$('[data-orm]', box).forEach((b) => b.onclick = async () => {
+    if (!confirm('Delete this saved check?')) return;
+    try { await api('/api/orders?id=' + encodeURIComponent(b.dataset.orm), { method: 'DELETE' }); if (o.id === b.dataset.orm) { delete o.id; delete o.createdBy; delete o.updatedBy; } loadList(); } catch (e) { alert(e.message); }
+  });
 }

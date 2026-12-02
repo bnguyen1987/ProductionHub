@@ -214,6 +214,10 @@ export const ES = {
   'Before you print': 'Antes de imprimir', 'Go back and fix': 'Regresar y corregir', 'Print anyway': 'Imprimir así', 'No Spec # on the sheet.': 'La hoja no tiene Spec #.', 'No Plate # on the sheet.': 'La hoja no tiene Grabado #.',
   '+ From library / Plate #': '+ De biblioteca / Grabado #', 'Find by Plate #': 'Buscar por Grabado #', Find: 'Buscar', 'Looking…': 'Buscando…', 'Add all (same spots)': 'Agregar todos (mismo lugar)',
   'Put every plate from that sheet on this one, in the same panels and spots': 'Poner todos los grabados de esa hoja en esta, en los mismos paneles y lugares',
+  'Save check': 'Guardar revisión', 'Saved checks': 'Revisiones guardadas', 'Search customer, part # or Spec #': 'Buscar cliente, parte # o Spec #', 'Spec #': 'Spec #', 'if known': 'si se sabe',
+  'Type your name first.': 'Primero escriba su nombre.', 'Add a customer, part # or Spec # first.': 'Primero agregue cliente, parte # o Spec #.', 'Saving…': 'Guardando…',
+  'Saved. Anyone can open it from Saved checks.': 'Guardado. Cualquiera lo puede abrir en Revisiones guardadas.', 'No saved checks yet.': 'Aún no hay revisiones guardadas.', 'Nothing matches.': 'Nada coincide.',
+  'Delete this saved check?': '¿Borrar esta revisión guardada?', 'No machine can run it': 'Ninguna máquina lo puede correr',
   Turn: 'Girar', 'Turn 90°': 'Girar 90°', Upright: 'Derecho', 'Sideways ↓': 'De lado ↓', 'Sideways ↑': 'De lado ↑',
   '(Upright)': '(Derecho)', '(Sideways ↓)': '(De lado ↓)', '(Upside down)': '(Al revés)', '(Sideways ↑)': '(De lado ↑)',
   'Turn the copy a quarter turn (upright → sideways ↓ → upside down → sideways ↑)': 'Girar el texto un cuarto de vuelta (derecho → de lado ↓ → al revés → de lado ↑)',
@@ -664,6 +668,8 @@ export const ES = {
 
 // Whole lines with numbers or names in them (first match wins).
 export const PATTERNS = [
+  [/^Show all (\d+) saved checks$/, 'Mostrar las $1 revisiones guardadas'],
+  [/^Opened (.+)\. Save again to update it\.$/, 'Se abrió $1. Guarde de nuevo para actualizarla.'],
   [/^Created by (.+?) · last saved by (.+)$/, 'Creado por $1 · guardado por $2'],
   [/^Created by (.+)$/, 'Creado por $1'],
   [/^No saved sheet has Plate # (.+)\. Check the number, or add the plate by hand\.$/, 'Ninguna hoja guardada tiene el Grabado # $1. Revise el número o agregue el grabado a mano.'],
