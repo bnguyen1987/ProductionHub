@@ -74,7 +74,7 @@ export default async (req: Request) => {
       const { blobs: list } = await blobs.list({ prefix: "l/" });
       const layouts = (await Promise.all(list.map(async (b) => {
         const v: any = await blobs.get(b.key, { type: "json" });
-        return v ? { id: b.key.slice(2), customer: v.customer, fileNo: v.fileNo, specNo: v.specNo, plateNo: v.plateNo, design: v.design, style: v.style, updatedBy: v.updatedBy, updatedAt: v.updatedAt } : null;
+        return v ? { id: b.key.slice(2), customer: v.customer, fileNo: v.fileNo, specNo: v.specNo, plateNo: v.plateNo, design: v.design, style: v.style, createdBy: v.createdBy || "", updatedBy: v.updatedBy, updatedAt: v.updatedAt } : null;
       }))).filter(Boolean).sort((a: any, b: any) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
       return Response.json({ layouts });
     }
@@ -106,6 +106,15 @@ export default async (req: Request) => {
       const updatedBy = s(b.updatedBy, 80);
       if (!updatedBy) return Response.json({ error: "Your name is required" }, { status: 400 });
       const prev: any = await blobs.get("l/" + id, { type: "json" });
+      // who made the sheet: kept from the first save; older sheets take the oldest saved version's name
+      let createdBy = s(prev?.createdBy, 80), createdAt = s(prev?.createdAt, 40);
+      if (prev && !createdBy) {
+        const { blobs: vl } = await blobs.list({ prefix: "v/" + id + "/" });
+        const first = vl.map((x) => x.key).sort()[0];
+        const v: any = first ? await blobs.get(first, { type: "json" }) : null;
+        createdBy = s((v || prev).updatedBy, 80); createdAt = s((v || prev).updatedAt, 40);
+      }
+      if (!prev) { createdBy = updatedBy; createdAt = new Date().toISOString(); }
       if (prev) {
         // keep the previous save as a version, then trim to the last few
         await blobs.setJSON("v/" + id + "/" + String(Date.now()).padStart(13, "0"), prev);
@@ -116,7 +125,7 @@ export default async (req: Request) => {
       // a new scan replaces the old one: the page uploads the new files right after this save
       let originals = prev && Array.isArray(prev.originals) ? prev.originals : [];
       if (b.newOriginals) { await delPrefix(blobs, "o/" + id + "/"); originals = []; }
-      const doc = { ...clean(b), originals, updatedBy, updatedAt: new Date().toISOString() };
+      const doc = { ...clean(b), originals, createdBy, createdAt, updatedBy, updatedAt: new Date().toISOString() };
       await blobs.setJSON("l/" + id, doc);
       return Response.json({ layout: { id, ...doc } });
     }

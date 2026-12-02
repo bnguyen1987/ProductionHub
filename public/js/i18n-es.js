@@ -664,6 +664,8 @@ export const ES = {
 
 // Whole lines with numbers or names in them (first match wins).
 export const PATTERNS = [
+  [/^Created by (.+?) · last saved by (.+)$/, 'Creado por $1 · guardado por $2'],
+  [/^Created by (.+)$/, 'Creado por $1'],
   [/^No saved sheet has Plate # (.+)\. Check the number, or add the plate by hand\.$/, 'Ninguna hoja guardada tiene el Grabado # $1. Revise el número o agregue el grabado a mano.'],
   [/^Found Plate # (.+) but those sheets have no plates on them yet\.$/, 'Se encontró el Grabado # $1 pero esas hojas no tienen grabados todavía.'],
   [/^Added (\d+) plate\(s\) in the same spots\. Check them against this sheet's panels\.$/, 'Se agregaron $1 grabado(s) en el mismo lugar. Revíselos con los paneles de esta hoja.'],

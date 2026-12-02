@@ -1185,7 +1185,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   const allT = Array.isArray(d.detailTexts) ? d.detailTexts : d.detailText ? [d.detailText] : [];
   const dtexts = allT.map((x, k) => ({ x: String(x || ''), k })).filter((o) => o.x.trim()).slice(0, 4);
   const changes = d.changes.split('\n').map((x) => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean);
-  const head2 = [d.specNo && `Spec # ${esc(d.specNo)}`, d.fileNo && `File # ${esc(d.fileNo)}`, `<span data-edit="revDate">Revised ${esc(d.revDate) || '—'}</span>`].filter(Boolean).join('&nbsp; | &nbsp;');
+  const head2 = [d.specNo && `Spec # ${esc(d.specNo)}`, d.fileNo && `File # ${esc(d.fileNo)}`, d.createdBy && `Created by ${esc(d.createdBy)}`, `<span data-edit="revDate">Revised ${esc(d.revDate) || '—'}</span>`].filter(Boolean).join('&nbsp; | &nbsp;');
   return `<div class="lsheet${opt.print ? ' ls-print' : ''}">
     <div class="ls-top"><div class="ls-title">PRINT LAYOUT SHEET</div><div class="ls-co">GoldenWest Packaging Group&nbsp; | &nbsp;Ontario, CA${head2 ? `<br>${head2}` : ''}</div></div>
     <div class="ls-grid">
@@ -1760,7 +1760,7 @@ async function save() {
     const { orig, originals, ...body } = L;
     const pending = origFiles.slice();
     const r = await api('/api/layouts?id=' + encodeURIComponent(L.id), { method: 'PUT', body: JSON.stringify({ ...body, newOriginals: pending.length > 0, updatedBy: name }) });
-    L.originals = r.layout.originals || [];
+    L.originals = r.layout.originals || []; L.createdBy = r.layout.createdBy || L.createdBy || ''; L.createdAt = r.layout.createdAt || L.createdAt || ''; update();
     // store the original scan(s) with it, one file per request
     let kept = 0, skipped = [];
     for (let i = 0; i < pending.length; i++) {
@@ -1800,7 +1800,7 @@ function paintList() {
   box.innerHTML = rows.slice(0, cut ? SHOW : 100).map((x) => `
     <div class="lay-item">
       <div><b>${x.specNo ? 'Spec # ' + esc(x.specNo) + ' · ' : ''}${esc(x.customer || 'No customer')}</b><div class="hint">${[x.plateNo && 'Plate # ' + x.plateNo, !x.specNo && x.fileNo && 'File # ' + x.fileNo, x.design, x.style].filter(Boolean).map(esc).join(' · ')}</div>
-        <div class="hint">${esc(x.updatedBy || '')}${x.updatedAt ? ' · ' + new Date(x.updatedAt).toLocaleDateString() : ''}</div></div>
+        <div class="hint">${x.createdBy && x.createdBy !== x.updatedBy ? `Created by ${esc(x.createdBy)} · last saved by ` : x.createdBy ? 'Created by ' : ''}${esc(x.updatedBy || '')}${x.updatedAt ? ' · ' + new Date(x.updatedAt).toLocaleDateString() : ''}</div></div>
       <div class="btn-row"><button type="button" class="btn small" data-open="${esc(x.id)}">Open</button><button type="button" class="btn small ghost danger" data-rm="${esc(x.id)}" aria-label="Delete">✕</button></div>
     </div>`).join('') + (cut ? `<button type="button" class="btn small ghost" id="lListAll" style="margin-top:6px">Show all ${rows.length} saved layouts</button>`
       : !q && listAll && rows.length > SHOW ? `<button type="button" class="btn small ghost" id="lListAll" style="margin-top:6px">Show only the last ${SHOW}</button>` : '');
