@@ -129,7 +129,9 @@ function renderHome(view) {
       ${PAGES.map((p) => `<a class="home-card" href="#${p.id}"><span class="ic">${ICONS[p.id]}</span><h3>${p.title}</h3><p>${p.desc}</p></a>`).join('')}
     </div>
     <div id="newRequests"></div><div id="cleanupDue"></div>
-    <div class="latest card" id="latestHandoff"><h2>Latest shift handoff</h2><div class="hint"><span class="spinner"></span> Loading…</div></div>`;
+    <div class="latest card" id="latestHandoff"><h2>Latest shift handoff</h2><div class="hint"><span class="spinner"></span> Loading…</div></div>
+    <div class="latest card" id="activity"><h2>Recent activity</h2><div class="hint"><span class="spinner"></span> Loading…</div></div>`;
+  loadActivity();
   Promise.all([api('/api/cleanup'), api('/api/cleanup?schedule').catch(() => ({ plan: [] })), import('./cleanupdata.js')]).then(([{ entries }, { plan }, d]) => {
     const st = d.CLEANUP_MACHINES.map((m) => ({ m, s: d.machineStatus(m, entries, plan) }));
     const over = st.filter((x) => x.s.key === 'over').length;
@@ -163,6 +165,22 @@ function renderHome(view) {
     const box = $('#latestHandoff');
     if (box) box.innerHTML = '<h2>Latest shift handoff</h2><p class="hint">Could not load right now.</p>';
   });
+}
+
+// Recent activity: who saved what across the site in the last 3 days, grouped Today / Yesterday / date
+function loadActivity(showAll = false) {
+  api('/api/activity?days=3').then(({ items }) => {
+    const box = $('#activity'); if (!box) return;
+    if (!items || !items.length) { box.innerHTML = '<h2>Recent activity</h2><p class="hint" style="margin:0">Nothing saved in the last 3 days.</p>'; return; }
+    const day = (iso) => { const d = new Date(iso), t = new Date(), y = new Date(Date.now() - 864e5); const k = d.toDateString(); return k === t.toDateString() ? 'Today' : k === y.toDateString() ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' }); };
+    const list = showAll ? items : items.slice(0, 10);
+    let last = '';
+    box.innerHTML = `<h2>Recent activity</h2><ul class="act-list">${list.map((x) => {
+      const g = day(x.at), head = g !== last ? `<li class="act-day">${esc(g)}</li>` : ''; last = g;
+      return head + `<li><span class="act-time">${esc(new Date(x.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</span><span class="act-what"><b>${esc(x.who)}</b> ${esc(x.what)}</span><a class="act-go" href="#${esc(x.tab)}" aria-label="Open">›</a></li>`;
+    }).join('')}</ul>${!showAll && items.length > 10 ? `<button type="button" class="btn small ghost" id="actMore">Show all ${items.length}</button>` : ''}`;
+    const more = $('#actMore'); if (more) more.onclick = () => loadActivity(true);
+  }).catch(() => { const box = $('#activity'); if (box) box.innerHTML = '<h2>Recent activity</h2><p class="hint" style="margin:0">Could not load right now.</p>'; });
 }
 
 window.addEventListener('hashchange', route);

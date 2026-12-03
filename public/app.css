@@ -590,3 +590,12 @@ details.fold[open]{padding-bottom:16px}
 .lay-pfind input{flex:1;min-width:0}
 .lay-pf-group{margin-top:8px}
 .lay-pf-group .lay-lib-head .btn{white-space:nowrap;flex:0 0 auto}
+
+/* Home: recent activity */
+.act-list{list-style:none;margin:0;padding:0}
+.act-list li{display:flex;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line)}
+.act-list li.act-day{border:0;padding:10px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.act-time{flex:0 0 64px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.act-what{flex:1;min-width:0;overflow-wrap:anywhere}
+.act-go{flex:0 0 auto;text-decoration:none;font-size:20px;line-height:1;padding:0 4px}
+#activity .btn{margin-top:8px}

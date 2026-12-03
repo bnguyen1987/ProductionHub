@@ -13,6 +13,12 @@ export function render(view) {
       <summary><h2>Clean-up schedule</h2><span class="hint" id="schedSum"></span></summary>
       <div id="schedCard"><div class="hint"><span class="spinner"></span> Loading…</div></div>
     </details>
+    <details class="card fold" data-fold="export">
+      <summary><h2>Download records (Excel)</h2></summary>
+      <p style="margin:0 0 10px">One Excel file with every saved print layout and order check: Spec #, Plate #, customer, who created it and when, who saved it last, and the order check answer.</p>
+      <button class="btn primary" type="button" id="xlsBtn">Download Excel</button>
+      <div id="xlsMsg" style="margin-top:8px"></div>
+    </details>
     <details class="card fold" data-fold="qrReq">
       <summary><h2>QR code · Change requests</h2></summary>
       <p class="hint" style="margin:0 0 12px">Print a poster and post it where people will scan it. Each code opens the page straight away (the access code is needed the first time on each phone).</p>
@@ -47,6 +53,7 @@ export function render(view) {
   $('#foldOpen', view).addEventListener('click', () => folders.forEach((d) => (d.open = true)));
   $('#foldClose', view).addEventListener('click', () => folders.forEach((d) => (d.open = false)));
   loadSchedule();
+  $('#xlsBtn', view).addEventListener('click', downloadRecords);
   $('#qrReq', view).addEventListener('click', async () => (await import('./requests.js')).printQr());
   const cl = () => import('./cleanup.js');
   $('#qrAll', view).addEventListener('click', async () => (await cl()).printQr(CLEANUP_MACHINES));
@@ -168,4 +175,27 @@ function printSchedule() {
     ${rows.map((p) => { const m = monthOf(p.date), head = m !== month ? `<tr><td colspan="4" style="background:#eef5f2;font-weight:700">${m}</td></tr>` : ''; month = m;
       return `${head}<tr><td>${dayName(p.date)} ${fmtD(p.date)}</td><td>${p.shift}</td><td>${esc(machinesText(p.machines))}</td><td>${esc(p.note || '')}</td></tr>`; }).join('')}
     </table>`);
+}
+
+// ---- Download records: saved print layouts + order checks in one .xlsx ----
+async function downloadRecords() {
+  const msg = $('#xlsMsg');
+  msg.innerHTML = '<div class="alert info"><span class="spinner"></span> Getting the records…</div>';
+  try {
+    const [{ layouts = [] }, { checks = [] }, { xlsxBlob }] = await Promise.all([api('/api/layouts'), api('/api/orders').catch(() => ({ checks: [] })), import('./xlsx-lite.js')]);
+    const d = (iso) => { if (!iso) return ''; const t = new Date(iso); return isNaN(t) ? '' : t.toLocaleString([], { year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit' }); };
+    const num = (v) => (v !== '' && v != null && isFinite(+v) ? +v : v || '');
+    const L = [['Spec #', 'Plate #', 'Customer', 'Style', 'Size', 'Board', 'File #', 'Design #', 'Revised', 'Created by', 'Created', 'Last saved by', 'Last saved']]
+      .concat(layouts.map((x) => [x.specNo || '', x.plateNo || '', x.customer || '', x.style || '', x.size || '', x.board || '', x.fileNo || '', x.design || '', x.revDate || '', x.createdBy || '', d(x.createdAt), x.updatedBy || '', d(x.updatedAt)]));
+    const O = [['Spec #', 'Customer', 'Part #', 'Style', 'Sheet W', 'Sheet L', 'Flute', 'Grade', 'Colors', 'Quantity', 'Answer', 'Created by', 'Created', 'Last saved by', 'Last saved']]
+      .concat(checks.map((x) => [x.spec || '', x.customer || '', x.part || '', x.style || '', x.sheetW || '', x.sheetL || '', x.flute || '', x.grade || '', num(x.colors), num(x.qty), x.verdict || '', x.createdBy || '', d(x.createdAt), x.updatedBy || '', d(x.updatedAt)]));
+    const blob = xlsxBlob([
+      { name: 'Print Layouts', rows: L, widths: [10, 10, 26, 9, 18, 14, 10, 10, 11, 18, 18, 18, 18] },
+      { name: 'Order Checks', rows: O, widths: [10, 26, 12, 9, 9, 9, 7, 12, 7, 10, 30, 18, 18, 18, 18] },
+    ]);
+    const a = document.createElement('a'), t0 = new Date(), today = `${t0.getFullYear()}-${String(t0.getMonth() + 1).padStart(2, '0')}-${String(t0.getDate()).padStart(2, '0')}`;
+    a.href = URL.createObjectURL(blob); a.download = `Production Hub records ${today}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    msg.innerHTML = `<div class="alert ok">Downloaded: ${layouts.length} print layout${layouts.length === 1 ? '' : 's'} and ${checks.length} order check${checks.length === 1 ? '' : 's'}.</div>`;
+  } catch (e) { msg.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
 }

@@ -34,7 +34,7 @@ export default async (req: Request) => {
       const { blobs: list } = await blobs.list({ prefix: "c/" });
       const checks = (await Promise.all(list.slice(0, 500).map(async (b) => {
         const v: any = await blobs.get(b.key, { type: "json" });
-        return v ? { id: b.key.slice(2), customer: v.customer, part: v.part, spec: v.spec, style: v.style, verdict: v.verdict, createdBy: v.createdBy, updatedBy: v.updatedBy, updatedAt: v.updatedAt } : null;
+        return v ? { id: b.key.slice(2), customer: v.customer, part: v.part, spec: v.spec, style: v.style, verdict: v.verdict, qty: v.qty, flute: v.flute, grade: v.grade, colors: v.colors, sheetW: v.sheetW, sheetL: v.sheetL, createdBy: v.createdBy, createdAt: v.createdAt, updatedBy: v.updatedBy, updatedAt: v.updatedAt } : null;
       }))).filter(Boolean).sort((a: any, b: any) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
       return Response.json({ checks });
     }
