@@ -219,6 +219,62 @@ const DIE_STYLES = [
   ['rte', 'Reverse Tuck End', TUCK],
   ['ttab', 'Tuck Top Auto Bottom', TUCK],
 ];
+// ---- the die-cut box drawn from its style: which panels are there (the rest is cut away), which edges fold ----
+// x / y = the panel names along the box length / width as the style gives them; xi / yi = their place, n = how many
+const SH_MAILER = (dust) => ({ has: (x, y) => ['Front', 'Bottom', 'Back'].includes(y) || (y === 'Lid' && (x === 'Length' || (dust && x === 'End'))) || (y === 'Tuck' && x === 'Length'), foldX: () => true, foldY: (x) => x === 'Length', round: (x, y) => y === 'Tuck' });
+const SH_CROSS = { has: (x, y) => x === 'Length' || y === 'Width', foldX: () => true, foldY: () => true };
+const SH_SLOT = { has: (x, y) => x !== 'Glue tab' || y === 'Depth', foldX: (y) => y === 'Depth', foldY: () => true, taper: (x) => x === 'Glue tab' };
+// tuck end cartons: panel 1 (after the glue tab) carries the top closure + tuck; the bottom is on panel 1 (straight), 3 (reverse) or all (auto bottom)
+const SH_TUCK = (bot) => ({
+  has: (x, y, xi, yi, nx) => { const k = xi; if (y === 'Depth') return true; if (x === 'Glue tab') return false;
+    if (yi === 1) return k !== 3; if (yi === 0) return k === 1;
+    if (yi === 3) return bot === 'all' ? true : k !== (bot === 1 ? 3 : 1); if (yi === 4) return bot !== 'all' && k === bot; return false; },
+  foldX: (y) => y === 'Depth', foldY: () => true, round: (x, y) => y === 'Tuck', taper: (x) => x === 'Glue tab' });
+const DIE_SHAPES = { retf: SH_MAILER(false), retfd: SH_MAILER(true), rett: SH_MAILER(false), rettd: SH_MAILER(true), ret: SH_CROSS, rst: SH_CROSS, rerst: SH_CROSS,
+  dst: SH_CROSS, klik: SH_CROSS, gif: { has: () => true, foldX: (y) => y === 'Width', foldY: () => true, diag: (x, y) => x === 'End' && y === 'Side' }, hsc: SH_SLOT, rsc: SH_SLOT, ste: SH_TUCK(1), rte: SH_TUCK(3), ttab: SH_TUCK('all') };
+// SVG of the box's outline: cut lines solid, folds dashed, cut-away parts grey
+function shapeSvg(d, R, scores, X, INK, DASH) {
+  const sh = DIE_SHAPES[d.shape], cn = d.colNames, rn = d.rowNames, nC = cn.length, nR = rn.length;
+  if (!sh) return '';
+  // the x (length) names run across or down, as the panels were filled in; count x / y places from the glue-tab end
+  const xy = (j, i) => { const xs = d.shapeSwap ? rn : cn, ys = d.shapeSwap ? cn : rn, xi0 = d.shapeSwap ? i : j, yi = d.shapeSwap ? j : i;
+    const xi = xs[0] === 'Glue tab' || !xs.includes('Glue tab') ? xi0 : xs.length - 1 - xi0;
+    return [xs[xi0], ys[yi], xi, yi, xs.length]; };
+  const has = (j, i) => j >= 0 && i >= 0 && j < nC && i < nR && sh.has(...xy(j, i));
+  // an edge between two cells that are both there: fold, or a slit cut between flaps
+  const foldAcross = (j, i) => { const [x, y] = xy(j, i); return d.shapeSwap ? sh.foldY(x) : sh.foldX(y); }; // between columns j-1 | j
+  const foldDown = (j, i) => { const [x, y] = xy(j, i); return d.shapeSwap ? sh.foldX(y) : sh.foldY(x); }; // between rows i-1 | i
+  const o = [], L1 = (a, b, c2, e, cut) => o.push(`<line x1="${a.toFixed(1)}" y1="${b.toFixed(1)}" x2="${c2.toFixed(1)}" y2="${e.toFixed(1)}" stroke="${INK}" ${cut ? 'stroke-width="1.6"' : DASH}/>`);
+  for (let i = 0; i < nR; i++) for (let j = 0; j < nC; j++) {
+    const xa = X(scores[j]), xb = X(scores[j + 1]), ya = R[i].y, yb = R[i].y + R[i].h, [x, y] = xy(j, i);
+    if (!has(j, i)) { o.push(`<rect x="${xa.toFixed(1)}" y="${ya.toFixed(1)}" width="${(xb - xa).toFixed(1)}" height="${(yb - ya).toFixed(1)}" fill="#eef0f3"/>`); continue; }
+    const cutT = !has(j, i - 1), cutB = !has(j, i + 1), cutL = !has(j - 1, i), cutR = !has(j + 1, i);
+    const r = sh.round && sh.round(x, y) ? Math.min(xb - xa, yb - ya) * 0.35 : 0;
+    const tp = sh.taper && sh.taper(x) ? Math.min(10, (d.shapeSwap ? xb - xa : yb - ya) * 0.25) : 0;
+    if (r || tp) { // one outline path for a rounded tuck or a tapered glue tab
+      const P = (cx, cy) => `${cx.toFixed(1)} ${cy.toFixed(1)}`;
+      if (tp && !d.shapeSwap) { const outer = cutL ? xa : xb, inner = cutL ? xb : xa;
+        o.push(`<path d="M${P(inner, ya)} L${P(outer, ya + tp)} L${P(outer, yb - tp)} L${P(inner, yb)}" fill="#fff" stroke="${INK}" stroke-width="1.6"/>`); L1(inner, ya, inner, yb, false); continue; }
+      else if (tp) { const outer = cutT ? ya : yb, inner = cutT ? yb : ya;
+        o.push(`<path d="M${P(xa, inner)} L${P(xa + tp, outer)} L${P(xb - tp, outer)} L${P(xb, inner)}" fill="#fff" stroke="${INK}" stroke-width="1.6"/>`); L1(xa, inner, xb, inner, false); continue; }
+      else {
+        const c = { tl: cutT && cutL, tr: cutT && cutR, br: cutB && cutR, bl: cutB && cutL };
+        o.push(`<path d="M${P(xa + (c.tl ? r : 0), ya)} L${P(xb - (c.tr ? r : 0), ya)}${c.tr ? ` Q${P(xb, ya)} ${P(xb, ya + r)}` : ''} L${P(xb, yb - (c.br ? r : 0))}${c.br ? ` Q${P(xb, yb)} ${P(xb - r, yb)}` : ''} L${P(xa + (c.bl ? r : 0), yb)}${c.bl ? ` Q${P(xa, yb)} ${P(xa, yb - r)}` : ''} L${P(xa, ya + (c.tl ? r : 0))}${c.tl ? ` Q${P(xa, ya)} ${P(xa + r, ya)}` : ''} Z" fill="none" stroke="${INK}" stroke-width="1.6"/>`);
+        // its attached side is a fold: white out the solid line, then dashed
+        const W2 = (a, b, c2, e) => { o.push(`<line x1="${a.toFixed(1)}" y1="${b.toFixed(1)}" x2="${c2.toFixed(1)}" y2="${e.toFixed(1)}" stroke="#fff" stroke-width="3"/>`); L1(a, b, c2, e, false); };
+        if (!cutT) W2(xa, ya, xb, ya); if (!cutB) W2(xa, yb, xb, yb); if (!cutL) W2(xa, ya, xa, yb); if (!cutR) W2(xb, ya, xb, yb);
+        continue;
+      }
+    }
+    // each edge once: top and left from this cell (or the outline), bottom / right only on the outside
+    if (cutT) L1(xa, ya, xb, ya, true); else L1(xa, ya, xb, ya, !foldDown(j, i));
+    if (cutL) L1(xa, ya, xa, yb, true); else L1(xa, ya, xa, yb, !foldAcross(j, i));
+    if (cutB) L1(xa, yb, xb, yb, true);
+    if (cutR) L1(xb, ya, xb, yb, true);
+    if (sh.diag && sh.diag(x, y)) { const cxx = (xa + xb) / 2 > X(scores[Math.floor(nC / 2)]) ? xa : xb, cyy = (ya + yb) / 2 > R[Math.floor(nR / 2)].y ? ya : yb; L1(cxx, cyy, cxx === xa ? xb : xa, cyy === ya ? yb : ya, false); }
+  }
+  return o.join('');
+}
 const dieStyleName = (k) => (DIE_STYLES.find((x) => x[0] === k) || [])[1] || '';
 // "19 1/2 x 14 x 3" → [19.5, 14, 3]
 function parseLWD(sz) {
@@ -262,7 +318,14 @@ function boxView(d) {
   const rows = nums(c.widthPanels), multi = g.uL * g.uW > 1;
   const rn = String(d.boxRowNames || '').split('|'), cn = String(d.boxColNames || '').split('|');
   c.rowNames = own && rn.length === rows.length ? rn : null; c.colNames = own && cn.length === nums(c.lengthPanels).length ? cn : null;
-  if (d.dieImg) { c.toScale = true; c.bgImg = d.dieImg; } // the real die shape behind the box, so it is drawn to scale
+  // a box style with its panel names: draw the box's own shape (cut lines, folds, cut-away corners) to scale.
+  // Panels typed by hand (no names) and a die drawing: the drawing behind the box instead.
+  const st = DIE_STYLES.find((x) => x[0] === d.dieStyle);
+  if (st && DIE_SHAPES[d.dieStyle] && c.rowNames && c.colNames) {
+    const xs = st[2](1, 1, 1).x.map(([n]) => n).sort().join('|');
+    c.shape = d.dieStyle; c.shapeSwap = c.colNames.slice().sort().join('|') !== xs; c.toScale = true;
+    c.glueTab = 'off'; c.slots = 'off'; c.flapEnds = '';
+  } else if (d.dieImg) { c.toScale = true; c.bgImg = d.dieImg; }
   c.estNote = own && d.boxEst === 'yes' && d.dieStyle ? `${dieStyleName(d.dieStyle)} panels estimated from ${String(d.size || '').trim() || 'the box size'} - check against the die` : '';
   c.plates = (d.plates || []).map((p0) => {
     const p = { ...p0 }, cy = sW * (0.5 + (+p.dy || 0)) - tW, st = pin(p.start);
@@ -1559,7 +1622,8 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     });
   });
   const ends = rowEnds(d, rows.length, lp, X, x0, x1, tab);
-  if (tab) {
+  if (d.shape) o.push(shapeSvg(d, R, scores, X, INK, DASH));
+  else if (tab) {
     o.push(`<path d="M${xg.toFixed(1)} ${y0}H${x1}V${yE}H${xg.toFixed(1)}V${bB.toFixed(1)}L${x0} ${(bB - tp).toFixed(1)}V${(bT + tp).toFixed(1)}L${xg.toFixed(1)} ${bT.toFixed(1)}Z" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>`);
     if (xg - x0 >= 9 && bB - bT > 40) o.push(t((x0 + xg) / 2 + 2.5, (bT + bB) / 2, jointName(d) + ' TAB', { size: 6.5, weight: 700, fill: '#555', tr: `rotate(-90 ${((x0 + xg) / 2 + 2.5).toFixed(1)} ${((bT + bB) / 2).toFixed(1)})` }));
   } else if (!ends.any) o.push(`<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${H}" fill="none" stroke="${INK}" stroke-width="1.6"/>`);
@@ -1587,6 +1651,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     o.push(`<text x="${(vert ? lx + 3.5 : lx).toFixed(1)}" y="${ly.toFixed(1)}" font-size="10" font-weight="700" fill="${LE}" text-anchor="middle"${vert ? ` transform="rotate(${le === 'left' ? -90 : 90} ${lx.toFixed(1)} ${ly.toFixed(1)})"` : ''}>${le === 'top' ? '▲ LEAD EDGE ▲' : le === 'bottom' ? '▼ LEAD EDGE ▼' : 'LEAD EDGE'}</text>`);
   }
   R.slice(1).forEach((r, i) => { // fold between two rows, only where both rows are there (the rest is the outline)
+    if (d.shape) return; // drawn with the box's shape
     const a = Math.max(xg, ends.L[i], ends.L[i + 1]), b = Math.min(x1, ends.R[i], ends.R[i + 1]);
     o.push(`<line x1="${a.toFixed(1)}" y1="${r.y.toFixed(1)}" x2="${b.toFixed(1)}" y2="${r.y.toFixed(1)}" stroke="${INK}" ${DASH}/>`);
     // slots in the end flaps (first and last length panel), cut along the fold between the rows
@@ -1609,6 +1674,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     });
   });
   scores.slice(1, -1).forEach((sc) => {
+    if (d.shape) return;
     const x = X(sc).toFixed(1);
     if (!tab && !slotsOn) { o.push(`<line x1="${x}" y1="${y0}" x2="${x}" y2="${yE}" stroke="${INK}" ${DASH}/>`); return; }
     R.forEach((r, i) => o.push(flap.has(i) && slotsOn
