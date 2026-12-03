@@ -194,6 +194,62 @@ function syncDiePanels() {
   L.printPanels = [1];
   L.plates.forEach((p) => { p.panel = 1; });
 }
+// ---- die-cut box styles: panel sizes from L x W x D (an estimate until checked against the die) ----
+// x = the panels along the box length (L), y = along the width (W). flex = the panels that take up whatever is left
+// to match the die blank (tucks, lock tabs, glue tabs), so the panels add up to the die size.
+const ROLL = (L, D, t, mid) => [['Tab', t], ['Roll-in', D], [mid, D], ['Length', L], [mid, D], ['Roll-in', D], ['Tab', t]];
+const ROLLW = (W, D, t) => [['Tab', t], ['Roll-in', D], ['Side', D], ['Width', W], ['Side', D], ['Roll-in', D], ['Tab', t]];
+const MAILER = (L, W, D) => ({ x: ROLL(L, D, 1, 'End'), fx: [0, 6], y: [['Front', D], ['Bottom', W], ['Back', D], ['Lid', W], ['Tuck', 1.5]], fy: [4] });
+const TRAY = (L, W, D) => ({ x: [['End', D], ['Length', L], ['End', D]], fx: [0, 2], y: [['Side', D], ['Width', W], ['Side', D]], fy: [0, 2] });
+const TUCK = (L, W, D) => ({ x: [['Glue tab', 0.75], ['Length', L], ['Width', W], ['Length', L], ['Width', W]], fx: [0], y: [['Tuck', 0.75], ['Top', W], ['Depth', D], ['Bottom', W], ['Tuck', 0.75]], fy: [0, 4] });
+const DIE_STYLES = [
+  ['retf', 'Roll End Lock Front (mailer)', MAILER],
+  ['retfd', 'Roll End Lock Front with Dust Flaps', MAILER],
+  ['rett', 'Roll End Tuck Tray', MAILER],
+  ['rettd', 'Roll End Tuck Tray with Dust Flap', MAILER],
+  ['ret', 'Roll End Tray', (L, W, D) => ({ x: ROLL(L, D, 1, 'End'), fx: [0, 6], y: [['Side', D], ['Width', W], ['Side', D]], fy: [0, 2] })],
+  ['rst', 'Roll Side Tray', (L, W, D) => ({ x: [['End', D], ['Length', L], ['End', D]], fx: [0, 2], y: ROLLW(W, D, 1), fy: [0, 6] })],
+  ['rerst', 'Roll End Roll Side Tray', (L, W, D) => ({ x: ROLL(L, D, 1, 'End'), fx: [0, 6], y: ROLLW(W, D, 1), fy: [0, 6] })],
+  ['dst', 'Design Style Tray', TRAY],
+  ['klik', 'KlikLock Design Style Tray', TRAY],
+  ['gif', 'Glued-in Fold Tray', TRAY],
+  ['hsc', 'Half Slotted Container (HSC)', (L, W, D) => ({ x: [['Glue tab', 1.25], ['Length', L], ['Width', W], ['Length', L], ['Width', W]], fx: [0], y: [['Depth', D], ['Flap', W / 2]], fy: [1] })],
+  ['rsc', 'Regular Slotted Container (RSC)', (L, W, D) => ({ x: [['Glue tab', 1.25], ['Length', L], ['Width', W], ['Length', L], ['Width', W]], fx: [0], y: [['Flap', W / 2], ['Depth', D], ['Flap', W / 2]], fy: [0, 2] })],
+  ['ste', 'Straight Tuck End', TUCK],
+  ['rte', 'Reverse Tuck End', TUCK],
+  ['ttab', 'Tuck Top Auto Bottom', TUCK],
+];
+const dieStyleName = (k) => (DIE_STYLES.find((x) => x[0] === k) || [])[1] || '';
+// "19 1/2 x 14 x 3" → [19.5, 14, 3]
+function parseLWD(sz) {
+  const a = String(sz || '').replace(/["”]/g, '').split(/\s*[x×X*]\s*/).map((v) => pin(v));
+  return a.length >= 3 && a.slice(0, 3).every((v) => isFinite(v) && v > 0) ? a.slice(0, 3) : null;
+}
+// one side's panels, stretched or shrunk in its flex panels to add up to the die size (to the 1/16)
+function fitSide(seq, flex, die) {
+  const r16 = (v) => Math.round(v * 16) / 16, vals = seq.map(([, v]) => r16(v));
+  if (!(die > 0)) return { vals, ok: true };
+  const left = die - vals.reduce((a, b) => a + b, 0), per = r16(left / flex.length), out = vals.slice();
+  flex.forEach((i, k) => { out[i] = k === flex.length - 1 ? r16(vals[i] + left - per * (flex.length - 1)) : r16(vals[i] + per); });
+  return flex.every((i) => out[i] >= 0.25) && Math.abs(per) <= 3 ? { vals: out, ok: true } : { vals, ok: false }; /* off by more than 3" a panel: wrong style or size, keep the plain sizes */
+}
+// fill the die-cut box's own panels (picture 2) from the box style and SIZE; quiet = no messages (AI read)
+function fillBoxPanels(quiet = false) {
+  const st = DIE_STYLES.find((x) => x[0] === L.dieStyle), lwd = parseLWD(L.size);
+  if (!st) { if (!quiet) flashMsg('Pick the box style first.'); return false; }
+  if (!lwd) { if (!quiet) flashMsg('Type the box size (L x W x D) at the top first, e.g. 19 1/2 x 14 x 3.'); return false; }
+  const sp = st[2](...lwd), sum2 = (q) => q.reduce((a, [, v]) => a + v, 0), g = dieGeom();
+  // the side with the box length runs across the die length, unless the other way matches the die blank better
+  const sx = sum2(sp.x), sy = sum2(sp.y), dL = g.dL, dW = g.dW;
+  const swap = dL > 0 && dW > 0 && Math.abs(sy - dL) + Math.abs(sx - dW) < Math.abs(sx - dL) + Math.abs(sy - dW);
+  const cols = swap ? [sp.y, sp.fy] : [sp.x, sp.fx], rows = swap ? [sp.x, sp.fx] : [sp.y, sp.fy];
+  const c = fitSide(cols[0], cols[1], dL), r = fitSide(rows[0], rows[1], dW);
+  L.boxLengthPanels = c.vals.map(fx).join(', '); L.boxWidthPanels = r.vals.map(fx).join(', ');
+  L.boxColNames = cols[0].map(([n]) => n).join('|'); L.boxRowNames = rows[0].map(([n]) => n).join('|');
+  L.boxEst = 'yes'; L.boxPrintPanels = [];
+  if (!quiet) flashMsg(c.ok && r.ok ? 'Box panels filled in from the style. They are an estimate: check them against the die.' : 'Box panels filled in, but they do not add up to the die blank size. Check the style, the box size and the die blank.');
+  return true;
+}
 // die-cut: the printed sheet is drawn to scale in the left part of the drawing (picture 1); the die-cut box goes beside it (picture 2)
 const DIE_PX = 420;
 const dieScale = (totL, totW, drawH = 270) => Math.min(DIE_PX / totL, (drawH * 1.3) / totW);
@@ -204,6 +260,9 @@ function boxView(d) {
   const own = nums(d.boxWidthPanels).length && nums(d.boxLengthPanels).length;
   const c = { ...d, dieCut: '', widthPanels: own ? d.boxWidthPanels : fx(g.dW || 1), lengthPanels: own ? d.boxLengthPanels : fx(g.dL || 1), printPanels: own ? (d.boxPrintPanels || []) : [1], blankW: fx(g.dW), blankL: fx(g.dL) };
   const rows = nums(c.widthPanels), multi = g.uL * g.uW > 1;
+  const rn = String(d.boxRowNames || '').split('|'), cn = String(d.boxColNames || '').split('|');
+  c.rowNames = own && rn.length === rows.length ? rn : null; c.colNames = own && cn.length === nums(c.lengthPanels).length ? cn : null;
+  c.estNote = own && d.boxEst === 'yes' && d.dieStyle ? `${dieStyleName(d.dieStyle)} panels estimated from ${String(d.size || '').trim() || 'the box size'} - check against the die` : '';
   c.plates = (d.plates || []).map((p0) => {
     const p = { ...p0 }, cy = sW * (0.5 + (+p.dy || 0)) - tW, st = pin(p.start);
     if (multi && (cy > g.dW + 0.01 || (isFinite(st) && st - tL > g.dL - 0.01))) return null; // on another die piece
@@ -357,10 +416,19 @@ export function render(v) {
               <div class="field"><label>Lead edge</label><select data-die="leadEdge"><option value="top">Top</option><option value="bottom">Bottom</option><option value="left">Left</option><option value="right">Right</option></select></div>
               <div class="field"><label>Die #</label><input type="text" data-die="dieNo"></div>
             </div>
+            <div class="row">
+              <div class="field"><label>Box style</label><select data-die="dieStyle"><option value="">– pick –</option>${DIE_STYLES.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></div>
+              <div class="field" style="align-self:end"><button type="button" class="btn small" id="lBoxFill" title="Panel sizes from the box style and the box size (L x W x D)">Fill box panels from style</button></div>
+            </div>
+            <div class="row">
+              <div class="field"><label>Box panels down, top to bottom (picture 2)</label><input type="text" data-die="boxWidthPanels" placeholder="3, 14, 3, 14, 1 5/8"></div>
+              <div class="field"><label>Box panels across, left to right (picture 2)</label><input type="text" data-die="boxLengthPanels" placeholder="1, 3, 3, 19 1/2, 3, 3, 1"></div>
+            </div>
+            <p class="hint" id="lBoxInfo" style="margin:-2px 0 8px"></p>
             <div class="btn-row" style="align-items:center"><button type="button" class="btn small" id="lSheetAuto" title="Sheet = die blanks + 1 inch (1/2 inch on each side)">Sheet = dies + 1"</button>
               <label class="btn small">Die drawing (photo or PDF)<input type="file" accept="image/*,application/pdf" hidden id="lDieImg"></label>
               <button type="button" class="btn small" id="lDieTurn" title="Turn the die drawing a quarter turn so its length runs left to right">Turn drawing 90°</button><button type="button" class="btn small ghost danger" id="lDieImgDel">Remove drawing</button><span class="hint" id="lDieInfo"></span></div>
-            <p class="hint" style="margin:6px 0 0">Print is placed and measured from the sheet edges. The die drawing shows behind each blank.</p>
+            <p class="hint" style="margin:6px 0 0">Picture 1 = the printed sheet, measured from the sheet edges. Picture 2 = the die-cut box, measured from its scores.</p>
           </div>
           <div id="lPanelBox">
           <div class="field"><label>Panel scores across the width, top to bottom</label><input type="text" data-l="widthPanels" placeholder="4 7/8, 9 11/16, 4 15/16, 9 11/16, 4 7/8"></div>
@@ -410,6 +478,7 @@ export function render(v) {
     catch (err) { alert(err.message || 'Could not read that file.'); }
   };
   $('#lDieImgDel').onclick = () => { L.dieImg = ''; paintDie(); update(); };
+  $('#lBoxFill').onclick = () => { if (fillBoxPanels()) { paintDie(); update(); } };
   $('#lDieTurn').onclick = async () => { if (L.dieImg) { L.dieImg = await turnImg(L.dieImg); update(); } };
   // Hand hole: starts 3 3/4" × 1 1/4" (a common size, change it), centred in the 2nd length panel of the middle row, toward the top
   $('#lAddHole').onclick = () => {
@@ -694,6 +763,9 @@ function paintDie() {
   const g = dieGeom();
   $('#lDieInfo').textContent = (L.dieImg ? 'Die drawing added. ' : '') + (g.ok ? `Trim: ${fmtIn(g.trimL)} each end, ${fmtIn(g.trimW)} top and bottom.` : '');
   $('#lDieImgDel').hidden = !L.dieImg;
+  const sumOf = (k) => nums(L[k]).reduce((a, b) => a + b, 0), bw = sumOf('boxWidthPanels'), bl = sumOf('boxLengthPanels');
+  const off = (bw && g.dW && Math.abs(bw - g.dW) > 1 / 32) || (bl && g.dL && Math.abs(bl - g.dL) > 1 / 32);
+  $('#lBoxInfo').innerHTML = !bw && !bl ? 'No box panels yet: pick the style and fill them, or type them in.' : `<span>Box panels add up to ${fmtIn(bw)} × ${fmtIn(bl)}.</span>${off ? ' <b style="color:#b45309">Not the die blank size.</b>' : ''}${L.boxEst === 'yes' ? ' <span>Estimate from the style: check against the die.</span>' : ''}`;
 }
 function onInput(e) {
   const t = e.target;
@@ -708,6 +780,7 @@ function onInput(e) {
     const k = t.dataset.die; L[k] = t.value;
     if (['dieW', 'dieL', 'upL', 'upW'].includes(k) && L.sheetAuto !== 'no') autoSheet();
     if (k === 'sheetW' || k === 'sheetL') L.sheetAuto = 'no';
+    if (k === 'boxWidthPanels' || k === 'boxLengthPanels') L.boxEst = ''; // typed by hand: no longer an estimate
     syncDiePanels(); paintDie(); update(); return;
   }
   if (t.dataset.l) { L[t.dataset.l] = t.value; if (t.dataset.l === 'widthPanels') paintPP(); update(); return; }
@@ -1272,6 +1345,9 @@ async function readLayout(input) {
       if (!L.widthPanels && pin(L.dieW) > 0) L.widthPanels = L.dieW; // no panels shown: the blank is one panel
       if (!L.lengthPanels && pin(L.dieL) > 0) L.lengthPanels = L.dieL;
       setDieCut(true);
+      // the drawing shows only the blank: estimate the box's own panels from the style (picture 2)
+      if (DIE_STYLES.some((x) => x[0] === r.die_style) && nums(L.boxWidthPanels).length <= 1 && nums(L.boxLengthPanels).length <= 1) { L.dieStyle = r.die_style; fillBoxPanels(true); }
+      else if (DIE_STYLES.some((x) => x[0] === r.die_style)) L.dieStyle = r.die_style;
     }
     L.orig = Object.fromEntries(TRACK.map(([k]) => [k, L[k]]));
     fill();
@@ -1502,6 +1578,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     if (wp.length && !DC) {
       o.push(`<g class="ls-dimedit" data-edit="wp:${i}"><rect x="${x0 - 52}" y="${(r.m - 7).toFixed(1)}" width="40" height="14" fill="#fff" fill-opacity="0"/>${t(x0 - 14, r.m + 3.5, f(rows[i]), { anchor: 'end', size: 10, weight: 700 })}${mmOn ? t(x0 - 14, r.m + 15, `(${mm(rows[i])})`, { anchor: 'end', size: 9 }) : ''}</g>`);
       o.push(`<line x1="${x0 - 7}" y1="${(r.y + 1.5).toFixed(1)}" x2="${x0 - 7}" y2="${(r.y + r.h - 1.5).toFixed(1)}" stroke="${INK}" stroke-width=".8" marker-start="url(#${uid}lak)" marker-end="url(#${uid}lak)"/>`);
+      if (d.rowNames && d.rowNames[i] && r.h >= 26) o.push(t(x0 - 14, r.m + (mmOn ? 26 : 15), d.rowNames[i], { anchor: 'end', size: 8.5, fill: '#6b7c93' }));
       o.push(`<line x1="${x0 - 11}" y1="${r.y.toFixed(1)}" x2="${x0 - 3}" y2="${r.y.toFixed(1)}" stroke="${INK}" stroke-width=".8"/>`);
     }
     o.push(`<line x1="${x1 + 4}" y1="${r.y.toFixed(1)}" x2="${x1 + 14}" y2="${r.y.toFixed(1)}" stroke="${INK}"/>`);
@@ -1545,6 +1622,9 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       dimRow(y0 + H + 11, (i) => [f(scores[i + 1]), mmOn ? String(mm(scores[i + 1])) : ''], false, 1);
     }
   }
+  // die-cut box (picture 2): each length panel's name just inside the top edge, where it fits
+  if (d.colNames) lp.forEach((v, i) => { const a = X(scores[i]), b = X(scores[i + 1]), nm = d.colNames[i] || ''; if (nm && nm.length * 4.6 + 4 <= b - a) o.push(t((a + b) / 2, y0 + 10, nm, { size: 8, fill: '#6b7c93' })); });
+  if (d.estNote) o.push(t((x0 + x1) / 2, yb + 37, d.estNote, { size: 8.5, fill: '#a05a00' }));
   const blankNote = isFinite(bl) && bl > 0 && lp.length && !near(bl, totL) ? ` (blank ${f(bl)})` : '';
   if (DC) o.push(t((x0 + x1) / 2, yb + 24, dg.ok ? `Sheet ${f(dg.sW)} × ${f(dg.sL)} · ${dg.uW * dg.uL}-up · measured from the sheet edges` : 'Die-cut sheet: type the die blank size and the sheet size', { size: 10.5, weight: 600 }));
   else o.push(t((x0 + x1) / 2, yb + 24, lp.length ? `${f(totL)} scored length${blankNote}` : isFinite(bl) && bl > 0 ? `${f(bl)} blank length` : '', { size: 10.5, weight: 600 }));
@@ -1728,7 +1808,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   }
 
   const mk = (id, c) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="${c}"/></marker>`;
-  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + 36}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}</defs>${o.join('')}</svg>`;
+  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + (d.estNote ? 44 : 36)}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}</defs>${o.join('')}</svg>`;
 }
 
 // maxRight: the label must end left of this x (keeps it off the blue top/bottom number beside the plate)
