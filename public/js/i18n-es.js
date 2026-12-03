@@ -221,6 +221,13 @@ export const ES = {
   'Recent activity': 'Actividad reciente', 'Nothing saved in the last 3 days.': 'Nada guardado en los últimos 3 días.', Today: 'Hoy', Yesterday: 'Ayer',
   'Download records (Excel)': 'Descargar registros (Excel)', 'Download Excel': 'Descargar Excel', 'Getting the records…': 'Obteniendo los registros…',
   'One Excel file with every saved print layout and order check: Spec #, Plate #, customer, who created it and when, who saved it last, and the order check answer.': 'Un archivo de Excel con cada diseño de impresión y revisión de pedido guardados: Spec #, Grabado #, cliente, quién lo creó y cuándo, quién lo guardó al final y la respuesta de la revisión.',
+  'Die-cut sheet': 'Lámina troquelada', '(printed on a press or flexo, then die cut on the Marumatsu)': '(se imprime en prensa o flexo y luego se troquela en la Marumatsu)',
+  'Die blank width (in)': 'Ancho del troquelado (pulg)', 'Die blank length (in)': 'Largo del troquelado (pulg)', 'Number up across the length': 'Piezas a lo largo', 'Number up across the width': 'Piezas a lo ancho',
+  'Sheet width (in)': 'Ancho de la lámina (pulg)', 'Sheet length (in)': 'Largo de la lámina (pulg)', 'Lead edge': 'Borde de entrada', Left: 'Izquierda', Right: 'Derecha', 'Die #': 'Troquel #',
+  'Sheet = dies + 1"': 'Lámina = troqueles + 1"', 'Die drawing (photo or PDF)': 'Dibujo del troquel (foto o PDF)', 'Turn drawing 90°': 'Girar dibujo 90°', 'Remove drawing': 'Quitar dibujo',
+  'Print is placed and measured from the sheet edges. The die drawing shows behind each blank.': 'La impresión se coloca y se mide desde los bordes de la lámina. El dibujo del troquel se ve detrás de cada pieza.',
+  'Sheet = die blanks + 1 inch (1/2 inch on each side)': 'Lámina = piezas + 1 pulgada (1/2 pulgada por lado)', 'Turn the die drawing a quarter turn so its length runs left to right': 'Girar el dibujo un cuarto de vuelta para que el largo vaya de izquierda a derecha',
+  'Type the die blank width and length first.': 'Primero escriba el ancho y largo del troquelado.', 'Die-cut sheet: type the die blank size and the sheet size.': 'Lámina troquelada: escriba el tamaño del troquelado y de la lámina.',
   Turn: 'Girar', 'Turn 90°': 'Girar 90°', Upright: 'Derecho', 'Sideways ↓': 'De lado ↓', 'Sideways ↑': 'De lado ↑',
   '(Upright)': '(Derecho)', '(Sideways ↓)': '(De lado ↓)', '(Upside down)': '(Al revés)', '(Sideways ↑)': '(De lado ↑)',
   'Turn the copy a quarter turn (upright → sideways ↓ → upside down → sideways ↑)': 'Girar el texto un cuarto de vuelta (derecho → de lado ↓ → al revés → de lado ↑)',
@@ -671,6 +678,9 @@ export const ES = {
 
 // Whole lines with numbers or names in them (first match wins).
 export const PATTERNS = [
+  [/^Die drawing added\. ?(.*)$/, 'Dibujo del troquel agregado. $1'],
+  [/^Trim: (.+) each end, (.+) top and bottom\.$/, 'Orilla: $1 en cada extremo, $2 arriba y abajo.'],
+  [/^The die blanks \((.+)\) are (longer|wider) than the sheet \((.+)\)\.$/, (m, a, w, b) => `Los troquelados (${a}) son más ${w === 'longer' ? 'largos' : 'anchos'} que la lámina (${b}).`],
   [/^Downloaded: (\d+) print layouts? and (\d+) order checks?\.$/, 'Descargado: $1 diseño(s) de impresión y $2 revisión(es) de pedido.'],
   [/^created print layout (.+)$/, 'creó el diseño de impresión $1'],
   [/^saved print layout (.+)$/, 'guardó el diseño de impresión $1'],

@@ -599,3 +599,8 @@ details.fold[open]{padding-bottom:16px}
 .act-what{flex:1;min-width:0;overflow-wrap:anywhere}
 .act-go{flex:0 0 auto;text-decoration:none;font-size:20px;line-height:1;padding:0 4px}
 #activity .btn{margin-top:8px}
+
+/* die-cut sheet settings */
+.die-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 12px;background:var(--soft, rgba(0,0,0,.02))}
+.die-box .row{flex-wrap:wrap}
+.die-box .field{min-width:130px}

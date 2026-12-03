@@ -7,7 +7,7 @@ import { pageCanvas } from './dieline.js';
 const today = () => { const d = new Date(); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`; };
 const EMPTY = () => ({
   id: '', customer: '', shipTo: '', fileNo: '', specNo: '', plateNo: '', design: '', ident: '', style: '', size: '', board: '',
-  joint: '', slots: '', flapEnds: '', mm: '', plateSizes: '', blankW: '', blankL: '', print: '', routing: '', view: 'Outside', widthPanels: '', lengthPanels: '',
+  joint: '', slots: '', flapEnds: '', mm: '', dieCut: '', dieW: '', dieL: '', upL: '1', upW: '1', sheetW: '', sheetL: '', leadEdge: 'top', dieNo: '', dieImg: '', plateSizes: '', blankW: '', blankL: '', print: '', routing: '', view: 'Outside', widthPanels: '', lengthPanels: '',
   printPanels: [], plates: [], notes: '', changes: '', detailTexts: [], details: [], detailLogos: true, origDate: '', revDate: today(), sales: '', designer: '', approved: '', orig: null,
 });
 const INFO = [
@@ -36,7 +36,7 @@ const fat = (j) => JSON.parse(j, (k, v) => (typeof v === 'string' && v.startsWit
 let draftT = 0;
 function flushDraft() { if (draftT) { clearTimeout(draftT); draftT = 0; saveForm('layout', L); } }
 function saveDraft() {
-  const heavy = L.plates.some((p) => p.img) || (L.details || []).length;
+  const heavy = L.plates.some((p) => p.img) || (L.details || []).length || !!L.dieImg;
   if (!heavy) { if (draftT) { clearTimeout(draftT); draftT = 0; } saveForm('layout', L); return; }
   clearTimeout(draftT);
   draftT = setTimeout(() => { draftT = 0; saveForm('layout', L); }, 250);
@@ -172,6 +172,62 @@ const isHinge = (p) => p.kind === 'hole' && p.hole === 'hinge';
 // Stretch a logo to fill its plate box (Width x Length); only a huge stretch (e.g. a wide logo
 // turned sideways into a tall box) smears it, so then it keeps its own shape
 const fitsShape = (ir, w, h) => { if (!ir || !(w > 0) || !(h > 0)) return false; const k = (h / w) / ir; return k > 0.25 && k < 4; /* up to 4x fills the plate; more (e.g. a wrong Turn) would smear it */ };
+// ---- die-cut sheets: the sheet becomes the layout's one panel, so every distance is from the sheet edges ----
+const dieOn = (d = L) => d.dieCut === 'on';
+function dieGeom(d = L) {
+  const dW = pin(d.dieW), dL = pin(d.dieL), uL = Math.max(1, Math.min(12, parseInt(d.upL, 10) || 1)), uW = Math.max(1, Math.min(12, parseInt(d.upW, 10) || 1));
+  const sW = pin(d.sheetW), sL = pin(d.sheetL);
+  const ok = dW > 0 && dL > 0 && sW > 0 && sL > 0;
+  return { ok, dW, dL, uL, uW, sW, sL, trimL: ok ? (sL - uL * dL) / 2 : 0, trimW: ok ? (sW - uW * dW) / 2 : 0 };
+}
+// sheet = the dies plus 1" overall (1/2" each side)
+function autoSheet() {
+  const g = dieGeom(); if (!(g.dW > 0 && g.dL > 0)) return false;
+  L.sheetW = fx(g.uW * g.dW + 1); L.sheetL = fx(g.uL * g.dL + 1); return true;
+}
+// keep the layout's panels = the sheet while die-cut is on (the box's own panels are kept aside)
+function syncDiePanels() {
+  if (!dieOn()) return;
+  const g = dieGeom();
+  if (g.sW > 0) L.widthPanels = fx(g.sW);
+  if (g.sL > 0) L.lengthPanels = fx(g.sL);
+  L.printPanels = [1];
+  L.plates.forEach((p) => { p.panel = 1; });
+}
+function setDieCut(on) {
+  if (on === dieOn()) return;
+  if (on) {
+    L.boxWidthPanels = L.widthPanels; L.boxLengthPanels = L.lengthPanels; L.boxPrintPanels = L.printPanels;
+    if (!(pin(L.dieW) > 0) && pin(L.blankW) > 0) { L.dieW = L.blankW; L.dieL = L.blankL; }
+    L.upL = L.upL || '1'; L.upW = L.upW || '1'; L.leadEdge = L.leadEdge || 'top';
+    if (!(pin(L.sheetW) > 0 && pin(L.sheetL) > 0)) autoSheet();
+    // plates keep their spot on the sheet: their row's position moves down by the trim and rows above
+    const rows = nums(L.widthPanels), g = dieGeom({ ...L, dieCut: 'on' }), tW = g.ok ? g.trimW : 0.5, tL = g.ok ? g.trimL : 0.5, sW = g.sW || 1;
+    L.plates.forEach((p) => {
+      const top = rows.slice(0, p.panel - 1).reduce((a, b) => a + b, 0), rh = rows[p.panel - 1] || 0;
+      const c = tW + top + rh * (0.5 + (+p.dy || 0));
+      p.dy = Math.round(Math.max(-0.5, Math.min(0.5, c / sW - 0.5)) * 10000) / 10000;
+      const st = pin(p.start); if (isFinite(st)) p.start = fx(Math.round((st + tL) * 16) / 16);
+      p.panel = 1;
+    });
+    L.dieCut = 'on';
+    syncDiePanels();
+  } else {
+    // back to the box's own panels: each item moves back by the trim and onto the row it sits in
+    const g = dieGeom(), tW = g.ok ? g.trimW : 0, tL = g.ok ? g.trimL : 0, sW = g.sW || 1;
+    L.dieCut = '';
+    if (L.boxWidthPanels !== undefined) { L.widthPanels = L.boxWidthPanels; L.lengthPanels = L.boxLengthPanels; L.printPanels = L.boxPrintPanels || []; }
+    const rows = nums(L.widthPanels);
+    L.plates.forEach((p) => {
+      const c = sW * (0.5 + (+p.dy || 0)) - tW;
+      let top = 0, k = 0;
+      for (; k < rows.length - 1 && c > top + rows[k]; k++) top += rows[k];
+      const rh = rows[k] || sW;
+      p.panel = k + 1; p.dy = Math.round(Math.max(-0.5, Math.min(0.5, (c - top) / rh - 0.5)) * 10000) / 10000;
+      const st = pin(p.start); if (isFinite(st)) p.start = fx(Math.max(0, Math.round((st - tL) * 16) / 16));
+    });
+  }
+}
 const angleOf = (p) => (((+p.turn || 0) + (p.flip ? 180 : 0)) % 360 + 360) % 360;
 function setAngle(p, a) { p.turn = ((+a % 360) + 360) % 360; p.flip = false; }
 const TURNS = [[0, 'Upright'], [90, 'Sideways ↓'], [180, 'Upside down'], [270, 'Sideways ↑']];
@@ -265,10 +321,31 @@ export function render(v) {
         <div class="stack">
         <section class="card">
           <h2><span class="n">3</span>Panels and print</h2>
+          <label class="chk" style="margin:0 0 10px;font-weight:600"><input type="checkbox" id="lDieOn"> Die-cut sheet <span class="hint" style="font-weight:500">(printed on a press or flexo, then die cut on the Marumatsu)</span></label>
+          <div id="lDieBox" class="die-box" hidden>
+            <div class="row">
+              <div class="field"><label>Die blank width (in)</label><input type="text" inputmode="decimal" data-die="dieW" placeholder="e.g. 33 7/8"></div>
+              <div class="field"><label>Die blank length (in)</label><input type="text" inputmode="decimal" data-die="dieL" placeholder="e.g. 37 5/8"></div>
+              <div class="field"><label>Number up across the length</label><input type="number" min="1" max="12" step="1" data-die="upL"></div>
+              <div class="field"><label>Number up across the width</label><input type="number" min="1" max="12" step="1" data-die="upW"></div>
+            </div>
+            <div class="row">
+              <div class="field"><label>Sheet width (in)</label><input type="text" inputmode="decimal" data-die="sheetW"></div>
+              <div class="field"><label>Sheet length (in)</label><input type="text" inputmode="decimal" data-die="sheetL"></div>
+              <div class="field"><label>Lead edge</label><select data-die="leadEdge"><option value="top">Top</option><option value="bottom">Bottom</option><option value="left">Left</option><option value="right">Right</option></select></div>
+              <div class="field"><label>Die #</label><input type="text" data-die="dieNo"></div>
+            </div>
+            <div class="btn-row" style="align-items:center"><button type="button" class="btn small" id="lSheetAuto" title="Sheet = die blanks + 1 inch (1/2 inch on each side)">Sheet = dies + 1"</button>
+              <label class="btn small">Die drawing (photo or PDF)<input type="file" accept="image/*,application/pdf" hidden id="lDieImg"></label>
+              <button type="button" class="btn small" id="lDieTurn" title="Turn the die drawing a quarter turn so its length runs left to right">Turn drawing 90°</button><button type="button" class="btn small ghost danger" id="lDieImgDel">Remove drawing</button><span class="hint" id="lDieInfo"></span></div>
+            <p class="hint" style="margin:6px 0 0">Print is placed and measured from the sheet edges. The die drawing shows behind each blank.</p>
+          </div>
+          <div id="lPanelBox">
           <div class="field"><label>Panel scores across the width, top to bottom</label><input type="text" data-l="widthPanels" placeholder="4 7/8, 9 11/16, 4 15/16, 9 11/16, 4 7/8"></div>
           <div id="lWChk" class="hint" style="margin:4px 0 10px"></div>
           <div class="field"><label>Scores along the length, left to right</label><input type="text" data-l="lengthPanels" placeholder="4 3/4, 123 1/16, 4 3/4"></div>
           <div id="lLChk" class="hint" style="margin:4px 0 10px"></div>
+          </div>
           <div class="field" style="max-width:260px;margin-bottom:10px"><label>Measurements on the sheet</label><select data-l="units"><option value="">10:05 (inches:sixteenths)</option><option value="frac">10 5/16 (fractions)</option></select></div>
           <div class="field" style="max-width:220px;margin-bottom:10px"><label>Millimeters on panel sizes</label><select data-l="mm"><option value="">Don't show</option><option value="on">Show, e.g. 7:02 (180)</option></select></div>
           <div class="field" style="max-width:260px;margin-bottom:10px"><label>Glue tab</label><select data-l="glueTab"><option value="">Auto (RSC-type: small 1st length panel)</option><option value="on">Show</option><option value="off">Don't show</option></select></div>
@@ -302,6 +379,16 @@ export function render(v) {
   $('#lAddPlate').onclick = () => addItem({ kind: 'plate', panel: L.printPanels[0] || 1, start: '', width: '', text: '', flip: false });
   $('#lAddBmc').onclick = () => addItem({ kind: 'bmc', panel: L.printPanels[0] || 1, start: mid(), ...bmcFromBoard(L.board), flip: false });
   $('#lAddText').onclick = () => addItem({ kind: 'text', panel: 1, start: mid(), text: '', size: 'M', flip: false });
+  // ---- die-cut sheet buttons ----
+  $('#lSheetAuto').onclick = () => { L.sheetAuto = ''; if (autoSheet()) { syncDiePanels(); paintDie(); update(); } else flashMsg('Type the die blank width and length first.'); };
+  $('#lDieImg').onchange = async (e) => {
+    const file = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    try { const c = await pageCanvas(file, 1, 2000); L.dieImg = toLogo(c, 0, 0, c.width, c.height, false, false, 0, 1600); paintDie(); update(); }
+    catch (err) { alert(err.message || 'Could not read that file.'); }
+  };
+  $('#lDieImgDel').onclick = () => { L.dieImg = ''; paintDie(); update(); };
+  $('#lDieTurn').onclick = async () => { if (L.dieImg) { L.dieImg = await turnImg(L.dieImg); update(); } };
   // Hand hole: starts 3 3/4" × 1 1/4" (a common size, change it), centred in the 2nd length panel of the middle row, toward the top
   $('#lAddHole').onclick = () => {
     const g = geom(), nR = g.rows.length || 1, row = nR >= 3 ? Math.ceil(nR / 2) : 1;
@@ -571,11 +658,21 @@ function fill() {
   delete L.detailText;
   if (L.detailLogos === undefined) L.detailLogos = true;
   $('#lDetLogos').checked = !!L.detailLogos;
+  paintDie();
   paintDetails();
   paintPlates();
   update();
 }
 
+// die-cut part of the form: show / hide, fill the boxes
+function paintDie() {
+  const on = dieOn();
+  $('#lDieOn').checked = on; $('#lDieBox').hidden = !on; $('#lPanelBox').hidden = on;
+  $$('[data-die]', view).forEach((el) => { if (document.activeElement !== el) el.value = L[el.dataset.die] ?? ''; });
+  const g = dieGeom();
+  $('#lDieInfo').textContent = (L.dieImg ? 'Die drawing added. ' : '') + (g.ok ? `Trim: ${fmtIn(g.trimL)} each end, ${fmtIn(g.trimW)} top and bottom.` : '');
+  $('#lDieImgDel').hidden = !L.dieImg;
+}
 function onInput(e) {
   const t = e.target;
   const typed = t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['checkbox', 'file', 'radio'].includes(t.type));
@@ -584,6 +681,13 @@ function onInput(e) {
   if (typed ? e.type !== 'input' : e.type !== 'change') return;
   histTyping = typed;
   if (t.dataset.img !== undefined) { if (e.type === 'change' && t.files[0]) addImage(+t.dataset.img, t.files[0]); return; }
+  if (t.id === 'lDieOn') { setDieCut(t.checked); paintDie(); paintPP(); paintPlates(); update(); return; }
+  if (t.dataset.die) {
+    const k = t.dataset.die; L[k] = t.value;
+    if (['dieW', 'dieL', 'upL', 'upW'].includes(k) && L.sheetAuto !== 'no') autoSheet();
+    if (k === 'sheetW' || k === 'sheetL') L.sheetAuto = 'no';
+    syncDiePanels(); paintDie(); update(); return;
+  }
   if (t.dataset.l) { L[t.dataset.l] = t.value; if (t.dataset.l === 'widthPanels') paintPP(); update(); return; }
   const row = t.closest('[data-plate]');
   if (row) {
@@ -627,7 +731,8 @@ function geom(d = L) {
   // slots: cut at each score in the top and bottom flap rows (on with the glue tab, or set on / off by hand)
   const slotsOn = rows.length >= 2 && (d.slots === 'on' || (!d.slots && tab));
   const flap = new Set(!tab && !slotsOn ? [] : rows.length >= 3 ? [0, rows.length - 1] : [rows[0] <= rows[1] ? 0 : 1]);
-  const pxIn = 786 / totL; // drawing scale (x1 - x0 = 786)
+  // drawing scale (x1 - x0 = 786; a die-cut sheet is drawn to scale, so its width may limit it)
+  const pxIn = dieOn(d) ? Math.min(786 / totL, (270 * 1.3) / sum(rows)) : 786 / totL;
   return { wp, lp, rows, totL, scores, tab, flap, slotsOn, pxIn };
 }
 // Inches an item covers along the length: [start, end]
@@ -645,6 +750,13 @@ const itemName = (p) => (p.kind === 'bmc' ? 'BMC' : p.kind === 'hole' ? (isHinge
 // ---- placement warnings: crossing a score, off the blank, on the glue tab, overlapping, no width ----
 // Panel sizes should add up to the blank size: the length may run up to about 1" short (trim), the width must match
 function totalsCheck(g = geom()) {
+  if (dieOn()) { // die-cut: the dies have to fit on the sheet
+    const dg = dieGeom(); if (!dg.ok) return [{ i: null, msg: 'Die-cut sheet: type the die blank size and the sheet size.' }];
+    const w = [];
+    if (dg.trimL < -1e-6) w.push({ i: null, msg: `The die blanks (${dg.uL} × ${f(dg.dL)}") are longer than the sheet (${f(dg.sL)}").` });
+    if (dg.trimW < -1e-6) w.push({ i: null, msg: `The die blanks (${dg.uW} × ${f(dg.dW)}") are wider than the sheet (${f(dg.sW)}").` });
+    return w;
+  }
   const out = [], bl = pin(L.blankL), bw = pin(L.blankW), sumW = g.rows.reduce((a, b) => a + b, 0);
   const say = (d) => `${f(Math.abs(d))}" ${d > 0 ? 'short' : 'over'}`;
   if (g.lp.length && bl > 0) { const d = bl - g.totL; if (d > 1 + 1e-6 || d < -1 / 16) out.push({ i: null, msg: `Length panels add up to ${f(g.totL)}" but the blank length is ${f(bl)}" (${say(d)}). Check the panel sizes.` }); }
@@ -785,7 +897,11 @@ function fit() {
 
 // ---- logo images on plates ----
 // Shrink a canvas region to a small JPEG data URL (max 520 px wide), trimming white margins; rotate 180° when asked.
-function toLogo(src, sx, sy, sw, sh, flip = false, stripLines = false, rot = 0) {
+// a picture turned a quarter turn clockwise
+function turnImg(src) {
+  return new Promise((ok) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.naturalHeight; c.height = im.naturalWidth; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(im, 0, 0); ok(c.toDataURL('image/jpeg', 0.85)); }; im.onerror = () => ok(src); im.src = src; });
+}
+function toLogo(src, sx, sy, sw, sh, flip = false, stripLines = false, rot = 0, maxPx) {
   sx = Math.max(0, Math.round(sx)); sy = Math.max(0, Math.round(sy));
   sw = Math.min(src.width - sx, Math.round(sw)); sh = Math.min(src.height - sy, Math.round(sh));
   if (sw < 4 || sh < 4) return '';
@@ -814,7 +930,7 @@ function toLogo(src, sx, sy, sw, sh, flip = false, stripLines = false, rot = 0) 
   // turn the cut-out upright (pages scanned sideways), plus 180° for plates printed upside down
   const turn = ((Math.round((+rot || 0) / 90) * 90) + (flip ? 180 : 0)) % 360;
   const side = turn === 90 || turn === 270;
-  const k = Math.min(1, 520 / (side ? sh : sw));
+  const k = Math.min(1, (maxPx || 520) / (side ? sh : sw));
   const dw = Math.max(1, Math.round(sw * k)), dh = Math.max(1, Math.round(sh * k));
   const c = document.createElement('canvas');
   c.width = side ? dh : dw; c.height = side ? dw : dh;
@@ -1124,15 +1240,36 @@ async function readLayout(input) {
       L.changes = (L.changes ? L.changes + '\n' : '') + line;
       bmcMsg = ` <br>Found a BMC note and made a stamp (${esc(bmcLabel(L.plates.find((x) => x.kind === 'bmc')))}).${hasPos && bm.panel ? '' : ' Its spot was not on the sheet, so it is in the middle of a panel. Move it if needed.'}`;
     }
+    // die-cut job: the sheet becomes the layout; the drawing's own panels place the print on the die blank, then shift by the trim
+    if (r.die_cut === true) {
+      const num = (v) => (+v > 0 ? fx(Math.round(+v * 16) / 16) : '');
+      L.dieW = num(r.die_blank_width_in) || L.blankW; L.dieL = num(r.die_blank_length_in) || L.blankL;
+      L.upL = String(Math.max(1, Math.min(12, parseInt(r.up_across_length, 10) || 1))); L.upW = String(Math.max(1, Math.min(12, parseInt(r.up_across_width, 10) || 1)));
+      L.sheetW = num(r.sheet_width_in); L.sheetL = num(r.sheet_length_in); L.sheetAuto = L.sheetW && L.sheetL ? 'no' : '';
+      L.leadEdge = ['top', 'bottom', 'left', 'right'].includes(r.lead_edge) ? r.lead_edge : 'top'; L.dieNo = str(r.die_no);
+      if (!L.widthPanels && pin(L.dieW) > 0) L.widthPanels = L.dieW; // no panels shown: the blank is one panel
+      if (!L.lengthPanels && pin(L.dieL) > 0) L.lengthPanels = L.dieL;
+      setDieCut(true);
+    }
     L.orig = Object.fromEntries(TRACK.map(([k]) => [k, L[k]]));
     fill();
     const miss = [];
     if (!L.widthPanels) miss.push('panel scores');
-    if (!(L.blankW && L.blankL)) miss.push('blank size');
+    if (dieOn() ? !(L.dieW && L.dieL) : !(L.blankW && L.blankL)) miss.push(dieOn() ? 'die blank size' : 'blank size');
     const low = r.confidence === 'low';
     const done = (logos) => `<div class="alert ${miss.length || low ? 'warn' : 'ok'}">Read the layout.${miss.length ? ` Could not find: ${miss.join(', ')}. Fill those in below.` : ' Check every number against the old sheet.'}${bmcMsg}${logos}${r.unclear ? ` <br><b>Hard to read:</b> ${esc(r.unclear)}` : ''}</div>`;
     msg.innerHTML = done(plates.some((p, k) => r.plates[k] && r.plates[k].source) ? ' <br><span class="spinner"></span> Cutting the logos out of the layout…' : '');
     const got = await cutLogos(files, arr(r.plates));
+    if (dieOn() && r.die_drawing && Array.isArray(r.die_drawing.box)) { // the die line drawing, behind each blank
+      try {
+        const b = r.die_drawing.box.map(Number);
+        if (b.length === 4 && b.every(isFinite) && b[2] > b[0] && b[3] > b[1]) {
+          const fi = Math.max(1, Math.min(files.length, parseInt(r.die_drawing.file, 10) || 1)) - 1, c = await pageCanvas(files[fi], Math.max(1, parseInt(r.die_drawing.page, 10) || 1), 2400);
+          const url = toLogo(c, b[0] * c.width, b[1] * c.height, (b[2] - b[0]) * c.width, (b[3] - b[1]) * c.height, false, false, +r.die_drawing.rotation || 0, 1600);
+          if (url) { L.dieImg = url; paintDie(); update(); }
+        }
+      } catch (e) { console.warn('die drawing', e); }
+    }
     if (got) { paintPlates(); update(); }
     msg.innerHTML = done(got ? ` <br>Copied ${got} logo${got > 1 ? 's' : ''} from the layout. If one looks wrong, use Change image or Remove image on that plate.` : plates.length ? ' <br>Logos were not copied. Use Add image on a plate to put the real logo in.' : (L.printPanels || []).length ? ` <br>The AI marked panel${L.printPanels.length > 1 ? 's' : ''} ${L.printPanels.join(', ')} for print but found no plate copy. Use + Add plate to put the print in.` : '');
   } catch (e) {
@@ -1143,9 +1280,9 @@ async function readLayout(input) {
 
 // ---- the sheet ----
 function sheetHtml(d, selIdx = -1, opt = {}) {
-  const cell = (t, v, k, span = 1) => `<div class="ls-cell" data-edit="${k}"${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
+  const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
-  const blank = d.blankW || d.blankL ? `${sh(d.blankW) || '?'} x ${sh(d.blankL) || '?'}` : '';
+  const blank = dieOn(d) ? (d.sheetW || d.sheetL ? `${sh(d.sheetW) || '?'} x ${sh(d.sheetL) || '?'}` : '') : d.blankW || d.blankL ? `${sh(d.blankW) || '?'} x ${sh(d.blankL) || '?'}` : '';
   const notes = d.notes.split('\n').map((x) => x.trim()).filter(Boolean);
   // close-ups: plate logos (once each) + pictures added for the detail box, at most 3
   const seen = new Set(), pics = [];
@@ -1189,8 +1326,8 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   return `<div class="lsheet${opt.print ? ' ls-print' : ''}">
     <div class="ls-top"><div class="ls-title">PRINT LAYOUT SHEET</div><div class="ls-co">GoldenWest Packaging Group&nbsp; | &nbsp;Ontario, CA${head2 ? `<br>${head2}` : ''}</div></div>
     <div class="ls-grid">
-      ${cell('CUSTOMER', d.customer, 'customer', 2)}${cell('SHIP TO', d.shipTo, 'shipTo', 3)}${cell('PLATE #', d.plateNo, 'plateNo')}${cell('STYLE', d.style, 'style')}${cell('VIEW', d.view, 'view')}
-      ${cell('SIZE (L X W X D)', d.size, 'size', 2)}${cell('BOARD / FLUTE', d.board, 'board')}${cell('BLANK SIZE', blank, 'blank', 2)}${cell('PRINT', d.print, 'print', 2)}${cell('ROUTING', d.routing, 'routing')}
+      ${cell('CUSTOMER', d.customer, 'customer', 2)}${cell('SHIP TO', d.shipTo, 'shipTo', 3)}${dieOn(d) ? cell('PLATE # / DIE #', [d.plateNo, d.dieNo].map((x) => String(x || '').trim() || '–').join(' / '), 'plateNo') : cell('PLATE #', d.plateNo, 'plateNo')}${cell('STYLE', d.style, 'style')}${cell('VIEW', d.view, 'view')}
+      ${cell('SIZE (L X W X D)', d.size, 'size', 2)}${cell('BOARD / FLUTE', d.board, 'board')}${cell(dieOn(d) ? 'SHEET SIZE' : 'BLANK SIZE', blank, dieOn(d) ? '' : 'blank', 2)}${cell('PRINT', d.print, 'print', 2)}${cell('ROUTING', d.routing, 'routing')}
     </div>
     <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.</i></div>
     ${drawing(d, selIdx, opt.H, !opt.print)}
@@ -1213,12 +1350,15 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
   const mmOn = d.mm === 'on', mm = (x) => Math.floor(x * 25.4 + 1e-6);
   const { f, q } = fmtFor(d); // q = with inch mark in fractions mode
   const uid = 'm' + (++mkSeq) + '-'; // own arrowhead ids per copy (the hidden preview's ids would not print)
-  const x0 = 64, x1 = 850, y0 = 30, H = drawH || 270;
+  const x0 = 64, y0 = 30, DC = dieOn(d), dg = DC ? dieGeom(d) : null;
+  let x1 = 850, H = drawH || 270;
   const wp = nums(d.widthPanels), lp = nums(d.lengthPanels);
   const bw = pin(d.blankW), bl = pin(d.blankL);
   const rows = wp.length ? wp : [isFinite(bw) && bw > 0 ? bw : 1];
   const totW = sum(rows);
   const totL = lp.length ? sum(lp) : (isFinite(bl) && bl > 0 ? bl : 100);
+  // a die-cut sheet is drawn to scale (same inches across and down), so the die drawing keeps its true shape
+  if (DC) { const k = Math.min(786 / totL, ((drawH || 270) * 1.3) / totW); x1 = x0 + totL * k; H = totW * k; }
   const X = (i) => x0 + (Math.max(0, Math.min(totL, i)) / totL) * (x1 - x0);
   const wts = rows.map((r) => Math.max(r, totW * 0.17));
   const ws = sum(wts);
@@ -1251,6 +1391,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
   }).filter(Boolean);
   const shadedRows = new Set();
   R.forEach((r, i) => {
+    if (DC) return; // die-cut: the die drawing shows the blank, so no shading
     const mine = items.filter((it) => it.row === i);
     const cells = mine.length ? segs.map((sg, j) => (mine.some((it) => it.a < sg[1] - 1e-6 && it.b > sg[0] + 1e-6) ? j : -1)).filter((j) => j >= 0) : pp.has(i + 1) ? segs.map((_, j) => j) : [];
     cells.forEach((j) => {
@@ -1275,6 +1416,24 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
     R.forEach((r, i) => { pts.push([ends.L[i], r.y], [ends.L[i], r.y + r.h]); });
     for (let i = R.length - 1; i >= 0; i--) pts.push([ends.R[i], R[i].y + R[i].h], [ends.R[i], R[i].y]);
     o.push(`<path d="M${pts.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join(' L')} Z" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linejoin="miter"/>`);
+  }
+  if (DC && dg.ok) {
+    // each die blank on the sheet (½" trim all round by default), with the die drawing behind it
+    const kY = H / totW, Y = (inch) => y0 + inch * kY;
+    for (let a = 0; a < dg.uW; a++) for (let b = 0; b < dg.uL; b++) {
+      const bx = X(dg.trimL + b * dg.dL), by = Y(dg.trimW + a * dg.dW), bw2 = X(dg.trimL + (b + 1) * dg.dL) - bx, bh2 = dg.dW * kY;
+      if (d.dieImg) o.push(`<image href="${d.dieImg}" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw2.toFixed(1)}" height="${bh2.toFixed(1)}" preserveAspectRatio="${fitsShape(ratioOf(d.dieImg), bw2, bh2) && Math.abs((bh2 / bw2) / (ratioOf(d.dieImg) || 1) - 1) < 0.2 ? 'none' : 'xMidYMid meet'}" opacity=".85" style="mix-blend-mode:multiply"/>`);
+      o.push(`<rect class="ls-die" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw2.toFixed(1)}" height="${bh2.toFixed(1)}" fill="none" stroke="#6b7c93" stroke-width="1" stroke-dasharray="5 3"/>`);
+    }
+    // lead edge: a thick bar on that edge of the sheet, named outside it
+    const le = d.leadEdge || 'top', LE = '#e67e22';
+    const bar = { top: [x0, y0, x1, y0], bottom: [x0, y0 + H, x1, y0 + H], left: [x0, y0, x0, y0 + H], right: [x1, y0, x1, y0 + H] }[le] || [x0, y0, x1, y0];
+    o.push(`<line x1="${bar[0].toFixed(1)}" y1="${bar[1].toFixed(1)}" x2="${bar[2].toFixed(1)}" y2="${bar[3].toFixed(1)}" stroke="${LE}" stroke-width="5" stroke-linecap="butt" opacity=".9"/>`);
+    const lx = le === 'left' ? x0 + 12 : le === 'right' ? x1 - 12 : (x0 + x1) / 2, ly = le === 'top' ? y0 + 14 : le === 'bottom' ? y0 + H - 7 : y0 + H / 2;
+    const vert = le === 'left' || le === 'right';
+    const lw2 = 92, rx = vert ? lx - 7 : lx - lw2 / 2, ry = vert ? ly - lw2 / 2 : ly - 10;
+    o.push(`<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${vert ? 13 : lw2}" height="${vert ? lw2 : 13}" fill="#fff" fill-opacity=".9"/>`);
+    o.push(`<text x="${(vert ? lx + 3.5 : lx).toFixed(1)}" y="${ly.toFixed(1)}" font-size="10" font-weight="700" fill="${LE}" text-anchor="middle"${vert ? ` transform="rotate(${le === 'left' ? -90 : 90} ${lx.toFixed(1)} ${ly.toFixed(1)})"` : ''}>${le === 'top' ? '▲ LEAD EDGE ▲' : le === 'bottom' ? '▼ LEAD EDGE ▼' : 'LEAD EDGE'}</text>`);
   }
   R.slice(1).forEach((r, i) => { // fold between two rows, only where both rows are there (the rest is the outline)
     const a = Math.max(xg, ends.L[i], ends.L[i + 1]), b = Math.min(x1, ends.R[i], ends.R[i + 1]);
@@ -1311,7 +1470,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
   let cumW = 0;
   R.forEach((r, i) => {
     cumW += rows[i];
-    if (wp.length) {
+    if (wp.length && !DC) {
       o.push(`<g class="ls-dimedit" data-edit="wp:${i}"><rect x="${x0 - 52}" y="${(r.m - 7).toFixed(1)}" width="40" height="14" fill="#fff" fill-opacity="0"/>${t(x0 - 14, r.m + 3.5, f(rows[i]), { anchor: 'end', size: 10, weight: 700 })}${mmOn ? t(x0 - 14, r.m + 15, `(${mm(rows[i])})`, { anchor: 'end', size: 9 }) : ''}</g>`);
       o.push(`<line x1="${x0 - 7}" y1="${(r.y + 1.5).toFixed(1)}" x2="${x0 - 7}" y2="${(r.y + r.h - 1.5).toFixed(1)}" stroke="${INK}" stroke-width=".8" marker-start="url(#${uid}lak)" marker-end="url(#${uid}lak)"/>`);
       o.push(`<line x1="${x0 - 11}" y1="${r.y.toFixed(1)}" x2="${x0 - 3}" y2="${r.y.toFixed(1)}" stroke="${INK}" stroke-width=".8"/>`);
@@ -1324,6 +1483,18 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
     }
   });
   o.push(`<line x1="${x1 + 4}" y1="${y0 + H}" x2="${x1 + 14}" y2="${y0 + H}" stroke="${INK}"/>`);
+  // die-cut: down the left = trim, each die blank, trim; along the bottom the same across the length
+  const dieSegs = (n, die, trim) => [trim, ...Array(n).fill(die), trim];
+  if (DC && dg.ok) {
+    const kY = H / totW; let yy2 = y0;
+    dieSegs(dg.uW, dg.dW, dg.trimW).forEach((v) => {
+      const ya = yy2, yb2 = yy2 + v * kY; yy2 = yb2;
+      o.push(`<line x1="${x0 - 11}" y1="${ya.toFixed(1)}" x2="${x0 - 3}" y2="${ya.toFixed(1)}" stroke="${INK}" stroke-width=".8"/>`);
+      if (yb2 - ya >= 8) o.push(`<line x1="${x0 - 7}" y1="${(ya + 1).toFixed(1)}" x2="${x0 - 7}" y2="${(yb2 - 1).toFixed(1)}" stroke="${INK}" stroke-width=".8" marker-start="url(#${uid}lak)" marker-end="url(#${uid}lak)"/>`);
+      o.push(t(x0 - 14, (ya + yb2) / 2 + 3.5, f(v) + (mmOn && v > 2 ? ` (${mm(v)})` : ''), { anchor: 'end', size: v < 2 ? 9 : 10, weight: 700 }));
+    });
+    o.push(`<line x1="${x0 - 11}" y1="${(y0 + H).toFixed(1)}" x2="${x0 - 3}" y2="${(y0 + H).toFixed(1)}" stroke="${INK}" stroke-width=".8"/>`);
+  }
   // overall width down the right side
   const W = wp.length ? totW : bw;
   if (isFinite(W) && W > 0) {
@@ -1349,13 +1520,26 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
       else o.push(g0 + off(inch, 1) + (mmL ? off(`(${mmL})`, dir < 0 ? 1 : 2, 9).replace(/x="([\d.]+)"/, (m0, x) => `x="${(+x + (dir < 0 ? wOf(inch) / 2 + 14 : 0)).toFixed(1)}"`) : '') + g1); // very narrow: beside the line
     });
     scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 - 18}" x2="${X(sc).toFixed(1)}" y2="${y0 - 3}" stroke="${INK}" stroke-width=".8"/>`));
-    dimRow(y0 - 10, (i) => [f(lp[i]), mmOn ? String(mm(lp[i])) : ''], true, -1); // the top row can be clicked to change a panel
+    dimRow(y0 - 10, (i) => [f(lp[i]), mmOn ? String(mm(lp[i])) : ''], !DC, -1); // the top row can be clicked to change a panel
     // bottom: running total at the end of each panel, centered under that panel (same layout as the top row)
-    scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 + H + 3}" x2="${X(sc).toFixed(1)}" y2="${y0 + H + 18}" stroke="${INK}" stroke-width=".8"/>`));
-    dimRow(y0 + H + 11, (i) => [f(scores[i + 1]), mmOn ? String(mm(scores[i + 1])) : ''], false, 1);
+    if (DC && dg.ok) { // bottom: trim, each die blank, trim
+      let xa2 = 0;
+      dieSegs(dg.uL, dg.dL, dg.trimL).forEach((v) => {
+        const a = X(xa2), b = X(xa2 + v); xa2 += v;
+        o.push(`<line x1="${a.toFixed(1)}" y1="${y0 + H + 3}" x2="${a.toFixed(1)}" y2="${y0 + H + 18}" stroke="${INK}" stroke-width=".8"/>`);
+        if (b - a >= 8) o.push(arrow(a + 0.5, b - 0.5, y0 + H + 11, INK));
+        const lab = f(v) + (mmOn && v > 2 ? ` (${mm(v)})` : ''), wl = lab.length * 6.2 + 6;
+        o.push(b - a >= wl + 4 ? `<rect x="${((a + b) / 2 - wl / 2).toFixed(1)}" y="${y0 + H + 4}" width="${wl.toFixed(1)}" height="13" fill="#fff"/>` + t((a + b) / 2, y0 + H + 14.5, lab, { size: 10, weight: 700 }) : t((a + b) / 2, y0 + H + 26, lab, { size: 9, weight: 700 }));
+      });
+      o.push(`<line x1="${x1.toFixed(1)}" y1="${y0 + H + 3}" x2="${x1.toFixed(1)}" y2="${y0 + H + 18}" stroke="${INK}" stroke-width=".8"/>`);
+    } else {
+      scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 + H + 3}" x2="${X(sc).toFixed(1)}" y2="${y0 + H + 18}" stroke="${INK}" stroke-width=".8"/>`));
+      dimRow(y0 + H + 11, (i) => [f(scores[i + 1]), mmOn ? String(mm(scores[i + 1])) : ''], false, 1);
+    }
   }
   const blankNote = isFinite(bl) && bl > 0 && lp.length && !near(bl, totL) ? ` (blank ${f(bl)})` : '';
-  o.push(t((x0 + x1) / 2, yb + 24, lp.length ? `${f(totL)} scored length${blankNote}` : isFinite(bl) && bl > 0 ? `${f(bl)} blank length` : '', { size: 10.5, weight: 600 }));
+  if (DC) o.push(t((x0 + x1) / 2, yb + 24, dg.ok ? `Sheet ${f(dg.sW)} × ${f(dg.sL)} · ${dg.uW * dg.uL}-up · die blank ${f(dg.dW)} × ${f(dg.dL)} · print measured from the sheet edges` : 'Die-cut sheet: type the die blank size and the sheet size', { size: 10.5, weight: 600 }));
+  else o.push(t((x0 + x1) / 2, yb + 24, lp.length ? `${f(totL)} scored length${blankNote}` : isFinite(bl) && bl > 0 ? `${f(bl)} blank length` : '', { size: 10.5, weight: 600 }));
 
   // plates
   const plates = (d.plates || []).map((p, i) => ({ ...p, i, s: pin(p.start), w: pin(p.width) })).filter((p) => isFinite(p.s) && p.panel >= 1 && p.panel <= R.length);

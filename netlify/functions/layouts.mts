@@ -14,7 +14,7 @@ const okId = (id: string) => /^[A-Za-z0-9_-]{4,40}$/.test(id);
 const KEEP_VERSIONS = 10;
 const delPrefix = async (blobs: any, prefix: string) => { const { blobs: list } = await blobs.list({ prefix }); await Promise.all(list.map((b: any) => blobs.delete(b.key))); };
 const FIELDS = ["customer", "shipTo", "fileNo", "specNo", "plateNo", "design", "ident", "style", "size", "board", "blankW", "blankL",
-  "print", "routing", "view", "widthPanels", "lengthPanels", "origDate", "revDate", "sales", "designer", "approved", "glueTab", "slots", "flapEnds", "mm", "joint", "plateSizes", "units"];
+  "print", "routing", "view", "widthPanels", "lengthPanels", "origDate", "revDate", "sales", "designer", "approved", "glueTab", "slots", "flapEnds", "mm", "dieCut", "dieW", "dieL", "upL", "upW", "sheetW", "sheetL", "sheetAuto", "leadEdge", "dieNo", "boxWidthPanels", "boxLengthPanels", "joint", "plateSizes", "units"];
 
 function clean(b: any) {
   const doc: any = {};
@@ -27,6 +27,8 @@ function clean(b: any) {
     kind: ["plate", "bmc", "text", "hole"].includes(p?.kind) ? p.kind : "plate", hole: p?.hole === "hinge" ? "hinge" : "cut",
     test: p?.test === "Mullen" ? "Mullen" : "ECT", wall: p?.wall === "double" ? "double" : "single", rating: s(p?.rating, 6), size: ["XS", "S", "M", "L"].includes(p?.size) ? p.size : "M",
   }));
+  doc.boxPrintPanels = (Array.isArray(b.boxPrintPanels) ? b.boxPrintPanels : []).map((n: any) => parseInt(n, 10)).filter((n: number) => n >= 1 && n <= 20).slice(0, 20);
+  doc.dieImg = typeof b.dieImg === "string" && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(b.dieImg) && b.dieImg.length < 1_500_000 ? b.dieImg : "";
   doc.notes = s(b.notes, 4000);
   doc.changes = s(b.changes, 4000);
   doc.detailTexts = (Array.isArray(b.detailTexts) ? b.detailTexts : b.detailText ? [b.detailText] : []).slice(0, 4).map((x: any) => s(x, 1000)).filter(Boolean);
