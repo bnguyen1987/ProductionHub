@@ -609,3 +609,5 @@ details.fold[open]{padding-bottom:16px}
 .die-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 12px;background:var(--soft, rgba(0,0,0,.02))}
 .die-box .row{flex-wrap:wrap}
 .die-box .field{min-width:130px}
+
+.lay-erasing .ls-two2 svg{cursor:crosshair;outline:2px dashed #dc2626;outline-offset:2px}

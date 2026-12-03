@@ -429,7 +429,7 @@ export function render(v) {
             <p class="hint" id="lBoxInfo" style="margin:-2px 0 8px"></p>
             <div class="btn-row" style="align-items:center"><button type="button" class="btn small" id="lSheetAuto" title="Sheet = die blanks + 1 inch (1/2 inch on each side)">Sheet = dies + 1"</button>
               <label class="btn small">Die drawing (photo or PDF)<input type="file" accept="image/*,application/pdf" hidden id="lDieImg"></label>
-              <button type="button" class="btn small" id="lDieTurn" title="Turn the die drawing a quarter turn so its length runs left to right">Turn drawing 90°</button><button type="button" class="btn small ghost danger" id="lDieImgDel">Remove drawing</button><span class="hint" id="lDieInfo"></span></div>
+              <button type="button" class="btn small" id="lDieTurn" title="Turn the die drawing a quarter turn so its length runs left to right">Turn drawing 90°</button><button type="button" class="btn small" id="lDieErase" title="Then drag a box over picture 2 to white out that part of the die drawing (e.g. a logo printed on it)">Erase part of drawing</button><button type="button" class="btn small ghost danger" id="lDieImgDel">Remove drawing</button><span class="hint" id="lDieInfo"></span></div>
             <p class="hint" style="margin:6px 0 0">Picture 1 = the printed sheet, measured from the sheet edges. Picture 2 = the die-cut box, measured from its scores.</p>
           </div>
           <div id="lPanelBox">
@@ -481,6 +481,7 @@ export function render(v) {
   };
   $('#lDieImgDel').onclick = () => { L.dieImg = ''; paintDie(); update(); };
   $('#lBoxFill').onclick = () => { if (fillBoxPanels()) { paintDie(); update(); } };
+  $('#lDieErase').onclick = () => { eraseMode = !eraseMode; paintDie(); if (eraseMode) flashMsg('Drag a box over picture 2 to erase that part of the die drawing.'); };
   // the die drawing may have the box the other way round (tuck on the left): turn the panel order around to match it
   const flipBox = (pk, nk) => { L[pk] = list(L[pk]).reverse().join(', '); if (L[nk]) L[nk] = String(L[nk]).split('|').reverse().join('|'); paintDie(); update(); };
   $('#lBoxFlipX').onclick = () => flipBox('boxLengthPanels', 'boxColNames');
@@ -768,7 +769,10 @@ function paintDie() {
   $$('[data-die]', view).forEach((el) => { if (document.activeElement !== el) el.value = L[el.dataset.die] ?? ''; });
   const g = dieGeom();
   $('#lDieInfo').textContent = (L.dieImg ? 'Die drawing added. ' : '') + (g.ok ? `Trim: ${fmtIn(g.trimL)} each end, ${fmtIn(g.trimW)} top and bottom.` : '');
-  $('#lDieImgDel').hidden = !L.dieImg;
+  $('#lDieImgDel').hidden = !L.dieImg; $('#lDieErase').hidden = !L.dieImg;
+  if (!L.dieImg) eraseMode = false;
+  $('#lDieErase').textContent = eraseMode ? 'Done erasing' : 'Erase part of drawing'; $('#lDieErase').classList.toggle('primary', eraseMode);
+  view.classList.toggle('lay-erasing', eraseMode);
   const sumOf = (k) => nums(L[k]).reduce((a, b) => a + b, 0), bw = sumOf('boxWidthPanels'), bl = sumOf('boxLengthPanels');
   const off = (bw && g.dW && Math.abs(bw - g.dW) > 1 / 32) || (bl && g.dL && Math.abs(bl - g.dL) > 1 / 32);
   $('#lBoxInfo').innerHTML = !bw && !bl ? 'No box panels yet: pick the style and fill them, or type them in.' : `<span>Box panels add up to ${fmtIn(bw)} × ${fmtIn(bl)}.</span>${off ? ' <b style="color:#b45309">Not the die blank size.</b>' : ''}${L.boxEst === 'yes' ? ' <span>Estimate from the style: check against the die.</span>' : ''}`;
@@ -1204,7 +1208,36 @@ function startResize(e) {
 }
 
 // ---- drag items on the sheet ----
+// ---- erase part of the die drawing: drag a box over picture 2 (white it out of the picture) ----
+let eraseMode = false;
+function startErase(e) {
+  const svg = e.target.closest('svg'), im = svg && svg.querySelector('image.ls-bg');
+  if (!im || e.button > 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const toSvg = (ev) => { const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+  const a = toSvg(e), ns = 'http://www.w3.org/2000/svg', box = document.createElementNS(ns, 'rect');
+  box.setAttribute('fill', 'rgba(220,38,38,.15)'); box.setAttribute('stroke', '#dc2626'); box.setAttribute('stroke-dasharray', '4 3'); svg.appendChild(box);
+  let b = a;
+  const draw = () => { box.setAttribute('x', Math.min(a.x, b.x)); box.setAttribute('y', Math.min(a.y, b.y)); box.setAttribute('width', Math.abs(b.x - a.x)); box.setAttribute('height', Math.abs(b.y - a.y)); };
+  const move = (ev) => { b = toSvg(ev); draw(); };
+  const up = () => {
+    svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); svg.removeEventListener('pointercancel', up); box.remove();
+    const ix = +im.getAttribute('x'), iy = +im.getAttribute('y'), iw = +im.getAttribute('width'), ih = +im.getAttribute('height');
+    const fx0 = (Math.min(a.x, b.x) - ix) / iw, fy0 = (Math.min(a.y, b.y) - iy) / ih, fw = Math.abs(b.x - a.x) / iw, fh = Math.abs(b.y - a.y) / ih;
+    if (fw < 0.005 || fh < 0.005) return;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0); g.fillStyle = '#fff'; g.fillRect(fx0 * c.width, fy0 * c.height, fw * c.width, fh * c.height);
+      L.dieImg = c.toDataURL('image/jpeg', 0.85); update();
+    };
+    img.src = L.dieImg;
+  };
+  svg.setPointerCapture(e.pointerId);
+  svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+}
 function startDrag(e) {
+  if (eraseMode && e.target.closest('.ls-two2')) return startErase(e);
   if (e.target.closest('[data-hpi]')) return startResize(e);
   const g = e.target.closest('[data-pi]');
   if (!g || e.button > 0) return;
@@ -1529,7 +1562,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   const scores = [0]; lp.forEach((v) => scores.push(scores[scores.length - 1] + v));
   const pp = new Set(d.printPanels || []);
   const o = [];
-  if (d.bgImg) o.push(`<image href="${d.bgImg}" x="${x0}" y="${y0}" width="${(x1 - x0).toFixed(1)}" height="${H.toFixed(1)}" preserveAspectRatio="none" opacity=".9" style="mix-blend-mode:multiply"/>`);
+  if (d.bgImg) o.push(`<image class="ls-bg" href="${d.bgImg}" x="${x0}" y="${y0}" width="${(x1 - x0).toFixed(1)}" height="${H.toFixed(1)}" preserveAspectRatio="none" opacity=".9" style="mix-blend-mode:multiply"/>`);
   const RED = '#c0392b', BLUE = '#1565c0', GREEN = '#1e8e3e', INK = '#222', DASH = 'stroke-dasharray="6 4"';
   const t = (x, y, s, a = {}) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${a.size || 10}" fill="${a.fill || INK}" text-anchor="${a.anchor || 'middle'}"${a.weight ? ` font-weight="${a.weight}"` : ''}${a.tr ? ` transform="${a.tr}"` : ''}>${esc(s)}</text>`;
   const arrow = (xa, xb, y, c) => `<line x1="${xa.toFixed(1)}" y1="${y.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="1" marker-start="url(#${uid}la${c === RED ? 'r' : c === GREEN ? 'g' : 'k'})" marker-end="url(#${uid}la${c === RED ? 'r' : c === GREEN ? 'g' : 'k'})"/>`;
