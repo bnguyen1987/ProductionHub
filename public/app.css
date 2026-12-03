@@ -385,6 +385,11 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-h{font-size:12px;font-weight:700;color:#1f3a5f;margin:12px 0 2px}
 .lsheet .ls-h i{font-weight:400;color:#555;font-size:10.5px;margin-left:6px}
 .lsheet .ls-svg{display:block;width:100%;height:auto}
+.lsheet .ls-two{display:flex;gap:14px;align-items:flex-start}
+.lsheet .ls-two>div{min-width:0}
+.lsheet .ls-two2{pointer-events:none;border-left:1px dashed #b8c4d3;padding-left:8px}
+.lsheet .ls-cap{font-size:11.5px;font-weight:700;color:#1f3a5f;margin:4px 0 -4px}
+.lsheet .ls-cap i{font-weight:400;color:#555;margin-left:4px}
 .lsheet .ls-boxes{display:grid;grid-template-columns:1fr 1.5fr;gap:14px;margin-top:6px}
 .lsheet .ls-box{border:1px solid #9aa5b1}
 .lsheet .ls-bh{background:#1f3a5f;color:#fff;font-weight:700;font-size:11px;padding:4px 8px;letter-spacing:.03em}

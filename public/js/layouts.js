@@ -194,6 +194,28 @@ function syncDiePanels() {
   L.printPanels = [1];
   L.plates.forEach((p) => { p.panel = 1; });
 }
+// die-cut: the printed sheet is drawn to scale in the left part of the drawing (picture 1); the die-cut box goes beside it (picture 2)
+const DIE_PX = 420;
+const dieScale = (totL, totW, drawH = 270) => Math.min(DIE_PX / totL, (drawH * 1.3) / totW);
+// the die-cut box (one piece) with its print, for picture 2: the box's own panels, items moved back by the trim.
+// On a 2-up or more sheet only the first (top left) piece is shown.
+function boxView(d) {
+  const g = dieGeom(d), tW = g.ok ? g.trimW : 0, tL = g.ok ? g.trimL : 0, sW = g.sW || 1;
+  const own = nums(d.boxWidthPanels).length && nums(d.boxLengthPanels).length;
+  const c = { ...d, dieCut: '', widthPanels: own ? d.boxWidthPanels : fx(g.dW || 1), lengthPanels: own ? d.boxLengthPanels : fx(g.dL || 1), printPanels: own ? (d.boxPrintPanels || []) : [1], blankW: fx(g.dW), blankL: fx(g.dL) };
+  const rows = nums(c.widthPanels), multi = g.uL * g.uW > 1;
+  c.plates = (d.plates || []).map((p0) => {
+    const p = { ...p0 }, cy = sW * (0.5 + (+p.dy || 0)) - tW, st = pin(p.start);
+    if (multi && (cy > g.dW + 0.01 || (isFinite(st) && st - tL > g.dL - 0.01))) return null; // on another die piece
+    let top = 0, k = 0;
+    for (; k < rows.length - 1 && cy > top + rows[k]; k++) top += rows[k];
+    const rh = rows[k] || sW;
+    p.panel = k + 1; p.dy = Math.round(Math.max(-0.5, Math.min(0.5, (cy - top) / rh - 0.5)) * 10000) / 10000;
+    if (isFinite(st)) p.start = fx(Math.max(0, Math.round((st - tL) * 16) / 16));
+    return p;
+  }).filter(Boolean);
+  return c;
+}
 function setDieCut(on) {
   if (on === dieOn()) return;
   if (on) {
@@ -732,7 +754,7 @@ function geom(d = L) {
   const slotsOn = rows.length >= 2 && (d.slots === 'on' || (!d.slots && tab));
   const flap = new Set(!tab && !slotsOn ? [] : rows.length >= 3 ? [0, rows.length - 1] : [rows[0] <= rows[1] ? 0 : 1]);
   // drawing scale (x1 - x0 = 786; a die-cut sheet is drawn to scale, so its width may limit it)
-  const pxIn = dieOn(d) ? Math.min(786 / totL, (270 * 1.3) / sum(rows)) : 786 / totL;
+  const pxIn = dieOn(d) ? dieScale(totL, sum(rows)) : 786 / totL;
   return { wp, lp, rows, totL, scores, tab, flap, slotsOn, pxIn };
 }
 // Inches an item covers along the length: [start, end]
@@ -1329,8 +1351,8 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
       ${cell('CUSTOMER', d.customer, 'customer', 2)}${cell('SHIP TO', d.shipTo, 'shipTo', 3)}${dieOn(d) ? cell('PLATE # / DIE #', [d.plateNo, d.dieNo].map((x) => String(x || '').trim() || '–').join(' / '), 'plateNo') : cell('PLATE #', d.plateNo, 'plateNo')}${cell('STYLE', d.style, 'style')}${cell('VIEW', d.view, 'view')}
       ${cell('SIZE (L X W X D)', d.size, 'size', 2)}${cell('BOARD / FLUTE', d.board, 'board')}${cell(dieOn(d) ? 'SHEET SIZE' : 'BLANK SIZE', blank, dieOn(d) ? '' : 'blank', 2)}${cell('PRINT', d.print, 'print', 2)}${cell('ROUTING', d.routing, 'routing')}
     </div>
-    <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.</i></div>
-    ${drawing(d, selIdx, opt.H, !opt.print)}
+    <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
+    ${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}
     <div class="ls-boxes"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
       <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol></div>
       <div class="ls-box ls-detail"><div class="ls-bh">PRINT DETAIL (ZOOMED IN)</div>
@@ -1343,22 +1365,35 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   </div>`;
 }
 
+// die-cut: 1 = the printed sheet (plates measured from the sheet edges), 2 = one die-cut box (measured from its scores and panels)
+function dieTwo(d, selIdx, opt) {
+  const g = geom(d), H0 = opt.H || 270, k = dieScale(g.totL, sum(g.rows), H0);
+  const vb1 = Math.ceil(64 + g.totL * k + 48), vb2 = Math.max(330, 1000 - vb1 - 14);
+  const H1 = sum(g.rows) * k; // picture 2 as tall as the sheet
+  const two = drawing(boxView(d), -1, Math.max(180, H1), false, vb2 - 64 - 118, vb2).replace(/ data-(?:pi|hpi|edit)="[^"]*"/g, '');
+  const n = dieGeom(d).uL * dieGeom(d).uW;
+  return `<div class="ls-two">
+    <div class="ls-two1" style="flex:${vb1} 1 0"><div class="ls-cap">1 · PRINTED SHEET <i>before die cut</i></div>${drawing(d, selIdx, H0, !opt.print)}</div>
+    <div class="ls-two2" style="flex:${vb2} 1 0"><div class="ls-cap">2 · DIE-CUT BOX <i>after die cut${n > 1 ? ` · 1 of ${n}` : ''}</i></div>${two}</div>
+  </div>`;
+}
+
 // SVG of the blank: width panels as rows (height exaggerated), length scores as columns, plates and the gaps between them.
 let mkSeq = 0;
-function drawing(d, selIdx = -1, drawH = 270, editable = false) {
+function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vbW = 1000) {
   // panel sizes can also show millimeters, cut down to the whole mm like the plant's sheets: 7:02 (180)
   const mmOn = d.mm === 'on', mm = (x) => Math.floor(x * 25.4 + 1e-6);
   const { f, q } = fmtFor(d); // q = with inch mark in fractions mode
   const uid = 'm' + (++mkSeq) + '-'; // own arrowhead ids per copy (the hidden preview's ids would not print)
   const x0 = 64, y0 = 30, DC = dieOn(d), dg = DC ? dieGeom(d) : null;
-  let x1 = 850, H = drawH || 270;
+  let x1 = x0 + wAvail, H = drawH || 270;
   const wp = nums(d.widthPanels), lp = nums(d.lengthPanels);
   const bw = pin(d.blankW), bl = pin(d.blankL);
   const rows = wp.length ? wp : [isFinite(bw) && bw > 0 ? bw : 1];
   const totW = sum(rows);
   const totL = lp.length ? sum(lp) : (isFinite(bl) && bl > 0 ? bl : 100);
   // a die-cut sheet is drawn to scale (same inches across and down), so the die drawing keeps its true shape
-  if (DC) { const k = Math.min(786 / totL, ((drawH || 270) * 1.3) / totW); x1 = x0 + totL * k; H = totW * k; }
+  if (DC) { const k = dieScale(totL, totW, drawH || 270); x1 = x0 + totL * k; H = totW * k; vbW = Math.ceil(x1 + 48); }
   const X = (i) => x0 + (Math.max(0, Math.min(totL, i)) / totL) * (x1 - x0);
   const wts = rows.map((r) => Math.max(r, totW * 0.17));
   const ws = sum(wts);
@@ -1418,13 +1453,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
     o.push(`<path d="M${pts.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join(' L')} Z" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linejoin="miter"/>`);
   }
   if (DC && dg.ok) {
-    // each die blank on the sheet (½" trim all round by default), with the die drawing behind it
-    const kY = H / totW, Y = (inch) => y0 + inch * kY;
-    for (let a = 0; a < dg.uW; a++) for (let b = 0; b < dg.uL; b++) {
-      const bx = X(dg.trimL + b * dg.dL), by = Y(dg.trimW + a * dg.dW), bw2 = X(dg.trimL + (b + 1) * dg.dL) - bx, bh2 = dg.dW * kY;
-      if (d.dieImg) o.push(`<image href="${d.dieImg}" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw2.toFixed(1)}" height="${bh2.toFixed(1)}" preserveAspectRatio="${fitsShape(ratioOf(d.dieImg), bw2, bh2) && Math.abs((bh2 / bw2) / (ratioOf(d.dieImg) || 1) - 1) < 0.2 ? 'none' : 'xMidYMid meet'}" opacity=".85" style="mix-blend-mode:multiply"/>`);
-      o.push(`<rect class="ls-die" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw2.toFixed(1)}" height="${bh2.toFixed(1)}" fill="none" stroke="#6b7c93" stroke-width="1" stroke-dasharray="5 3"/>`);
-    }
+    // plain sheet: no die line on the printed sheet (the die-cut box is picture 2)
     // lead edge: a thick bar on that edge of the sheet, named outside it
     const le = d.leadEdge || 'top', LE = '#e67e22';
     const bar = { top: [x0, y0, x1, y0], bottom: [x0, y0 + H, x1, y0 + H], left: [x0, y0, x0, y0 + H], right: [x1, y0, x1, y0 + H] }[le] || [x0, y0, x1, y0];
@@ -1476,31 +1505,20 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
       o.push(`<line x1="${x0 - 11}" y1="${r.y.toFixed(1)}" x2="${x0 - 3}" y2="${r.y.toFixed(1)}" stroke="${INK}" stroke-width=".8"/>`);
     }
     o.push(`<line x1="${x1 + 4}" y1="${r.y.toFixed(1)}" x2="${x1 + 14}" y2="${r.y.toFixed(1)}" stroke="${INK}"/>`);
-    if (wp.length) {
+    if (wp.length && !DC) { // (a plain die-cut sheet has its width once, on the far right)
       o.push(`<line x1="${x1 + 9}" y1="${(r.y + 1.5).toFixed(1)}" x2="${x1 + 9}" y2="${(r.y + r.h - 1.5).toFixed(1)}" stroke="${INK}" stroke-width=".8" marker-start="url(#${uid}lak)" marker-end="url(#${uid}lak)"/>`);
       o.push(t(x1 + 48, r.m + 3.5, f(cumW), { size: 10.5, weight: 700 }));
       if (mmOn) o.push(t(x1 + 48, r.m + 15, `(${mm(cumW)})`, { size: 9 }));
     }
   });
   o.push(`<line x1="${x1 + 4}" y1="${y0 + H}" x2="${x1 + 14}" y2="${y0 + H}" stroke="${INK}"/>`);
-  // die-cut: down the left = trim, each die blank, trim; along the bottom the same across the length
-  const dieSegs = (n, die, trim) => [trim, ...Array(n).fill(die), trim];
-  if (DC && dg.ok) {
-    const kY = H / totW; let yy2 = y0;
-    dieSegs(dg.uW, dg.dW, dg.trimW).forEach((v) => {
-      const ya = yy2, yb2 = yy2 + v * kY; yy2 = yb2;
-      o.push(`<line x1="${x0 - 11}" y1="${ya.toFixed(1)}" x2="${x0 - 3}" y2="${ya.toFixed(1)}" stroke="${INK}" stroke-width=".8"/>`);
-      if (yb2 - ya >= 8) o.push(`<line x1="${x0 - 7}" y1="${(ya + 1).toFixed(1)}" x2="${x0 - 7}" y2="${(yb2 - 1).toFixed(1)}" stroke="${INK}" stroke-width=".8" marker-start="url(#${uid}lak)" marker-end="url(#${uid}lak)"/>`);
-      o.push(t(x0 - 14, (ya + yb2) / 2 + 3.5, f(v) + (mmOn && v > 2 ? ` (${mm(v)})` : ''), { anchor: 'end', size: v < 2 ? 9 : 10, weight: 700 }));
-    });
-    o.push(`<line x1="${x0 - 11}" y1="${(y0 + H).toFixed(1)}" x2="${x0 - 3}" y2="${(y0 + H).toFixed(1)}" stroke="${INK}" stroke-width=".8"/>`);
-  }
   // overall width down the right side
   const W = wp.length ? totW : bw;
   if (isFinite(W) && W > 0) {
-    o.push(`<line x1="${x1 + 84}" y1="${y0}" x2="${x1 + 84}" y2="${y0 + H}" stroke="${INK}" marker-start="url(#${uid}lak)" marker-end="url(#${uid}lak)"/>`);
-    o.push(`<line x1="${x1 + 78}" y1="${y0}" x2="${x1 + 90}" y2="${y0}" stroke="${INK}" stroke-width=".8"/><line x1="${x1 + 78}" y1="${y0 + H}" x2="${x1 + 90}" y2="${y0 + H}" stroke="${INK}" stroke-width=".8"/>`);
-    o.push(t(x1 + 100, y0 + H / 2, f(W) + (mmOn ? ` (${mm(W)})` : ''), { size: 11, weight: 700, tr: `rotate(90 ${x1 + 100} ${y0 + H / 2})` }));
+    const ox = DC ? 14 : 84; // a plain die-cut sheet has nothing else on its right
+    o.push(`<line x1="${x1 + ox}" y1="${y0}" x2="${x1 + ox}" y2="${y0 + H}" stroke="${INK}" marker-start="url(#${uid}lak)" marker-end="url(#${uid}lak)"/>`);
+    o.push(`<line x1="${x1 + ox - 6}" y1="${y0}" x2="${x1 + ox + 6}" y2="${y0}" stroke="${INK}" stroke-width=".8"/><line x1="${x1 + ox - 6}" y1="${y0 + H}" x2="${x1 + ox + 6}" y2="${y0 + H}" stroke="${INK}" stroke-width=".8"/>`);
+    o.push(t(x1 + ox + 16, y0 + H / 2, f(W) + (mmOn ? ` (${mm(W)})` : ''), { size: 11, weight: 700, tr: `rotate(90 ${x1 + ox + 16} ${y0 + H / 2})` }));
   }
 
   const yb = y0 + H + 18;
@@ -1522,23 +1540,13 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
     scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 - 18}" x2="${X(sc).toFixed(1)}" y2="${y0 - 3}" stroke="${INK}" stroke-width=".8"/>`));
     dimRow(y0 - 10, (i) => [f(lp[i]), mmOn ? String(mm(lp[i])) : ''], !DC, -1); // the top row can be clicked to change a panel
     // bottom: running total at the end of each panel, centered under that panel (same layout as the top row)
-    if (DC && dg.ok) { // bottom: trim, each die blank, trim
-      let xa2 = 0;
-      dieSegs(dg.uL, dg.dL, dg.trimL).forEach((v) => {
-        const a = X(xa2), b = X(xa2 + v); xa2 += v;
-        o.push(`<line x1="${a.toFixed(1)}" y1="${y0 + H + 3}" x2="${a.toFixed(1)}" y2="${y0 + H + 18}" stroke="${INK}" stroke-width=".8"/>`);
-        if (b - a >= 8) o.push(arrow(a + 0.5, b - 0.5, y0 + H + 11, INK));
-        const lab = f(v) + (mmOn && v > 2 ? ` (${mm(v)})` : ''), wl = lab.length * 6.2 + 6;
-        o.push(b - a >= wl + 4 ? `<rect x="${((a + b) / 2 - wl / 2).toFixed(1)}" y="${y0 + H + 4}" width="${wl.toFixed(1)}" height="13" fill="#fff"/>` + t((a + b) / 2, y0 + H + 14.5, lab, { size: 10, weight: 700 }) : t((a + b) / 2, y0 + H + 26, lab, { size: 9, weight: 700 }));
-      });
-      o.push(`<line x1="${x1.toFixed(1)}" y1="${y0 + H + 3}" x2="${x1.toFixed(1)}" y2="${y0 + H + 18}" stroke="${INK}" stroke-width=".8"/>`);
-    } else {
+    if (!DC) {
       scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 + H + 3}" x2="${X(sc).toFixed(1)}" y2="${y0 + H + 18}" stroke="${INK}" stroke-width=".8"/>`));
       dimRow(y0 + H + 11, (i) => [f(scores[i + 1]), mmOn ? String(mm(scores[i + 1])) : ''], false, 1);
     }
   }
   const blankNote = isFinite(bl) && bl > 0 && lp.length && !near(bl, totL) ? ` (blank ${f(bl)})` : '';
-  if (DC) o.push(t((x0 + x1) / 2, yb + 24, dg.ok ? `Sheet ${f(dg.sW)} × ${f(dg.sL)} · ${dg.uW * dg.uL}-up · die blank ${f(dg.dW)} × ${f(dg.dL)} · print measured from the sheet edges` : 'Die-cut sheet: type the die blank size and the sheet size', { size: 10.5, weight: 600 }));
+  if (DC) o.push(t((x0 + x1) / 2, yb + 24, dg.ok ? `Sheet ${f(dg.sW)} × ${f(dg.sL)} · ${dg.uW * dg.uL}-up · measured from the sheet edges` : 'Die-cut sheet: type the die blank size and the sheet size', { size: 10.5, weight: 600 }));
   else o.push(t((x0 + x1) / 2, yb + 24, lp.length ? `${f(totL)} scored length${blankNote}` : isFinite(bl) && bl > 0 ? `${f(bl)} blank length` : '', { size: 10.5, weight: 600 }));
 
   // plates
@@ -1720,7 +1728,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false) {
   }
 
   const mk = (id, c) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="${c}"/></marker>`;
-  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 1000 ${yb + 36}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}</defs>${o.join('')}</svg>`;
+  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + 36}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}</defs>${o.join('')}</svg>`;
 }
 
 // maxRight: the label must end left of this x (keeps it off the blue top/bottom number beside the plate)
