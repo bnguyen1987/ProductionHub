@@ -262,17 +262,18 @@ function boxView(d) {
   const rows = nums(c.widthPanels), multi = g.uL * g.uW > 1;
   const rn = String(d.boxRowNames || '').split('|'), cn = String(d.boxColNames || '').split('|');
   c.rowNames = own && rn.length === rows.length ? rn : null; c.colNames = own && cn.length === nums(c.lengthPanels).length ? cn : null;
+  if (d.dieImg) { c.toScale = true; c.bgImg = d.dieImg; } // the real die shape behind the box, so it is drawn to scale
   c.estNote = own && d.boxEst === 'yes' && d.dieStyle ? `${dieStyleName(d.dieStyle)} panels estimated from ${String(d.size || '').trim() || 'the box size'} - check against the die` : '';
   c.plates = (d.plates || []).map((p0) => {
     const p = { ...p0 }, cy = sW * (0.5 + (+p.dy || 0)) - tW, st = pin(p.start);
-    if (multi && (cy > g.dW + 0.01 || (isFinite(st) && st - tL > g.dL - 0.01))) return null; // on another die piece
+    if (multi && (cy > g.dW + 0.01 || (isFinite(st) && st - tL > g.dL - 0.01))) return { ...p, panel: 0 }; // on another die piece: not drawn (kept, so item numbers still match)
     let top = 0, k = 0;
     for (; k < rows.length - 1 && cy > top + rows[k]; k++) top += rows[k];
     const rh = rows[k] || sW;
     p.panel = k + 1; p.dy = Math.round(Math.max(-0.5, Math.min(0.5, (cy - top) / rh - 0.5)) * 10000) / 10000;
     if (isFinite(st)) p.start = fx(Math.max(0, Math.round((st - tL) * 16) / 16));
     return p;
-  }).filter(Boolean);
+  });
   return c;
 }
 function setDieCut(on) {
@@ -419,6 +420,7 @@ export function render(v) {
             <div class="row">
               <div class="field"><label>Box style</label><select data-die="dieStyle"><option value="">– pick –</option>${DIE_STYLES.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></div>
               <div class="field" style="align-self:end"><button type="button" class="btn small" id="lBoxFill" title="Panel sizes from the box style and the box size (L x W x D)">Fill box panels from style</button></div>
+              <div class="field" style="align-self:end"><div class="btn-row" style="margin:0"><button type="button" class="btn small ghost" id="lBoxFlipX" title="Turn the panel order around, left to right (e.g. the tuck on the other end)">Flip panels ↔</button><button type="button" class="btn small ghost" id="lBoxFlipY" title="Turn the panel order around, top to bottom">Flip panels ↕</button></div></div>
             </div>
             <div class="row">
               <div class="field"><label>Box panels down, top to bottom (picture 2)</label><input type="text" data-die="boxWidthPanels" placeholder="3, 14, 3, 14, 1 5/8"></div>
@@ -479,6 +481,10 @@ export function render(v) {
   };
   $('#lDieImgDel').onclick = () => { L.dieImg = ''; paintDie(); update(); };
   $('#lBoxFill').onclick = () => { if (fillBoxPanels()) { paintDie(); update(); } };
+  // the die drawing may have the box the other way round (tuck on the left): turn the panel order around to match it
+  const flipBox = (pk, nk) => { L[pk] = list(L[pk]).reverse().join(', '); if (L[nk]) L[nk] = String(L[nk]).split('|').reverse().join('|'); paintDie(); update(); };
+  $('#lBoxFlipX').onclick = () => flipBox('boxLengthPanels', 'boxColNames');
+  $('#lBoxFlipY').onclick = () => flipBox('boxWidthPanels', 'boxRowNames');
   $('#lDieTurn').onclick = async () => { if (L.dieImg) { L.dieImg = await turnImg(L.dieImg); update(); } };
   // Hand hole: starts 3 3/4" × 1 1/4" (a common size, change it), centred in the 2nd length panel of the middle row, toward the top
   $('#lAddHole').onclick = () => {
@@ -1221,16 +1227,24 @@ function startDrag(e) {
     svg.classList.remove('dragging');
     if (!moved) return;
     dragged = true; setTimeout(() => (dragged = false), 60);
-    const r0 = rows[p.panel - 1] || rows[0];
-    const y = r0[0] + r0[1] / 2 + (+p.dy || 0) * r0[1] + dy;
+    // picture 2 of a die-cut layout (the die-cut box): move it there, then put it back on the sheet past the trim
+    const onBox = svg.dataset.box === '1', q = onBox ? boxView(L).plates[+g.dataset.pi] : p;
+    if (!q || !(q.panel >= 1)) return;
+    const rowsIn = (svg.dataset.rowsin || '').split(',').map(Number);
+    const r0 = rows[q.panel - 1] || rows[0];
+    const y = r0[0] + r0[1] / 2 + (+q.dy || 0) * r0[1] + dy;
     let k = rows.findIndex(([ry, rh]) => y >= ry && y < ry + rh);
     if (k < 0) k = y < rows[0][0] ? 0 : rows.length - 1;
-    const rk = rows[k];
-    p.dy = Math.round(Math.max(-0.5, Math.min(0.5, (y - (rk[0] + rk[1] / 2)) / rk[1])) * 100) / 100;
+    const rk = rows[k], top = rowsIn.slice(0, k).reduce((a2, b2) => a2 + b2, 0), rIn = rowsIn[k] || 1;
+    const yIn = top + Math.round(Math.max(0, Math.min(rIn, ((y - rk[0]) / rk[1]) * rIn)) * 16) / 16; // to the 1/16
     const w = hasW(p) && isFinite(pin(p.width)) ? pin(p.width) : 0;
-    let s = (isFinite(pin(p.start)) ? pin(p.start) : 0) + dx / pxIn;
+    let s = (isFinite(pin(q.start)) ? pin(q.start) : 0) + dx / pxIn;
     s = Math.max(0, Math.min(totL - w, Math.round(s * 16) / 16));
-    p.start = f(s); p.panel = k + 1;
+    if (onBox) {
+      const dg = dieGeom();
+      p.start = f(Math.round((s + dg.trimL) * 16) / 16); p.panel = 1;
+      p.dy = Math.round(Math.max(-0.5, Math.min(0.5, (yIn + dg.trimW) / dg.sW - 0.5)) * 10000) / 10000;
+    } else { p.start = f(s); p.panel = k + 1; p.dy = Math.round(Math.max(-0.5, Math.min(0.5, (yIn - top) / rIn - 0.5)) * 10000) / 10000; }
     sel = +g.dataset.pi; undo = null;
     paintPlates(); update();
   };
@@ -1292,6 +1306,7 @@ async function readLayout(input) {
       return {
         panel: Math.max(1, parseInt(p.panel, 10) || 1), start: startOf(p, wIn || 10),
         width: wIn ? fx(wIn) : '', plen: isFinite(+p.height_in) && +p.height_in > 0 ? fx(+p.height_in) : '', text: str(p.text), ...turnOf(p), kind: 'plate', _ai: k,
+        _dx: p.die_x_in !== null && isFinite(+p.die_x_in) ? +p.die_x_in : null, _dy: p.die_y_in !== null && isFinite(+p.die_y_in) ? +p.die_y_in : null,
       };
     });
     const texts = arr(r.texts).filter((x) => x && str(x.text)).map((x) => ({ kind: 'text', panel: Math.max(1, parseInt(x.panel, 10) || 1), start: startOf(x, [90, 270].includes(+x.turn) ? (Math.max(1, str(x.text).split('\n').filter((y) => y.trim()).length) * 11 * 1.2 + 3.3) / pxIn : textIn(x.text)), text: str(x.text).split('\n').map((y) => y.trim()).filter(Boolean).join('\n'), size: 'M', ...turnOf(x) })).filter((x) => x.start !== '');
@@ -1345,10 +1360,39 @@ async function readLayout(input) {
       if (!L.widthPanels && pin(L.dieW) > 0) L.widthPanels = L.dieW; // no panels shown: the blank is one panel
       if (!L.lengthPanels && pin(L.dieL) > 0) L.lengthPanels = L.dieL;
       setDieCut(true);
+      // print drawn on the die line: its center on the die blank → its spot on the sheet (first blank, past the trim)
+      const dg2 = dieGeom();
+      if (dg2.ok) L.plates.forEach((p) => {
+        if (p.kind !== 'plate' || p._dx === null || p._dx === undefined) return;
+        const w = pin(p.width) > 0 ? pin(p.width) : 6, h = pin(p.plen) > 0 ? pin(p.plen) : 0;
+        p.start = fx(Math.max(0, Math.round((dg2.trimL + p._dx - w / 2) * 16) / 16));
+        if (p._dy !== null && p._dy !== undefined) p.dy = Math.round(Math.max(-0.5, Math.min(0.5, (dg2.trimW + p._dy) / dg2.sW - 0.5)) * 10000) / 10000;
+        if (!h) p.plen = '';
+      });
       // the drawing shows only the blank: estimate the box's own panels from the style (picture 2)
-      if (DIE_STYLES.some((x) => x[0] === r.die_style) && nums(L.boxWidthPanels).length <= 1 && nums(L.boxLengthPanels).length <= 1) { L.dieStyle = r.die_style; fillBoxPanels(true); }
+      if (DIE_STYLES.some((x) => x[0] === r.die_style) && nums(L.boxWidthPanels).length <= 1 && nums(L.boxLengthPanels).length <= 1) {
+        L.dieStyle = r.die_style; fillBoxPanels(true);
+        // match the die drawing's way round: the part the AI saw at the left end / top edge goes first
+        const turnTo = (pk, nk, want) => {
+          const nm = String(L[nk] || '').split('|'), w = String(want || '').trim().toLowerCase(); if (!w || nm.length < 2) return;
+          const hit = (x) => x.toLowerCase().includes(w) || w.includes(x.toLowerCase());
+          if (!hit(nm[0]) && hit(nm[nm.length - 1])) { L[pk] = String(L[pk]).split(',').map((x) => x.trim()).reverse().join(', '); L[nk] = nm.reverse().join('|'); }
+        };
+        turnTo('boxLengthPanels', 'boxColNames', r.die_left_panel); turnTo('boxWidthPanels', 'boxRowNames', r.die_top_panel);
+      }
       else if (DIE_STYLES.some((x) => x[0] === r.die_style)) L.dieStyle = r.die_style;
     }
+    // a plate the AI found but could not place: put it in the middle (of the die blank, or of its panel) so it is not lost
+    let unplaced = 0;
+    L.plates.forEach((p) => {
+      delete p._dx; delete p._dy;
+      if (p.kind !== 'plate' || isFinite(pin(p.start))) return;
+      const w = pin(p.width) > 0 ? pin(p.width) : 6, g = dieOn() ? dieGeom() : null;
+      const mid = g && g.ok ? g.trimL + g.dL / 2 : (lp.length ? sum(lp) : pin(L.blankL) || 20) / 2;
+      p.start = fx(Math.max(0, Math.round((mid - w / 2) * 16) / 16)); if (g && g.ok) p.dy = Math.round(((g.trimW + g.dW / 2) / g.sW - 0.5) * 10000) / 10000;
+      unplaced++;
+    });
+    if (unplaced) bmcMsg += ` <br>${unplaced === 1 ? 'A print plate had no clear spot, so it is in the middle. Move it to the right spot.' : `${unplaced} print plates had no clear spot, so they are in the middle. Move them to the right spot.`}`;
     L.orig = Object.fromEntries(TRACK.map(([k]) => [k, L[k]]));
     fill();
     const miss = [];
@@ -1446,7 +1490,7 @@ function dieTwo(d, selIdx, opt) {
   const g = geom(d), H0 = opt.H || 270, k = dieScale(g.totL, sum(g.rows), H0);
   const vb1 = Math.ceil(64 + g.totL * k + 48), vb2 = Math.max(330, 1000 - vb1 - 14);
   const H1 = sum(g.rows) * k; // picture 2 as tall as the sheet
-  const two = drawing(boxView(d), -1, Math.max(180, H1), false, vb2 - 64 - 118, vb2).replace(/ data-(?:pi|hpi|edit)="[^"]*"/g, '');
+  const two = drawing(boxView(d), -1, Math.max(180, H1), false, vb2 - 64 - 118, vb2).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
   const n = dieGeom(d).uL * dieGeom(d).uW;
   return `<div class="ls-two">
     <div class="ls-two1" style="flex:${vb1} 1 0"><div class="ls-cap">1 · PRINTED SHEET <i>before die cut</i></div>${drawing(d, selIdx, H0, !opt.print)}</div>
@@ -1470,14 +1514,16 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   const totL = lp.length ? sum(lp) : (isFinite(bl) && bl > 0 ? bl : 100);
   // a die-cut sheet is drawn to scale (same inches across and down), so the die drawing keeps its true shape
   if (DC) { const k = dieScale(totL, totW, drawH || 270); x1 = x0 + totL * k; H = totW * k; vbW = Math.ceil(x1 + 48); }
+  else if (d.toScale) { const k = Math.min(wAvail / totL, ((drawH || 270) * 1.15) / totW); x1 = x0 + totL * k; H = totW * k; }
   const X = (i) => x0 + (Math.max(0, Math.min(totL, i)) / totL) * (x1 - x0);
-  const wts = rows.map((r) => Math.max(r, totW * 0.17));
+  const wts = d.toScale ? rows.slice() : rows.map((r) => Math.max(r, totW * 0.17));
   const ws = sum(wts);
   let yy = y0;
   const R = rows.map((r, i) => { const h = (wts[i] / ws) * H; const o = { y: yy, h, m: yy + h / 2 }; yy += h; return o; });
   const scores = [0]; lp.forEach((v) => scores.push(scores[scores.length - 1] + v));
   const pp = new Set(d.printPanels || []);
   const o = [];
+  if (d.bgImg) o.push(`<image href="${d.bgImg}" x="${x0}" y="${y0}" width="${(x1 - x0).toFixed(1)}" height="${H.toFixed(1)}" preserveAspectRatio="none" opacity=".9" style="mix-blend-mode:multiply"/>`);
   const RED = '#c0392b', BLUE = '#1565c0', GREEN = '#1e8e3e', INK = '#222', DASH = 'stroke-dasharray="6 4"';
   const t = (x, y, s, a = {}) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${a.size || 10}" fill="${a.fill || INK}" text-anchor="${a.anchor || 'middle'}"${a.weight ? ` font-weight="${a.weight}"` : ''}${a.tr ? ` transform="${a.tr}"` : ''}>${esc(s)}</text>`;
   const arrow = (xa, xb, y, c) => `<line x1="${xa.toFixed(1)}" y1="${y.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="1" marker-start="url(#${uid}la${c === RED ? 'r' : c === GREEN ? 'g' : 'k'})" marker-end="url(#${uid}la${c === RED ? 'r' : c === GREEN ? 'g' : 'k'})"/>`;
@@ -1508,7 +1554,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     cells.forEach((j) => {
       if (tab && j === 0 && flap.has(i)) return; // no flap beside the glue tab
       const xa = j === 0 && tab && !flap.has(i) ? x0 : X(segs[j][0]), xb = X(segs[j][1]);
-      o.push(`<rect x="${xa.toFixed(1)}" y="${r.y.toFixed(1)}" width="${(xb - xa).toFixed(1)}" height="${r.h.toFixed(1)}" fill="#e6eef7"/>`);
+      o.push(`<rect x="${xa.toFixed(1)}" y="${r.y.toFixed(1)}" width="${(xb - xa).toFixed(1)}" height="${r.h.toFixed(1)}" fill="#e6eef7"${d.bgImg ? ' fill-opacity=".45"' : ''}/>`);
       shadedRows.add(i);
     });
   });
