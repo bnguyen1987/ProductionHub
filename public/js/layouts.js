@@ -682,7 +682,7 @@ function paintSelBar() {
         <input type="text" id="lMvS" value="${esc(show(p.start))}" aria-label="Start in inches from the left edge" title="Inches from the left edge of the blank">
         <button type="button" class="btn small" id="lMvR" aria-label="Move right">▶</button>
         <button type="button" class="btn small" id="lMvU" aria-label="Move up">▲</button><button type="button" class="btn small" id="lMvD" aria-label="Move down">▼</button>
-        <button type="button" class="btn small" id="lCtrH" title="Center left-right in its panel">Center ↔</button><button type="button" class="btn small" id="lCtrV" title="Center top-to-bottom in its panel">Center ↕</button></div>
+        <button type="button" class="btn small" id="lCtrH" title="Center left-right in its panel (die-cut: in its panel of the die-cut box)">Center ↔</button><button type="button" class="btn small" id="lCtrV" title="Center top-to-bottom in its panel">Center ↕</button></div>
       <div class="sb-row sel-space"><span class="sb-lab">Space (in)</span>${[['left', 'Left', '#c0392b'], ['right', 'Right', '#c0392b'], ['top', 'Top', '#1565c0'], ['bottom', 'Bottom', '#1565c0']].map(([k, n, c]) => `<label style="color:${c}">${n} <input type="text" data-space="${k}" aria-label="${n} space in inches" title="Type the inches (3:05, 3 5/16 or 3.31) and press Enter"></label>`).join('')}</div>
       <div class="sb-row"><span class="sb-lab">Text</span>
         <button type="button" class="btn small" id="lFsDn" aria-label="Smaller text"${dis(isB)}>A−</button><span class="fs-val">${isB ? '–' : isT ? textFs(p) : +p.fsz > 0 ? p.fsz : 'Auto'}</span><button type="button" class="btn small" id="lFsUp" aria-label="Bigger text"${dis(isB)}>A+</button><button type="button" class="btn small ghost" id="lFsAuto"${dis(!(isP && +p.fsz > 0))}>Auto</button>
@@ -709,7 +709,11 @@ function paintSelBar() {
     if ($('#lFsDn')) { $('#lFsDn').onclick = () => stepFs(-1); $('#lFsUp').onclick = () => stepFs(1); }
     if ($('#lFsAuto')) $('#lFsAuto').onclick = () => { p.fsz = ''; paintPlates(); update(); };
     $$('[data-ta]', bar).forEach((b) => b.onclick = () => { p.ta = b.dataset.ta; paintPlates(); update(); });
-    $('#lCtrV').onclick = () => { p.dy = 0; paintPlates(); update(); };
+    $('#lCtrV').onclick = () => {
+      if (dieOn()) { const sW = dieGeom().sW || 1, [a2, b2] = dieBoxSeg('W', sW * (0.5 + (+p.dy || 0))); p.dy = Math.round(Math.max(-0.5, Math.min(0.5, (a2 + b2) / 2 / sW - 0.5)) * 10000) / 10000; }
+      else p.dy = 0;
+      paintPlates(); update();
+    };
     $('#lMvD').onclick = () => movePanel(1);
     $('#lMvS').onchange = (e) => { const v = pin(e.target.value); if (isFinite(v)) { p.start = e.target.value.trim(); nudge(0); } };
     $('#lSize').onclick = () => { p.nosize = !p.nosize; paintPlates(); update(); };
@@ -900,12 +904,22 @@ function paintWarn() {
 
 // ---- duplicate: copy an item onto the next panel of the same size, same spot within it ----
 // Center an item left-right inside the length panel it sits in (the panel under its middle).
+// die-cut: the box panel (picture 2) under a spot on the sheet, as [from, to] in sheet inches, across the length ('L') or the width ('W')
+function dieBoxSeg(ax, at) {
+  const g = dieGeom(), trim = ax === 'L' ? g.trimL : g.trimW, die = ax === 'L' ? g.dL : g.dW;
+  const panels = nums(ax === 'L' ? L.boxLengthPanels : L.boxWidthPanels), list2 = panels.length ? panels : [die];
+  const k0 = Math.floor(Math.max(0, at - trim) / (die || 1)), base = trim + Math.min(k0, (ax === 'L' ? g.uL : g.uW) - 1) * die; // which die piece (2-up or more)
+  let a = base;
+  for (const v of list2) { if (at < a + v - 1e-6) return [a, a + v]; a += v; }
+  return [a - list2[list2.length - 1], a];
+}
 function centerItem(i) {
   const p = L.plates[i];
   if (!p) return;
   const g = geom(), sp = span(p, g);
   if (!sp) return;
   const w = sp[1] - sp[0], mid = (sp[0] + sp[1]) / 2;
+  if (dieOn()) { const [a2, b2] = dieBoxSeg('L', mid); p.start = f(Math.round(Math.max(a2, a2 + (b2 - a2 - w) / 2) * 16) / 16); paintPlates(); update(); return; }
   let a = 0, b = g.totL;
   if (g.lp.length) { const k = Math.max(0, g.scores.findIndex((x, j) => j < g.lp.length && mid >= x - 1e-6 && mid < g.scores[j + 1] + 1e-6)); a = g.scores[k]; b = g.scores[k + 1]; }
   p.start = f(Math.round(Math.max(a, a + (b - a - w) / 2) * 16) / 16);
