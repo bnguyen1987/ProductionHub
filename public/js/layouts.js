@@ -1406,7 +1406,13 @@ async function readLayout(input) {
       try {
         const b = r.die_drawing.box.map(Number);
         if (b.length === 4 && b.every(isFinite) && b[2] > b[0] && b[3] > b[1]) {
-          const fi = Math.max(1, Math.min(files.length, parseInt(r.die_drawing.file, 10) || 1)) - 1, c = await pageCanvas(files[fi], Math.max(1, parseInt(r.die_drawing.page, 10) || 1), 2400);
+          const fi = Math.max(1, Math.min(files.length, parseInt(r.die_drawing.file, 10) || 1)) - 1, pg = Math.max(1, parseInt(r.die_drawing.page, 10) || 1), c = await pageCanvas(files[fi], pg, 2400);
+          // white out the print drawn on the die line (each logo the AI found on this page), so it does not show twice behind the plates
+          const cx = c.getContext('2d'); cx.fillStyle = '#fff';
+          arr(r.plates).forEach((pl) => { const sb = pl && pl.source && Array.isArray(pl.source.box) && pl.source.box.map(Number);
+            if (!sb || sb.length !== 4 || !sb.every(isFinite) || (Math.max(1, parseInt(pl.source.file, 10) || 1) - 1) !== fi || (Math.max(1, parseInt(pl.source.page, 10) || 1)) !== pg) return;
+            const px = (sb[2] - sb[0]) * 0.08, py = (sb[3] - sb[1]) * 0.08;
+            cx.fillRect((sb[0] - px) * c.width, (sb[1] - py) * c.height, (sb[2] - sb[0] + 2 * px) * c.width, (sb[3] - sb[1] + 2 * py) * c.height); });
           const url = toLogo(c, b[0] * c.width, b[1] * c.height, (b[2] - b[0]) * c.width, (b[3] - b[1]) * c.height, false, false, +r.die_drawing.rotation || 0, 1600);
           if (url) { L.dieImg = url; paintDie(); update(); }
         }
@@ -1562,7 +1568,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   if (tab) {
     o.push(`<path d="M${xg.toFixed(1)} ${y0}H${x1}V${yE}H${xg.toFixed(1)}V${bB.toFixed(1)}L${x0} ${(bB - tp).toFixed(1)}V${(bT + tp).toFixed(1)}L${xg.toFixed(1)} ${bT.toFixed(1)}Z" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>`);
     if (xg - x0 >= 9 && bB - bT > 40) o.push(t((x0 + xg) / 2 + 2.5, (bT + bB) / 2, jointName(d) + ' TAB', { size: 6.5, weight: 700, fill: '#555', tr: `rotate(-90 ${((x0 + xg) / 2 + 2.5).toFixed(1)} ${((bT + bB) / 2).toFixed(1)})` }));
-  } else if (!ends.any) o.push(`<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${H}" fill="none" stroke="${INK}" stroke-width="1.6"/>`);
+  } else if (!ends.any) { if (!d.bgImg) o.push(`<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${H}" fill="none" stroke="${INK}" stroke-width="1.6"/>`); } // with the die drawing behind it, the drawing is the outline
   else {
     // one row's end flap set smaller: blank the cut-away part and step the outline around it
     R.forEach((r, i) => {
@@ -1574,7 +1580,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     for (let i = R.length - 1; i >= 0; i--) pts.push([ends.R[i], R[i].y + R[i].h], [ends.R[i], R[i].y]);
     o.push(`<path d="M${pts.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join(' L')} Z" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linejoin="miter"/>`);
   }
-  if (DC && dg.ok) {
+  if (false) { // lead edge bar: taken off the printed sheet (the Lead edge field is still kept)
     // plain sheet: no die line on the printed sheet (the die-cut box is picture 2)
     // lead edge: a thick bar on that edge of the sheet, named outside it
     const le = d.leadEdge || 'top', LE = '#e67e22';
