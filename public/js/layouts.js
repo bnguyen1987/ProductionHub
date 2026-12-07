@@ -1477,6 +1477,7 @@ async function readLayout(input) {
 
 // ---- the sheet ----
 function sheetHtml(d, selIdx = -1, opt = {}) {
+  if (!opt.H && !opt.print) opt = { ...opt, H: 350 }; // on screen the layout drawing gets the most room
   const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
   const blank = dieOn(d) ? (d.sheetW || d.sheetL ? `${sh(d.sheetW) || '?'} x ${sh(d.sheetL) || '?'}` : '') : d.blankW || d.blankL ? `${sh(d.blankW) || '?'} x ${sh(d.blankL) || '?'}` : '';
@@ -1572,7 +1573,7 @@ function box3dSvg(d, print) {
       let inner = '';
       if (p.kind === 'bmc') inner = `<circle r=".5" fill="none" stroke="#111" stroke-width=".06"/><text y=".1" font-size=".28" text-anchor="middle" font-weight="700" fill="#111">BMC</text>`;
       else if (p.kind === 'hole') inner = `<rect x="${(-vw / 2).toFixed(3)}" y="${(-vh / 2).toFixed(3)}" width="${vw.toFixed(3)}" height="${vh.toFixed(3)}" rx="${(Math.min(vw, vh) / 2).toFixed(3)}" fill="#3a2a16"/>`;
-      else if (p.img) inner = `<image href="${p.img}" x="${(-vw / 2).toFixed(3)}" y="${(-vh / 2).toFixed(3)}" width="${vw.toFixed(3)}" height="${vh.toFixed(3)}" preserveAspectRatio="${fillLogo(p) && fitsShape(ir, vw, vh) ? 'none' : 'xMidYMid meet'}" style="mix-blend-mode:multiply"/>`;
+      else if (p.img) inner = `<image href="${p.img}" x="${(-vw / 2).toFixed(3)}" y="${(-vh / 2).toFixed(3)}" width="${vw.toFixed(3)}" height="${vh.toFixed(3)}" preserveAspectRatio="${fillLogo(p) && fitsShape(ir, vw, vh) ? 'none' : 'xMidYMid meet'}" filter="url(#${uid}clr)"/>`;
       else {
         const lines = String(p.text || '').split('\n').map((x) => x.trim()).filter(Boolean); if (!lines.length) return;
         const fs = Math.max(0.15, Math.min((vh * 0.85) / lines.length / 1.2, vw / (Math.max(...lines.map((l) => l.length)) * 0.58)));
@@ -1583,6 +1584,8 @@ function box3dSvg(d, print) {
     return out.join('');
   };
   const uid = 'b3' + Math.random().toString(36).slice(2, 7), o = [];
+  // logos: white (paper) turns see-through so the board shows, the ink stays
+  o.push(`<filter id="${uid}clr" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -0.6 -0.6 -0.6 1.75 0"/></filter>`);
   const facePic = (j, fill) => { // a side of the box with its print
     const [A, e] = face[j], len = j % 2 ? Ws : Lf;
     o.push(poly([A, add(A, e, len), add(add(A, e, len), up, D), add(A, up, D)], fill));
@@ -2108,9 +2111,9 @@ function printSheet() {
   if (m0.h < AVAIL) {
     // spare height: first make the notes / detail boxes at least ~250 px (room for a readable print detail), then grow the drawing, then the boxes again
     let extra = AVAIL - m0.h;
-    const box = Math.min(extra, Math.max(0, 250 - m0.boxes));
+    const box = Math.min(extra, Math.max(0, 170 - m0.boxes));
     extra -= box;
-    const add = Math.min(extra, 260);
+    const add = Math.min(extra, 380); // the layout drawing gets most of the spare room
     extra -= add;
     o = { H: 270 + add, boxesH: box + extra > 4 ? m0.boxes + box + extra : 0 };
   } else {
