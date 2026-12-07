@@ -1475,6 +1475,7 @@ async function readLayout(input) {
 
 // ---- the sheet ----
 function sheetHtml(d, selIdx = -1, opt = {}) {
+  if (!opt.H && !opt.print) opt = { ...opt, H: 350 }; // on screen the layout drawing gets the most room
   const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
   const blank = dieOn(d) ? (d.sheetW || d.sheetL ? `${sh(d.sheetW) || '?'} x ${sh(d.sheetL) || '?'}` : '') : d.blankW || d.blankL ? `${sh(d.blankW) || '?'} x ${sh(d.blankL) || '?'}` : '';
@@ -2036,9 +2037,9 @@ function printSheet() {
   if (m0.h < AVAIL) {
     // spare height: first make the notes / detail boxes at least ~250 px (room for a readable print detail), then grow the drawing, then the boxes again
     let extra = AVAIL - m0.h;
-    const box = Math.min(extra, Math.max(0, 250 - m0.boxes));
+    const box = Math.min(extra, Math.max(0, 170 - m0.boxes));
     extra -= box;
-    const add = Math.min(extra, 260);
+    const add = Math.min(extra, 380); // the layout drawing gets most of the spare room
     extra -= add;
     o = { H: 270 + add, boxesH: box + extra > 4 ? m0.boxes + box + extra : 0 };
   } else {
