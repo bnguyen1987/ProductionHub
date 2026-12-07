@@ -566,6 +566,8 @@ export function render(v) {
   $('#lFind').oninput = paintList;
   $('#lSheet').addEventListener('click', (e) => {
     if (dragged) { dragged = false; return; }
+    const b3e = e.target.closest('[data-b3]');
+    if (b3e) { const a = b3e.dataset.b3; L.box3d = a === 'off' ? 'off' : a === 'on' ? '' : String(((+L.box3d || 0) + 1) % 4); update(); return; }
     const px = e.target.closest('[data-picx]');
     if (px) {
       const k = px.dataset.picx, n = +k.slice(1);
@@ -1476,6 +1478,7 @@ async function readLayout(input) {
 // ---- the sheet ----
 function sheetHtml(d, selIdx = -1, opt = {}) {
   if (!opt.H && !opt.print) opt = { ...opt, H: 350 }; // on screen the layout drawing gets the most room
+  const b3 = box3dSvg(d, opt.print); // 3D view of the box, its own box under the drawing
   const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
   const blank = dieOn(d) ? (d.sheetW || d.sheetL ? `${sh(d.sheetW) || '?'} x ${sh(d.sheetL) || '?'}` : '') : d.blankW || d.blankL ? `${sh(d.blankW) || '?'} x ${sh(d.blankL) || '?'}` : '';
@@ -1527,16 +1530,89 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
     </div>
     <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
     ${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}
-    <div class="ls-boxes"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
-      <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol></div>
+    <div class="ls-boxes${b3 ? ' has-3d' : ''}"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
+      <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol>${!opt.print && d.box3d === 'off' && !dieOn(d) ? '<div class="ls-picshow"><button type="button" class="linklike" data-b3="on">Show 3D view</button></div>' : ''}</div>
       <div class="ls-box ls-detail"><div class="ls-bh">PRINT DETAIL (ZOOMED IN)</div>
         ${pics.length ? `<div class="ls-pics">${pics.map((x) => `<figure>${opt.print ? '' : `<button type="button" class="ls-picx" data-picx="${x.x}" title="Take this picture off the sheet" aria-label="Remove picture">×</button>`}${dimFig(x)}${x.caption ? `<figcaption>${esc(x.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : '<div class="ls-empty ls-nopic">No close-up yet. Add one under "Print detail box", or add a logo to a plate.</div>'}
         ${sizeList.length ? `<div class="ls-sizes"><b>Plate sizes (W × L):</b>${sizeList.map((r) => `<span class="ls-sz">${esc(r.name)}${r.n > 1 ? ` (×${r.n})` : ''} — <b>${r.sz}</b>${opt.print ? '' : `<button type="button" class="ls-szx in" data-szx="${r.idx.join(',')}" title="Hide this size" aria-label="Hide size">×</button>`}</span>`).join('')}</div>` : ''}
         ${!opt.print && hiddenSz ? `<div class="ls-picshow"><button type="button" class="linklike" data-szshow="1">Show ${hiddenSz} hidden size${hiddenSz > 1 ? 's' : ''}</button></div>` : ''}
         ${!opt.print && d.detailLogos !== false && hiddenLogos.size ? `<div class="ls-picshow"><button type="button" class="linklike" data-picshow="1">Show ${hiddenLogos.size} hidden logo${hiddenLogos.size > 1 ? 's' : ''}</button></div>` : ''}
         <div class="ls-dtexts">${dtexts.map((o) => `<div class="ls-dtext" data-edit="dtext:${o.k}">${esc(o.x).replace(/\n/g, '<br>')}</div>`).join('')}${allT.length < 4 ? '<div class="ls-dtext ls-dnew" data-edit="dtext:new"><span class="ls-add">+ add text box</span></div>' : ''}</div></div>
-    </div>
+    ${b3}</div>
   </div>`;
+}
+
+// ---- 3D picture of the box (regular 4-panel boxes): the flat layout folded up, seen from one corner ----
+// d.box3d: '' / '1' / '2' / '3' = which panel is in front (Turn box), 'off' = hidden
+function box3dSvg(d, print) {
+  if (dieOn(d) || d.box3d === 'off') return '';
+  const g = geom(d), lp = g.lp; let body = lp.slice(), off = 0;
+  if (lp.length === 5 && (g.tab || lp[0] <= 2.5)) { body = lp.slice(1); off = lp[0]; } // glue tab first
+  else if (lp.length === 5 && lp[4] <= 2.5) body = lp.slice(0, 4); // glue tab last
+  if (body.length !== 4 || body.some((v) => !(v > 0))) return '';
+  const rows = g.rows, flaps = rows.length >= 3 ? new Set([0, rows.length - 1]) : g.flap;
+  let bi = rows.findIndex((v, i) => !flaps.has(i)); if (bi < 0) bi = 0;
+  const D = rows[bi], top = bi > 0 && flaps.has(bi - 1) ? bi - 1 : null, h0 = top !== null ? rows[top] : 0;
+  const k = (+d.box3d || 0) % 4, at = (j) => (k + j) % 4, Lf = body[at(0)], Ws = body[at(1)];
+  const C = 0.866, S2 = 0.5, P = ([x, y, z]) => [(x + y) * C, (x - y) * S2 - z];
+  const add = (a, b, m = 1) => a.map((v, i) => v + b[i] * m), up = [0, 0, 1];
+  // front, right, back, left: start corner, direction along the panel, outward side
+  const face = [[[0, 0, 0], [1, 0, 0], [0, -1, 0]], [[Lf, 0, 0], [0, 1, 0], [1, 0, 0]], [[Lf, Ws, 0], [-1, 0, 0], [0, 1, 0]], [[0, Ws, 0], [0, -1, 0], [-1, 0, 0]]];
+  const pStart = (i) => off + body.slice(0, i).reduce((a, b) => a + b, 0);
+  const mtx = (o, du, dv) => { const [ox, oy] = P(o), [a, b] = P(du), [c, e] = P(dv); return `matrix(${a.toFixed(4)} ${b.toFixed(4)} ${c.toFixed(4)} ${e.toFixed(4)} ${ox.toFixed(3)} ${oy.toFixed(3)})`; };
+  const poly = (pts, fill) => `<polygon points="${pts.map((q) => P(q).map((v) => v.toFixed(3)).join(',')).join(' ')}" fill="${fill}" stroke="#6b4f2a" stroke-width="1.2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+  // the print in a panel's own inches (u along the panel from its left score, v down from the top of the row)
+  const prints = (pi, row, len, rh) => {
+    const a = pStart(pi), out = [];
+    (d.plates || []).forEach((p) => {
+      if ((p.panel || 1) - 1 !== row) return;
+      const sp = span(p, g); if (!sp) return;
+      const mid = (sp[0] + sp[1]) / 2; if (mid < a || mid >= a + len) return;
+      const w = sp[1] - sp[0], ang = angleOf(p), side = ang === 90 || ang === 270, ir = p.img ? ratioOf(p.img) : 0;
+      const h = p.kind === 'bmc' ? 1 : pin(p.plen) > 0 ? pin(p.plen) : p.img && ir ? (side ? w / ir : w * ir) : p.kind === 'text' ? Math.min(rh * 0.5, ((+p.fsz || 9) * 1.4) / g.pxIn) : Math.min(rh * 0.6, 3);
+      const cx = mid - a, cy = rh * (0.5 + Math.max(-0.5, Math.min(0.5, +p.dy || 0))), vw = side ? h : w, vh = side ? w : h;
+      let inner = '';
+      if (p.kind === 'bmc') inner = `<circle r=".5" fill="none" stroke="#111" stroke-width=".06"/><text y=".1" font-size=".28" text-anchor="middle" font-weight="700" fill="#111">BMC</text>`;
+      else if (p.kind === 'hole') inner = `<rect x="${(-vw / 2).toFixed(3)}" y="${(-vh / 2).toFixed(3)}" width="${vw.toFixed(3)}" height="${vh.toFixed(3)}" rx="${(Math.min(vw, vh) / 2).toFixed(3)}" fill="#3a2a16"/>`;
+      else if (p.img) inner = `<image href="${p.img}" x="${(-vw / 2).toFixed(3)}" y="${(-vh / 2).toFixed(3)}" width="${vw.toFixed(3)}" height="${vh.toFixed(3)}" preserveAspectRatio="${fillLogo(p) && fitsShape(ir, vw, vh) ? 'none' : 'xMidYMid meet'}" filter="url(#${uid}clr)"/>`;
+      else {
+        const lines = String(p.text || '').split('\n').map((x) => x.trim()).filter(Boolean); if (!lines.length) return;
+        const fs = Math.max(0.15, Math.min((vh * 0.85) / lines.length / 1.2, vw / (Math.max(...lines.map((l) => l.length)) * 0.58)));
+        inner = lines.map((l, j) => `<text y="${((j - (lines.length - 1) / 2) * fs * 1.2 + fs * 0.35).toFixed(3)}" font-size="${fs.toFixed(3)}" text-anchor="middle" font-weight="700" fill="#111">${esc(l)}</text>`).join('');
+      }
+      out.push(`<g transform="translate(${cx.toFixed(3)} ${cy.toFixed(3)}) rotate(${ang})">${inner}</g>`);
+    });
+    return out.join('');
+  };
+  const uid = 'b3' + Math.random().toString(36).slice(2, 7), o = [];
+  // logos: white (paper) turns see-through so the board shows, the ink stays
+  o.push(`<filter id="${uid}clr" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -0.6 -0.6 -0.6 1.75 0"/></filter>`);
+  const facePic = (j, fill) => { // a side of the box with its print
+    const [A, e] = face[j], len = j % 2 ? Ws : Lf;
+    o.push(poly([A, add(A, e, len), add(add(A, e, len), up, D), add(A, up, D)], fill));
+    o.push(`<clipPath id="${uid}f${j}"><rect width="${len}" height="${D}"/></clipPath><g transform="${mtx(add(A, up, D), e, [0, 0, -1])}" clip-path="url(#${uid}f${j})">${prints(at(j), bi, body[at(j)], D)}</g>`);
+  };
+  facePic(0, '#d9b27c'); facePic(1, '#c39a62');
+  // top: open (no top flaps) or closed with the two outer flaps (on the longer panels) meeting in the middle
+  const T = [[0, 0, D], [Lf, 0, D], [Lf, Ws, D], [0, Ws, D]];
+  if (top === null) { o.push(poly(T, '#8a6a3e')); o.push(poly([[0.4, 0.4, D], [Lf - 0.4, 0.4, D], [Lf - 0.4, Ws - 0.4, D], [0.4, Ws - 0.4, D]], '#6f5330')); }
+  else {
+    o.push(poly(T, '#e7c995'));
+    const outer = body[at(0)] >= body[at(1)] ? [0, 2] : [1, 3];
+    outer.forEach((j) => {
+      const [A, e, n] = face[j], len = j % 2 ? Ws : Lf, depth = Math.min(h0, (j % 2 ? Lf : Ws) / 2 + 0.01);
+      o.push(`<clipPath id="${uid}t${j}"><rect y="${(h0 - depth).toFixed(3)}" width="${len}" height="${depth.toFixed(3)}"/></clipPath><g transform="${mtx(add(add(A, up, D), n, -h0), e, n)}" clip-path="url(#${uid}t${j})">${prints(at(j), top, body[at(j)], h0)}</g>`);
+    });
+    const [Ao, eo, no] = face[outer[0]], lo = outer[0] % 2 ? Ws : Lf, dep = Math.min(h0, (outer[0] % 2 ? Lf : Ws) / 2); // seam where the flaps meet
+    const s1 = add(add(Ao, up, D), no, -dep), s2 = add(s1, eo, lo), [x1, y1] = P(s1), [x2, y2] = P(s2);
+    o.push(`<line x1="${x1.toFixed(3)}" y1="${y1.toFixed(3)}" x2="${x2.toFixed(3)}" y2="${y2.toFixed(3)}" stroke="#6b4f2a" stroke-width="1" vector-effect="non-scaling-stroke"/>`);
+  }
+  const pts = [[0, 0, 0], [Lf, 0, 0], [Lf, Ws, 0], [0, Ws, 0]].flatMap((q) => [P(q), P(add(q, up, D))]);
+  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), pad = Math.max(Lf, Ws, D) * 0.04;
+  const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + 2 * pad, Math.max(...ys) - Math.min(...ys) + 2 * pad].map((v) => v.toFixed(2)).join(' ');
+  return `<div class="ls-box ls-3dbox"><div class="ls-bh">3D VIEW${print ? '' : `<span class="ls-3db"><button type="button" class="ls-3dturn" data-b3="turn" title="Turn the box to see the next side">↻ Turn</button><button type="button" class="ls-picx in" data-b3="off" title="Take the 3D view off the sheet" aria-label="Hide 3D view">×</button></span>`}</div>
+    <svg class="ls-3dsvg" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif">${o.join('')}</svg>
+    <div class="ls-3dcap">${esc(f(Math.max(Lf, Ws)))} × ${esc(f(Math.min(Lf, Ws)))} × ${esc(f(D))} panels · panel ${k + 1} in front</div></div>`;
 }
 
 // die-cut: 1 = the printed sheet (plates measured from the sheet edges), 2 = one die-cut box (measured from its scores and panels)

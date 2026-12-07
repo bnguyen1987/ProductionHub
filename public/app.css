@@ -611,3 +611,11 @@ details.fold[open]{padding-bottom:16px}
 .die-box .field{min-width:130px}
 
 .lay-erasing .ls-two2 svg{cursor:crosshair;outline:2px dashed #dc2626;outline-offset:2px}
+
+.lsheet .ls-boxes.has-3d{grid-template-columns:1fr 1.7fr 1fr}
+.lsheet .ls-3dbox .ls-bh{display:flex;align-items:center;gap:6px}
+.lsheet .ls-3db{margin-left:auto;display:flex;align-items:center;gap:6px}
+.lsheet .ls-3db .ls-picx{position:static}
+.lsheet .ls-3dturn{background:#fff;color:#1f3a5f;border:0;border-radius:4px;font-size:11px;font-weight:700;padding:2px 7px;cursor:pointer}
+.lsheet .ls-3dsvg{display:block;width:100%;max-height:190px;margin:8px auto 0;padding:0 8px;box-sizing:border-box}
+.lsheet .ls-3dcap{font-size:9.5px;color:#555;text-align:center;padding:2px 6px 6px}
