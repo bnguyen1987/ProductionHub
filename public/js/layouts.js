@@ -1773,7 +1773,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       return;
     }
     const w = isFinite(p.w) && p.w > 0 ? p.w : totL * 0.1;
-    const xa = X(p.s), xb = Math.max(X(p.s + w), xa + 24);
+    const xa = X(p.s), xb = Math.max(X(p.s + w), xa + (p.img ? 10 : 24)); /* a logo is drawn at its true size (a small one near a score must not cover the gap); copy needs room to read */
     // Fit all of the copy: shrink the type (9 → 5 px) and let the box grow up to ~90% of the panel height.
     // plate size top to bottom: Length in inches (drawn at the panel's scale), else an older dragged share of the panel
     const plIn = pin(p.plen), rowIn = rows[p.panel - 1];
@@ -1902,7 +1902,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       prevEnd = Math.max(prevEnd ?? -Infinity, p.e); prevDim = p.dimR || 0;
       // gap to the next score, when that score comes before the next plate
       const next = row.slice(k + 1).find((n) => n.s >= p.e - 1e-6), scR = scores.find((s) => s >= p.e - 1e-6) ?? totL;
-      if ((!next || scR <= next.s + 1e-6) && scR - p.e > 0.01 && p.kind !== 'hole') { /* a hand hole is measured from the left only */ gapMark(o, X(scR) - p.xb >= 8 ? p.xb : p.xb - (p.dimR || 0), X(scR), y, q(scR - p.e), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, null, placed, botY); prevEnd = scR; prevDim = 0; }
+      if ((!next || scR <= next.s + 1e-6) && scR - p.e > 0.01 && p.kind !== 'hole') { /* a hand hole is measured from the left only */ gapMark(o, X(scR) - p.xb >= 8 ? p.xb : X(scR) - (p.xb - (p.dimR || 0)) >= 4 ? p.xb - (p.dimR || 0) : Math.min(X(p.e), X(scR) - 2), X(scR), y, q(scR - p.e), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, null, placed, botY); prevEnd = scR; prevDim = 0; }
     });
   }
 
