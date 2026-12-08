@@ -2119,7 +2119,8 @@ function printCheck(go) {
   $('#lChkFix').focus();
 }
 function printSheet() {
-  const AVAIL = 740;
+  // letter landscape, 0.5" margins: 10" x 7.5" to print on = 960 x 720 px. The sheet is laid out 1000 px wide, so it prints at 96%.
+  const KW = 0.955, AVAIL = Math.floor(712 / KW);
   const measure = (o) => {
     const m = document.createElement('div');
     m.style.cssText = 'position:absolute;left:-10000px;top:0;width:1000px;visibility:hidden;font-size:12.5px;line-height:1.35;color:#000;background:#fff';
@@ -2129,7 +2130,7 @@ function printSheet() {
     m.remove();
     return r;
   };
-  let o = { H: 270 }, k = 0.998;
+  let o = { H: 270 }, k = KW;
   const m0 = measure(o);
   if (m0.h < AVAIL) {
     // spare height: first make the notes / detail boxes at least ~250 px (room for a readable print detail), then grow the drawing, then the boxes again
@@ -2144,7 +2145,7 @@ function printSheet() {
     const H = Math.max(150, 270 - (m0.h - AVAIL));
     o = { H };
     const m1 = measure(o);
-    if (m1.h > AVAIL) k = Math.min(0.998, AVAIL / m1.h);
+    if (m1.h > AVAIL) k = Math.min(KW, (AVAIL / m1.h) * KW);
   }
   // the browser uses the page title as the PDF file name: "668565 Fabri-Cote"
   const oldTitle = document.title;
@@ -2155,7 +2156,7 @@ function printSheet() {
     window.addEventListener('afterprint', back);
     setTimeout(back, 60000); // in case the browser never reports the print as done
   }
-  openPrint(`<style>@page{size:letter landscape;margin:0.3in}</style><div class="lsheet-print" style="zoom:${k.toFixed(3)}">${sheetHtml(L, -1, { print: true, ...o })}</div>`);
+  openPrint(`<style>@page{size:letter landscape;margin:0.5in}</style><div class="lsheet-print" style="zoom:${k.toFixed(3)}">${sheetHtml(L, -1, { print: true, ...o })}</div>`);
 }
 
 // ---- original scan(s) ----
