@@ -68,6 +68,16 @@ function inkDefs(d) {
   return `<svg class="ls-inkdefs" width="0" height="0" aria-hidden="true">${[...used].map(([k, h]) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
     return `<filter id="gwInk${k}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${row(r)}  ${row(g)}  ${row(b)}  -0.6 -0.6 -0.6 1.75 0"/></filter>`; }).join('')}</svg>`; /* white turns see-through too */
 }
+// the inks picked on the prints, in order: [name, color] (black counts once a print is set to Black)
+function inksUsed(d) {
+  const seen = new Map();
+  (d.plates || []).forEach((p) => {
+    if (p.kind === 'hole' || !p.ink) return;
+    const k = plateInk(d, p), name = !k ? 'Black' : k[1] === 'Custom' ? k[2] : `GCMI ${k[0]} ${k[2]}`;
+    if (!seen.has(name)) seen.set(name, k ? k[3] : '#111');
+  });
+  return [...seen];
+}
 // class + style for an inked item (text fill, BMC ring, logo filter)
 const inkCls = (d, p) => (plateInk(d, p) ? ' ik' : '');
 const inkSty = (d, p) => { const k = plateInk(d, p); return k ? ` style="--ink:${k[3]};--inkf:url(#gwInk${k[0]})"` : ''; };
@@ -1597,7 +1607,8 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
     <div class="ls-top"><div class="ls-title">PRINT LAYOUT SHEET</div><div class="ls-co">GoldenWest Packaging Group&nbsp; | &nbsp;Ontario, CA${head2 ? `<br>${head2}` : ''}</div></div>
     <div class="ls-grid">
       ${cell('CUSTOMER', d.customer, 'customer', 2)}${cell('SHIP TO', d.shipTo, 'shipTo', 3)}${dieOn(d) ? cell('PLATE # / DIE #', [d.plateNo, d.dieNo].map((x) => String(x || '').trim() || '–').join(' / '), 'plateNo') : cell('PLATE #', d.plateNo, 'plateNo')}${cell('STYLE', d.style, 'style')}${cell('VIEW', d.view, 'view')}
-      ${cell('SIZE (L X W X D)', d.size, 'size', 2)}${cell('BOARD / FLUTE', d.board, 'board')}${cell(dieOn(d) ? 'SHEET SIZE' : 'BLANK SIZE', blank, dieOn(d) ? '' : 'blank', 2)}${cell('PRINT', d.print, 'print', 2)}${cell('ROUTING', d.routing, 'routing')}
+      ${cell('SIZE (L X W X D)', d.size, 'size', 2)}${cell('BOARD / FLUTE', d.board, 'board')}${cell(dieOn(d) ? 'SHEET SIZE' : 'BLANK SIZE', blank, dieOn(d) ? '' : 'blank', 2)}${(() => { const u = inksUsed(d); if (!u.length) return cell('PRINT', d.print, 'print', 2);
+        return `<div class="ls-cell" data-edit="print" style="grid-column:span 2" title="From the ink picked on each print"><span>PRINT</span><b>${u.length} color - ${u.map(([n, h]) => `<i class="ls-inkdot" style="background:${h}"></i>${esc(n)}`).join(', ')}</b></div>`; })()}${cell('ROUTING', d.routing, 'routing')}
     </div>
     <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
     ${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}
