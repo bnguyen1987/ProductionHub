@@ -47,13 +47,13 @@ function plateInk(d, p) {
   if (!/^\s*1\s*(?:-?\s*colou?r|c\b)/i.test(pr) && !/GCMI/i.test(pr)) return null;
   return gcmiOf(inkCode(pr.replace(/^\s*1\s*(?:-?\s*colou?rs?|c\b)/i, '')));
 }
-// one hidden filter per ink used on the sheet: black in a logo becomes the ink, white stays white
+// one hidden filter per ink used on the sheet: black in a logo becomes the ink, white turns see-through
 function inkDefs(d) {
   const used = new Map(); (d.plates || []).forEach((p) => { const k = plateInk(d, p); if (k) used.set(k[0], k[3]); });
   if (!used.size) return '';
   const row = (c) => `${((1 - c) * 0.299).toFixed(3)} ${((1 - c) * 0.587).toFixed(3)} ${((1 - c) * 0.114).toFixed(3)} 0 ${c.toFixed(3)}`;
   return `<svg class="ls-inkdefs" width="0" height="0" aria-hidden="true">${[...used].map(([k, h]) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-    return `<filter id="gwInk${k}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${row(r)}  ${row(g)}  ${row(b)}  0 0 0 1 0"/></filter>`; }).join('')}</svg>`;
+    return `<filter id="gwInk${k}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${row(r)}  ${row(g)}  ${row(b)}  -0.6 -0.6 -0.6 1.75 0"/></filter>`; }).join('')}</svg>`; /* white turns see-through too */
 }
 // class + style for an inked item (text fill, BMC ring, logo filter)
 const inkCls = (d, p) => (plateInk(d, p) ? ' ik' : '');

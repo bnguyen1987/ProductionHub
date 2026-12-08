@@ -625,6 +625,5 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ik text{fill:var(--ink)}
 .lsheet .ik circle{stroke:var(--ink)}
 .lsheet .ik image,.lsheet .ls-pics .ik img{filter:var(--inkf)}
-.lsheet .ls-3dsvg .b3p.ik{filter:var(--inkf)}
 .ink-sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid #999;flex:none}
 .sel-bar .sb-ink{max-width:230px}
