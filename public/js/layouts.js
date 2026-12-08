@@ -15,6 +15,40 @@ const INFO = [
   ['style', 'Style'], ['size', 'Size (L × W × D)'],
   ['board', 'Board / flute'], ['print', 'Print / ink'], ['routing', 'Routing'], ['revDate', 'Revision date'],
 ];
+// ---- GCMI flexo ink colors (screen colors are close matches only: check the printed GCMI guide) ----
+// [number, name, screen color]. Most colors are from published screen matches of the GCMI Flexo Color Guide (Edition X);
+// the rest are matched from GCMI-to-PMS conversion charts or estimated, so treat them all as a guide.
+const GCMI = [
+  ['13', 'Yellow', '#F6D13A'], ['10', 'Yellow (warm)', '#F7BB29'], ['103', 'Yellow orange', '#F5A01D'], ['11', 'Orange yellow', '#F28F1C'],
+  ['81', 'Orange', '#E9602B'], ['80', 'Orange red', '#DF5B39'], ['2081', 'Burnt orange', '#A9431E'],
+  ['82', 'Red', '#C8102E'], ['75', 'Red', '#B84441'], ['77', 'Red (dark)', '#A6192E'], ['78', 'Red (bluish)', '#C14C56'], ['74', 'Rubine red', '#C5004A'], ['76', 'Maroon', '#A6093D'],
+  ['609', 'Purple', '#8E2C8A'], ['49', 'Burgundy', '#784158'], ['40', 'Violet', '#4B2A6B'],
+  ['39', 'Navy blue', '#334E77'], ['30', 'Dark blue', '#394E70'], ['300', 'Blue (deep)', '#0B3F75'], ['32', 'Blue (dark)', '#105080'], ['31', 'Blue', '#195D9A'],
+  ['34', 'Reflex blue', '#1D3A8A'], ['38', 'Blue (medium)', '#2C5AA0'], ['33', 'Process blue', '#0077C0'], ['388', 'Light blue', '#26A8C0'], ['387', 'Teal', '#008C95'],
+  ['3213', 'Green (bright)', '#007A33'], ['25', 'Green', '#25794B'], ['20', 'Green', '#297748'], ['22', 'Green (dark)', '#2E6B47'], ['21', 'Green (gray)', '#416F52'], ['24', 'Hunter green', '#35624B'], ['29', 'Green (light)', '#5E9A3A'],
+  ['50', 'Brown', '#91573E'], ['52', 'Black', '#231F20'],
+];
+// the ink the print is drawn in: picked on the form, or found in the Print box ("1 color -31 BLUE", "GCMI 31")
+function inkOf(d) {
+  if (d.inkColor === 'black') return null;
+  const pick = d.inkColor && GCMI.find((x) => x[0] === d.inkColor);
+  if (pick) return pick;
+  if (d.inkColor) return null;
+  const pr = String(d.print || ''), m = pr.match(/GCMI\s*#?\s*(\d{2,4})/i) || (/^\s*1\s*(?:-?\s*colou?r|c\b)/i.test(pr) && pr.match(/(?:^|[\s-])(\d{2,4})\s*[A-Za-z]/));
+  return (m && GCMI.find((x) => x[0] === m[1])) || null;
+}
+// the hidden filter that turns black in a logo into the ink (white stays white), and the sheet's ink settings
+// the swatch next to the ink picker
+function paintInk() {
+  const sw = document.getElementById('lInkSw'); if (!sw) return;
+  const ink = inkOf(L); sw.style.background = ink ? ink[2] : '#111'; sw.title = ink ? `GCMI ${ink[0]} - ${ink[1]}` : 'Black';
+}
+function inkAttrs(d) {
+  const ink = inkOf(d); if (!ink) return { attr: '', defs: '' };
+  const h = ink[2], r = parseInt(h.slice(1, 3), 16) / 255, g = parseInt(h.slice(3, 5), 16) / 255, b = parseInt(h.slice(5, 7), 16) / 255;
+  const row = (c) => `${((1 - c) * 0.299).toFixed(3)} ${((1 - c) * 0.587).toFixed(3)} ${((1 - c) * 0.114).toFixed(3)} 0 ${c.toFixed(3)}`;
+  return { attr: ` data-ink="${ink[0]}" style="--ink:${h}"`, defs: `<svg class="ls-inkdefs" width="0" height="0" aria-hidden="true"><filter id="gwInkF" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${row(r)}  ${row(g)}  ${row(b)}  0 0 0 1 0"/></filter></svg>` };
+}
 // Fields compared by "Add my edits"
 const TRACK = [['style', 'Style'], ['size', 'Size'], ['board', 'Board'], ['blankW', 'Blank width'], ['blankL', 'Blank length'], ['print', 'Print'], ['routing', 'Routing'], ['widthPanels', 'Panel scores'], ['lengthPanels', 'Length scores']];
 
@@ -381,7 +415,8 @@ export function render(v) {
         <div class="stack">
         <section class="card">
           <h2><span class="n">2</span>Sheet details</h2>
-          <div class="row">${INFO.map(([k, t]) => `<div class="field"><label>${t}</label><input type="text" data-l="${k}"></div>`).join('')}</div>
+          <div class="row">${INFO.map(([k, t]) => `<div class="field"><label>${t}</label><input type="text" data-l="${k}"></div>`).join('')}
+            <div class="field"><label>Ink color (GCMI) <span class="ink-sw" id="lInkSw"></span></label><select data-l="inkColor" title="The print on the sheet is drawn in this ink color"><option value="">Auto (from Print box)</option><option value="black">Black / no color</option>${GCMI.map(([n, nm]) => `<option value="${n}">GCMI ${n} - ${nm}</option>`).join('')}</select></div></div>
           <div class="row">
             <div class="field"><label>Blank width (in)</label><input type="text" inputmode="decimal" data-l="blankW" placeholder="e.g. 34 1/16"></div>
             <div class="field"><label>Blank length (in)</label><input type="text" inputmode="decimal" data-l="blankL" placeholder="e.g. 133 1/16"></div>
@@ -757,6 +792,7 @@ function paintSelBar() {
 function fill() {
   setTimeout(paintOrig, 0);
   $$('[data-l]', view).forEach((el) => { el.value = L[el.dataset.l] ?? ''; });
+  paintInk();
   if (!Array.isArray(L.details)) L.details = [];
   if (!Array.isArray(L.detailTexts)) L.detailTexts = L.detailText ? [L.detailText] : []; // older drafts had one text
   delete L.detailText;
@@ -799,7 +835,7 @@ function onInput(e) {
     if (k === 'boxWidthPanels' || k === 'boxLengthPanels') L.boxEst = ''; // typed by hand: no longer an estimate
     syncDiePanels(); paintDie(); update(); return;
   }
-  if (t.dataset.l) { L[t.dataset.l] = t.value; if (t.dataset.l === 'widthPanels') paintPP(); update(); return; }
+  if (t.dataset.l) { L[t.dataset.l] = t.value; if (t.dataset.l === 'widthPanels') paintPP(); if (t.dataset.l === 'inkColor' || t.dataset.l === 'print') paintInk(); update(); return; }
   const row = t.closest('[data-plate]');
   if (row) {
     const p = L.plates[+row.dataset.plate];
@@ -1522,7 +1558,8 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   const dtexts = allT.map((x, k) => ({ x: String(x || ''), k })).filter((o) => o.x.trim()).slice(0, 4);
   const changes = d.changes.split('\n').map((x) => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean);
   const head2 = [d.specNo && `Spec # ${esc(d.specNo)}`, d.fileNo && `File # ${esc(d.fileNo)}`, d.createdBy && `Created by ${esc(d.createdBy)}`, `<span data-edit="revDate">Revised ${esc(d.revDate) || '—'}</span>`].filter(Boolean).join('&nbsp; | &nbsp;');
-  return `<div class="lsheet${opt.print ? ' ls-print' : ''}">
+  const inkA = inkAttrs(d);
+  return `<div class="lsheet${opt.print ? ' ls-print' : ''}"${inkA.attr}>${inkA.defs}
     <div class="ls-top"><div class="ls-title">PRINT LAYOUT SHEET</div><div class="ls-co">GoldenWest Packaging Group&nbsp; | &nbsp;Ontario, CA${head2 ? `<br>${head2}` : ''}</div></div>
     <div class="ls-grid">
       ${cell('CUSTOMER', d.customer, 'customer', 2)}${cell('SHIP TO', d.shipTo, 'shipTo', 3)}${dieOn(d) ? cell('PLATE # / DIE #', [d.plateNo, d.dieNo].map((x) => String(x || '').trim() || '–').join(' / '), 'plateNo') : cell('PLATE #', d.plateNo, 'plateNo')}${cell('STYLE', d.style, 'style')}${cell('VIEW', d.view, 'view')}
@@ -1580,7 +1617,7 @@ function box3dSvg(d, print) {
         const fs = Math.max(0.15, Math.min((vh * 0.85) / lines.length / 1.2, vw / (Math.max(...lines.map((l) => l.length)) * 0.58)));
         inner = lines.map((l, j) => `<text y="${((j - (lines.length - 1) / 2) * fs * 1.2 + fs * 0.35).toFixed(3)}" font-size="${fs.toFixed(3)}" text-anchor="middle" font-weight="700" fill="#111">${esc(l)}</text>`).join('');
       }
-      out.push(`<g transform="translate(${cx.toFixed(3)} ${cy.toFixed(3)}) rotate(${ang})">${inner}</g>`);
+      out.push(`<g class="b3p" transform="translate(${cx.toFixed(3)} ${cy.toFixed(3)}) rotate(${ang})">${inner}</g>`);
     });
     return out.join('');
   };

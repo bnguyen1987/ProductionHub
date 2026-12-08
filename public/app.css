@@ -619,3 +619,13 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-3dturn{background:#fff;color:#1f3a5f;border:0;border-radius:4px;font-size:11px;font-weight:700;padding:2px 7px;cursor:pointer}
 .lsheet .ls-3dsvg{display:block;width:100%;max-height:210px;margin:8px auto 0;padding:0 8px;box-sizing:border-box}
 .lsheet .ls-3dcap{font-size:9.5px;color:#555;text-align:center;padding:2px 6px 6px}
+
+/* print drawn in the job's ink color (GCMI picker) */
+.lsheet .ls-inkdefs{position:absolute;width:0;height:0;overflow:hidden}
+.lsheet[data-ink] .ls-plate text{fill:var(--ink)}
+.lsheet[data-ink] .ls-plate circle{stroke:var(--ink)}
+.lsheet[data-ink] .ls-plate image,.lsheet[data-ink] .ls-pics img{filter:url(#gwInkF)}
+.lsheet[data-ink] .ls-3dsvg .b3p{filter:url(#gwInkF)}
+.lsheet[data-ink] .ls-3dsvg .b3p text{fill:var(--ink)}
+.lsheet[data-ink] .ls-3dsvg .b3p circle{stroke:var(--ink)}
+.ink-sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-left:4px;border:1px solid #999}
