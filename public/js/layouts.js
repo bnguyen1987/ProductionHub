@@ -68,6 +68,8 @@ function inkDefs(d) {
   return `<svg class="ls-inkdefs" width="0" height="0" aria-hidden="true">${[...used].map(([k, h]) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
     return `<filter id="gwInk${k}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${row(r)}  ${row(g)}  ${row(b)}  -0.6 -0.6 -0.6 1.75 0"/></filter>`; }).join('')}</svg>`; /* white turns see-through too */
 }
+// two library plates are the same when the customer, picture, words and size all match
+const libKey = (x) => [String(x.customer || '').trim().toLowerCase(), x.kind || 'plate', x.img || '', String(x.text || '').trim(), pin(x.width) || '', pin(x.plen) || ''].join('|');
 // the inks picked on the prints, in order: [name, color] (black counts once a print is set to Black)
 function inksUsed(d) {
   const seen = new Map();
@@ -605,13 +607,23 @@ export function render(v) {
     try { plates = (await api('/api/platelib' + (libAll || !cust ? '' : '?customer=' + encodeURIComponent(cust)))).plates || []; }
     catch (e) { box.innerHTML = `<div class="alert warn">${esc(e.message)}</div>`; return; }
     box.innerHTML = `<div class="lay-lib-head"><b>${libAll || !cust ? 'Plate library: all customers' : 'Plate library: ' + esc(cust)}</b>
-        ${cust ? `<button type="button" class="linklike" id="lLibAll">${libAll ? 'Just this customer' : 'Show all customers'}</button>` : ''}</div>
+        ${cust ? `<button type="button" class="linklike" id="lLibAll">${libAll ? 'Just this customer' : 'Show all customers'}</button>` : ''}
+        ${plates.length > 1 ? `<button type="button" class="linklike" id="lLibDedup" title="Keep the first one saved of each plate, remove the extra copies">Remove duplicates</button>` : ''}</div>
       ${plates.length ? `<div class="lay-lib-grid">${plates.map((x) => `<div class="lay-lib-card">
           <div class="lay-lib-pic">${x.img ? `<img src="${x.img}" alt="">` : `<span>${esc(x.text || '')}</span>`}</div>
           <div class="lay-lib-txt"><b>${esc(x.name || (x.text || 'Plate').split('\n')[0])}</b><span class="hint">${[x.width && show(x.width) + ' wide', x.plen && show(x.plen) + ' long'].filter(Boolean).join(' × ') || 'No size'}${libAll ? ' · ' + esc(x.customer) : ''}</span></div>
           <div class="btn-row"><button type="button" class="btn small" data-libadd="${esc(x.id)}">Add</button><button type="button" class="btn small ghost danger" data-libdel="${esc(x.id)}" aria-label="Remove from library">✕</button></div></div>`).join('')}</div>`
         : `<div class="hint">${cust && !libAll ? `Nothing saved for ${esc(cust)} yet.` : 'The library is empty.'} Click a plate on the sheet and press <b>Save to library</b> to keep it for next time.</div>`}`;
     if ($('#lLibAll')) $('#lLibAll').onclick = () => { libAll = !libAll; paintLib(); };
+    if ($('#lLibDedup')) $('#lLibDedup').onclick = async () => {
+      const keep = new Set(), extra = [];
+      plates.slice().reverse().forEach((x) => { const k = libKey(x); if (keep.has(k)) extra.push(x); else keep.add(k); }); // oldest first: the first one saved stays
+      if (!extra.length) { flashMsg('No duplicates found in this list.'); return; }
+      if (!confirm(`Remove ${extra.length} duplicate plate${extra.length === 1 ? '' : 's'}? The first one saved of each is kept. Sheets that already use them are not changed.`)) return;
+      let n = 0;
+      for (const x of extra) { try { await api('/api/platelib?id=' + encodeURIComponent(x.id), { method: 'DELETE' }); n++; } catch { /* keep going */ } }
+      flashMsg(`Removed ${n} duplicate${n === 1 ? '' : 's'}.`); paintLib();
+    };
     $$('[data-libadd]', box).forEach((bt) => bt.onclick = () => { const x = plates.find((y) => y.id === bt.dataset.libadd); if (x) libAdd(x); });
     $$('[data-libdel]', box).forEach((bt) => bt.onclick = async () => {
       if (!confirm('Remove this plate from the library? Sheets that already use it keep it.')) return;
@@ -804,6 +816,11 @@ function paintSelBar() {
     $('#lLibSave').onclick = async () => {
       const cust = String(L.customer || '').trim();
       if (!cust) { flashMsg('Fill in Customer first, so the plate is kept under that customer.'); $('[data-l="customer"]')?.focus(); return; }
+      try {
+        const have = (await api('/api/platelib?customer=' + encodeURIComponent(cust))).plates || [];
+        const mine = libKey({ customer: cust, kind: p.kind, img: p.img || '', text: p.text || '', width: p.width, plen: p.plen }), dup = have.find((x) => libKey(x) === mine);
+        if (dup) { flashMsg(`Already in the library under ${cust}${dup.name ? ` as "${dup.name}"` : ''}.`); return; }
+      } catch { /* can't check: save anyway */ }
       const name = prompt('Name for this plate in the library:', (String(p.text || '').split('\n')[0] || (p.img ? cust + ' logo' : 'Plate')).slice(0, 80));
       if (name === null) return;
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
