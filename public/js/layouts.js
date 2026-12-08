@@ -2072,7 +2072,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       o.push(`<rect class="ls-handle" data-handle="w" data-hpi="${p.i}" x="${(xb + 1).toFixed(1)}" y="${(m - 7).toFixed(1)}" width="9" height="14" rx="2" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/>`);
       o.push(`<rect class="ls-handle" data-handle="h" data-hpi="${p.i}" x="${(cx - 7).toFixed(1)}" y="${(y + h + 1).toFixed(1)}" width="14" height="9" rx="2" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/>`);
     }
-    p.xa = xa; p.xb = xb + (p.dimR || 0); p.e = p.s + w;
+    p.xa = xa; p.xb = xb + (p.dimR || 0); p.e = p.s + w; p.yt = y; p.yb = y + h;
   });
   // gaps: from the nearest score (or plate) on the left of each plate, and from the last plate to the next score
   for (let i = 1; i <= R.length; i++) {
@@ -2080,8 +2080,13 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     // hand holes are cut, not print: each one is measured on its own, from the score on its left (green)
     const holes = all.filter((p) => p.kind === 'hole'), row = all.filter((p) => p.kind !== 'hole').sort((a, b) => a.s - b.s);
     if (!all.length) continue;
-    let prevEnd = null, prevDim = 0;
+    let prevEnd = null, prevDim = 0, prev = null;
     const placed = (blueLabs[i] || []).slice(), botY = R[i - 1].y + R[i - 1].h - 3;
+    // two items are side by side (measure between them) when they share most of their height; a small logo beside a
+    // tall strip running down the panel is not: the strip is measured from the score instead
+    const o2b = (list) => Math.max(...list.map((o2) => o2.yb));
+    const sideBySide = (a, b) => { if (!a || !b) return false; const ov = Math.min(a.yb, b.yb) - Math.max(a.yt, b.yt), big = Math.max(a.yb - a.yt, b.yb - b.yt);
+      return ov > 0 && ov >= big * 0.25; };
     holes.forEach((p) => {
       const sc = scores.filter((s) => s <= p.s + 1e-6).pop() ?? 0;
       if (p.s - sc > 0.01) gapMark(o, X(sc), p.xa, p.cy, q(p.s - sc), GREEN, t, arrow, R[i - 1].y + 10, null, placed, botY);
@@ -2089,14 +2094,19 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     row.forEach((p, k) => {
       const sc = scores.filter((s) => s <= p.s + 1e-6).pop() ?? 0;
       // from the item before it, unless that one sits above / below it (overlaps along the length): then from the score
-      const fromPlate = prevEnd !== null && prevEnd >= sc - 1e-6 && prevEnd <= p.s + 1e-6;
+      const fromPlate = prevEnd !== null && prevEnd >= sc - 1e-6 && prevEnd <= p.s + 1e-6 && (!prev || prev.e < prevEnd - 1e-6 || sideBySide(prev, p));
       const a = fromPlate ? prevEnd : sc;
       const gap = p.s - a;
-      const y = p.cy, topY = R[i - 1].y + 10;
+      let y = p.cy; const topY = R[i - 1].y + 10;
+      // measured from the score past other items (a strip beside a logo): run the arrow where nothing is in the way
+      if (!fromPlate) {
+        const inWay = row.filter((o2) => o2 !== p && o2.e <= p.s + 1e-6 && o2.s >= a - 1e-6), clear = (yy) => inWay.every((o2) => yy < o2.yt - 6 || yy > o2.yb + 6);
+        if (!clear(y)) y = [p.yb - 10, p.yt + 10, (p.yb + o2b(inWay)) / 2].find((yy) => yy > p.yt && yy < p.yb && clear(yy)) ?? y;
+      }
       // start past the previous plate's Length dimension when there is room, else at the plate edge itself
       const xs = X(a) + (fromPlate && p.xa - (X(a) + prevDim) >= 8 ? prevDim : 0);
       if (gap > 0.01) gapMark(o, xs, p.xa, y, q(gap), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, p.vdim ? p.xa - 12 : null, placed, botY);
-      prevEnd = Math.max(prevEnd ?? -Infinity, p.e); prevDim = p.dimR || 0;
+      prevEnd = Math.max(prevEnd ?? -Infinity, p.e); prevDim = p.dimR || 0; prev = p;
       // gap to the next score, when that score comes before the next plate
       const next = row.slice(k + 1).find((n) => n.s >= p.e - 1e-6), scR = scores.find((s) => s >= p.e - 1e-6) ?? totL;
       if ((!next || scR <= next.s + 1e-6) && scR - p.e > 0.01 && p.kind !== 'hole') { /* a hand hole is measured from the left only */ gapMark(o, X(scR) - p.xb >= 8 ? p.xb : X(scR) - (p.xb - (p.dimR || 0)) >= 4 ? p.xb - (p.dimR || 0) : Math.min(X(p.e), X(scR) - 2), X(scR), y, q(scR - p.e), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, null, placed, botY); prevEnd = scR; prevDim = 0; }
