@@ -148,6 +148,8 @@ const list = (s) => String(s || '').split(/[,|;]/).map((x) => x.trim()).filter(B
 const nums = (s) => list(s).map(pin).filter((v) => isFinite(v) && v > 0);
 const sum = (a) => a.reduce((t, v) => t + v, 0);
 const near = (a, b) => Math.abs(a - b) < 1 / 32;
+// one side's measurement taken off the sheet for this item (left / right / top / bottom)
+const hidSide = (p, k) => String(p.hideSides || '').split(',').includes(k);
 const SIZE_PX = { XS: 6, S: 8, M: 11, L: 15 };
 const clampFs = (v) => Math.max(4, Math.min(40, Math.round(+v * 2) / 2));
 // font size of a text item: typed size wins, else the old Small/Medium/Large preset
@@ -211,7 +213,7 @@ function matchesOf(i) {
 function copyToMatching(i) {
   const a = L.plates[i], js = matchesOf(i); if (!a || !js.length) return 0;
   const sa = spaces(a, i), centred = sa.left != null && Math.abs(sa.left - sa.right) <= 1 / 16 + 1e-6;
-  const keys = ['width', 'plen', 'turn', 'flip', 'fsz', 'ta', 'keepShape', 'nosize', 'nodim', 'hole'];
+  const keys = ['width', 'plen', 'turn', 'flip', 'fsz', 'ta', 'keepShape', 'nosize', 'nodim', 'hideSides', 'hole'];
   js.forEach((j) => {
     const b = L.plates[j];
     keys.forEach((k) => { if (a[k] === undefined) delete b[k]; else b[k] = a[k]; });
@@ -765,7 +767,7 @@ function paintSelBar() {
         <button type="button" class="btn small" id="lMvR" aria-label="Move right">▶</button>
         <button type="button" class="btn small" id="lMvU" aria-label="Move up">▲</button><button type="button" class="btn small" id="lMvD" aria-label="Move down">▼</button>
         <button type="button" class="btn small" id="lCtrH" title="Center left-right in its panel (die-cut: in its panel of the die-cut box)">Center ↔</button><button type="button" class="btn small" id="lCtrV" title="Center top-to-bottom in its panel">Center ↕</button></div>
-      <div class="sb-row sel-space"><span class="sb-lab">Space (in)</span>${[['left', 'Left', '#c0392b'], ['right', 'Right', '#c0392b'], ['top', 'Top', '#1565c0'], ['bottom', 'Bottom', '#1565c0']].map(([k, n, c]) => `<label style="color:${c}">${n} <input type="text" data-space="${k}" aria-label="${n} space in inches" title="Type the inches (3:05, 3 5/16 or 3.31) and press Enter"></label>`).join('')}</div>
+      <div class="sb-row sel-space"><span class="sb-lab">Space (in)</span>${[['left', 'Left', '#c0392b'], ['right', 'Right', '#c0392b'], ['top', 'Top', '#1565c0'], ['bottom', 'Bottom', '#1565c0']].map(([k, n, c]) => `<label style="color:${c}">${n} <input type="text" data-space="${k}" aria-label="${n} space in inches" title="Type the inches (3:05, 3 5/16 or 3.31) and press Enter"></label><button type="button" class="sb-hide${hidSide(p, k) ? ' off' : ''}" data-hideside="${k}" title="${hidSide(p, k) ? 'Show' : 'Hide'} the ${n.toLowerCase()} measurement on the sheet" aria-label="${hidSide(p, k) ? 'Show' : 'Hide'} ${n.toLowerCase()} measurement">${hidSide(p, k) ? '↺' : '×'}</button>`).join('')}</div>
       <div class="sb-row"><span class="sb-lab">Text</span>
         <button type="button" class="btn small" id="lFsDn" aria-label="Smaller text"${dis(isB)}>A−</button><span class="fs-val">${isB ? '–' : isT ? textFs(p) : +p.fsz > 0 ? p.fsz : 'Auto'}</span><button type="button" class="btn small" id="lFsUp" aria-label="Bigger text"${dis(isB)}>A+</button><button type="button" class="btn small ghost" id="lFsAuto"${dis(!(isP && +p.fsz > 0))}>Auto</button>
         <span class="sb-gap"></span>${['left', 'center', 'right'].map((a) => `<button type="button" class="btn small" data-ta="${a}" aria-pressed="${!isB && ta === a}"${dis(isB)}>${a === 'left' ? 'Left' : a === 'center' ? 'Center' : 'Right'}</button>`).join('')}
@@ -806,6 +808,8 @@ function paintSelBar() {
     if ($('#lDims')) $('#lDims').onclick = () => { p.nodim = !p.nodim; paintPlates(); update(); };
     if ($('#lEditSel')) $('#lEditSel').onclick = () => { const g = $(`#lSheet [data-pi="${sel}"]`); openEditor('item:' + sel, g || $('#lSheet')); };
     // fill the space boxes after the sheet is drawn (heights come from the drawing)
+    $$('[data-hideside]', bar).forEach((b) => b.onclick = () => { const k = b.dataset.hideside, set = new Set(String(p.hideSides || '').split(',').filter(Boolean));
+      set.has(k) ? set.delete(k) : set.add(k); p.hideSides = [...set].join(','); paintPlates(); update(); });
     const fillSpaces = () => { const sp = spaces(p), q = fmtFor(L).q; $$('[data-space]', bar).forEach((i) => { if (document.activeElement !== i) i.value = isFinite(sp[i.dataset.space]) ? q(Math.max(0, sp[i.dataset.space])) : ''; }); };
     requestAnimationFrame(fillSpaces);
     $$('[data-space]', bar).forEach((i) => {
@@ -1959,8 +1963,8 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       const rowIn = rows[p.panel - 1];
       if (!p.nodim && rowIn > 0) {
         const dy = Math.max(-0.5, Math.min(0.5, +p.dy || 0));
-        [[r.y, m - rr, (0.5 + dy) * rowIn - D / 2], [m + rr, r.y + r.h, (0.5 - dy) * rowIn - D / 2]].forEach(([ya, yb2, gIn]) => {
-          if (!(gIn > 1 / 32) || yb2 - ya < 6) return;
+        [[r.y, m - rr, (0.5 + dy) * rowIn - D / 2, 'top'], [m + rr, r.y + r.h, (0.5 - dy) * rowIn - D / 2, 'bottom']].forEach(([ya, yb2, gIn, side]) => {
+          if (!(gIn > 1 / 32) || yb2 - ya < 6 || hidSide(p, side)) return;
           o.push(`<line x1="${cx.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${BLUE}" stroke-width="1" marker-start="url(#${uid}lab)" marker-end="url(#${uid}lab)"/>`);
           const lab = q(gIn), lw = lab.length * 5.4 + 8, ly = (ya + yb2) / 2;
           (blueLabs[p.panel] = blueLabs[p.panel] || []).push({ x1: cx + 3, x2: cx + 3 + lw, y: ly + 3.4 });
@@ -2050,9 +2054,9 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       const pxPerIn = r.h / rowIn, xv = (xa + xb) / 2 + (wLab && !isHole ? wLab / 2 + 6 : 0);
       // worked out from the typed Length and the position (not from the drawing, which keeps very thin plates at least 6 px tall)
       const dyc = Math.max(-0.5, Math.min(0.5, +p.dy || 0)), gTop = (0.5 + dyc) * rowIn - plIn / 2, gBot = (0.5 - dyc) * rowIn - plIn / 2;
-      (isHole ? [[r.y, y, gTop]] : [[r.y, y, gTop], [y + h, r.y + r.h, gBot]]).forEach(([ya, yb2, gExact]) => {
+      (isHole ? [[r.y, y, gTop, 'top']] : [[r.y, y, gTop, 'top'], [y + h, r.y + r.h, gBot, 'bottom']]).forEach(([ya, yb2, gExact, side]) => {
         const gIn = plIn < rowIn ? gExact : (yb2 - ya) / pxPerIn;
-        if (gIn < 1 / 32 || yb2 - ya < 0.5) return;
+        if (gIn < 1 / 32 || yb2 - ya < 0.5 || hidSide(p, side)) return;
         if (yb2 - ya < 10) {
           // too tight for an arrow (e.g. 1/8" off a score): a short bar across the gap, the number just outside it with a leader
           const top = ya <= r.y + 0.5, lab = q(gIn), lw = lab.length * 5.4 + 8, ly = top ? ya - 9 : yb2 + 9;
@@ -2089,7 +2093,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       return ov > 0 && ov >= big * 0.25; };
     holes.forEach((p) => {
       const sc = scores.filter((s) => s <= p.s + 1e-6).pop() ?? 0;
-      if (p.s - sc > 0.01) gapMark(o, X(sc), p.xa, p.cy, q(p.s - sc), GREEN, t, arrow, R[i - 1].y + 10, null, placed, botY);
+      if (p.s - sc > 0.01 && !hidSide(p, 'left')) gapMark(o, X(sc), p.xa, p.cy, q(p.s - sc), GREEN, t, arrow, R[i - 1].y + 10, null, placed, botY);
     });
     row.forEach((p, k) => {
       const sc = scores.filter((s) => s <= p.s + 1e-6).pop() ?? 0;
@@ -2105,11 +2109,11 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       }
       // start past the previous plate's Length dimension when there is room, else at the plate edge itself
       const xs = X(a) + (fromPlate && p.xa - (X(a) + prevDim) >= 8 ? prevDim : 0);
-      if (gap > 0.01) gapMark(o, xs, p.xa, y, q(gap), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, p.vdim ? p.xa - 12 : null, placed, botY);
+      if (gap > 0.01 && !hidSide(p, 'left')) gapMark(o, xs, p.xa, y, q(gap), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, p.vdim ? p.xa - 12 : null, placed, botY);
       prevEnd = Math.max(prevEnd ?? -Infinity, p.e); prevDim = p.dimR || 0; prev = p;
       // gap to the next score, when that score comes before the next plate
       const next = row.slice(k + 1).find((n) => n.s >= p.e - 1e-6), scR = scores.find((s) => s >= p.e - 1e-6) ?? totL;
-      if ((!next || scR <= next.s + 1e-6) && scR - p.e > 0.01 && p.kind !== 'hole') { /* a hand hole is measured from the left only */ gapMark(o, X(scR) - p.xb >= 8 ? p.xb : X(scR) - (p.xb - (p.dimR || 0)) >= 4 ? p.xb - (p.dimR || 0) : Math.min(X(p.e), X(scR) - 2), X(scR), y, q(scR - p.e), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, null, placed, botY); prevEnd = scR; prevDim = 0; }
+      if ((!next || scR <= next.s + 1e-6) && scR - p.e > 0.01 && p.kind !== 'hole' && !hidSide(p, 'right')) { /* a hand hole is measured from the left only */ gapMark(o, X(scR) - p.xb >= 8 ? p.xb : X(scR) - (p.xb - (p.dimR || 0)) >= 4 ? p.xb - (p.dimR || 0) : Math.min(X(p.e), X(scR) - 2), X(scR), y, q(scR - p.e), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, null, placed, botY); prevEnd = scR; prevDim = 0; }
     });
   }
 
