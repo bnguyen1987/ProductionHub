@@ -409,6 +409,7 @@ function bmcFromBoard(board) {
 
 export function render(v) {
   view = v;
+  readToolLink();
   L = { ...EMPTY(), ...(loadForm('layout') || {}) };
   view.innerHTML = `
     <div class="page-head"><h1>Print Layouts</h1><p>Upload an old print layout or spec sheet. It reads the panels, print placement and notes, and draws a clean new spec sheet. Check every number before it goes to the floor.</p></div>
@@ -642,7 +643,7 @@ export function render(v) {
   window.addEventListener('pagehide', onHide); document.addEventListener('visibilitychange', onHide);
   $('#lVerBtn').onclick = showVersions;
   $('#lNew').onclick = () => { if (!confirm('Clear this layout and start over?')) return; L = EMPTY(); sel = -1; undo = null; origFiles = []; $('#lVers').innerHTML = ''; fill(); $('#lAiMsg').innerHTML = ''; $('#lSaveMsg').innerHTML = ''; };
-  $('#lFind').oninput = paintList;
+  $('#lFind').oninput = () => { if (toolFind) { toolFind = null; history.replaceState(null, '', '#layouts'); } paintList(); };
   $('#lSheet').addEventListener('click', (e) => {
     if (dragged) { dragged = false; return; }
     const b3e = e.target.closest('[data-b3]');
@@ -2350,29 +2351,60 @@ async function save() {
   finally { btn.disabled = false; }
 }
 
+// ---- a link from the ToolingTracker: #layouts?find=3437&type=P&specs=88806,88857 ----
+// type = the tool's scan letter: P rack plate, T tube plate (the sheet's Plate #); D flat die, A flat die A, R rotary die (its Die #)
+const TOOL_TYPES = { P: 'Rack Plate', T: 'Tube Plate', D: 'Flat Die', A: 'Flat Die A', R: 'Rotary Die' };
+let toolFind = null;
+function readToolLink() {
+  const q = new URLSearchParams((location.hash.split('?')[1] || ''));
+  const find = String(q.get('find') || '').trim().toUpperCase(), type = String(q.get('type') || '').trim().toUpperCase();
+  toolFind = find ? { find, type: TOOL_TYPES[type] ? type : '', specs: String(q.get('specs') || '').split(/[,\s]+/).map((x) => x.replace(/\D/g, '').replace(/^0+/, '')).filter(Boolean) } : null;
+}
+// the numbers in a Plate # / Die # box ("5385", "5385 / A214", "P-3437") → ["5385", "A214", "3437"]
+const toolTokens = (v) => String(v || '').toUpperCase().split(/[\s,/&;+]+/).map((x) => x.replace(/[^A-Z0-9]/g, '').replace(/^([A-Z]?)0+(?=\d)/, '$1')).filter(Boolean);
+function toolMatch(x) {
+  const t = toolFind; if (!t) return false;
+  const m = t.find.match(/^([A-Z]?)0*(\d+)$/); if (!m) return false;
+  const letter = t.type || m[1], num = m[2], want = new Set([num, letter + num]); // "190" and "D190" both count
+  const isDie = ['D', 'A', 'R'].includes(letter), isPlate = ['P', 'T'].includes(letter);
+  const boxes = isDie ? [x.dieNo] : isPlate ? [x.plateNo] : [x.plateNo, x.dieNo];
+  const hit = boxes.some((b) => toolTokens(b).some((k) => want.has(k)));
+  const spec = t.specs.length && t.specs.includes(String(x.specNo || '').replace(/\D/g, '').replace(/^0+/, ''));
+  return hit || spec;
+}
+
 async function loadList() {
-  try { const r = await api('/api/layouts'); saved = r.layouts || []; paintList(); }
+  try {
+    const r = await api('/api/layouts'); saved = r.layouts || []; paintList();
+    // from the ToolingTracker with exactly one layout for that tool: open it straight away
+    if (toolFind && !toolFind.opened) { toolFind.opened = true; const hits = saved.filter(toolMatch); if (hits.length === 1) $(`#lList [data-open="${CSS.escape(hits[0].id)}"]`)?.click(); else $('#lList')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  }
   catch { const b = $('#lList'); if (b) b.innerHTML = '<p class="hint">Could not load saved layouts right now.</p>'; }
 }
 
+function clearTool() { toolFind = null; if (location.hash.includes('?')) history.replaceState(null, '', '#layouts'); paintList(); }
 function paintList() {
   const box = $('#lList');
   if (!box) return;
   // Spec #, Plate # (also an old sheet's design no.), customer; "spec 88857", "#5763" or "plate 5763" work too
-  const q = $('#lFind').value.trim().toLowerCase().replace(/^(spec|plate|print plate)\s*(#|no\.?)?\s*|^#\s*/, '');
-  const rows = saved.filter((x) => !q || [x.specNo, x.plateNo, x.design, x.customer, x.fileNo, x.style].join(' ').toLowerCase().includes(q));
+  const q = $('#lFind').value.trim().toLowerCase().replace(/^(spec|plate|print plate|die)\s*(#|no\.?)?\s*|^#\s*/, '');
+  const tool = toolFind;
+  const rows = tool ? saved.filter(toolMatch) : saved.filter((x) => !q || [x.specNo, x.plateNo, x.dieNo, x.design, x.customer, x.fileNo, x.style].join(' ').toLowerCase().includes(q));
+  const toolBar = tool ? `<div class="alert info lay-toolbar">Layouts for ${esc(TOOL_TYPES[tool.type] || 'tool')} <b>${esc(['D', 'P'].includes(tool.type) ? tool.find.replace(/^[A-Z]/, '') : tool.find)}</b> (from the ToolingTracker)${tool.specs.length ? ` or Spec # ${esc(tool.specs.join(', '))}` : ''} <button type="button" class="linklike" id="lToolClear">Show all layouts</button></div>` : '';
+  if (tool && !rows.length) { box.innerHTML = toolBar + '<p class="hint" style="margin:0">No saved layout uses this tool yet. Search below by Spec #, or make a new layout.</p>'; $('#lToolClear').onclick = clearTool; return; }
   if (!saved.length) { box.innerHTML = '<p class="hint" style="margin:0">No saved layouts yet.</p>'; return; }
   if (!rows.length) { box.innerHTML = '<p class="hint" style="margin:0">No match.</p>'; return; }
   // only the 3 most recent show; a search looks through all of them
-  const SHOW = 3, cut = !q && !listAll && rows.length > SHOW;
-  box.innerHTML = rows.slice(0, cut ? SHOW : 100).map((x) => `
+  const SHOW = 3, cut = !q && !tool && !listAll && rows.length > SHOW;
+  box.innerHTML = toolBar + rows.slice(0, cut ? SHOW : 100).map((x) => `
     <div class="lay-item">
-      <div><b>${x.specNo ? 'Spec # ' + esc(x.specNo) + ' · ' : ''}${esc(x.customer || 'No customer')}</b><div class="hint">${[x.plateNo && 'Plate # ' + x.plateNo, !x.specNo && x.fileNo && 'File # ' + x.fileNo, x.design, x.style].filter(Boolean).map(esc).join(' · ')}</div>
+      <div><b>${x.specNo ? 'Spec # ' + esc(x.specNo) + ' · ' : ''}${esc(x.customer || 'No customer')}</b><div class="hint">${[x.plateNo && 'Plate # ' + x.plateNo, x.dieNo && 'Die # ' + x.dieNo, !x.specNo && x.fileNo && 'File # ' + x.fileNo, x.design, x.style].filter(Boolean).map(esc).join(' · ')}</div>
         <div class="hint">${x.createdBy && x.createdBy !== x.updatedBy ? `Created by ${esc(x.createdBy)} · last saved by ` : x.createdBy ? 'Created by ' : ''}${esc(x.updatedBy || '')}${x.updatedAt ? ' · ' + new Date(x.updatedAt).toLocaleDateString() : ''}</div></div>
       <div class="btn-row"><button type="button" class="btn small" data-open="${esc(x.id)}">Open</button><button type="button" class="btn small ghost danger" data-rm="${esc(x.id)}" aria-label="Delete">✕</button></div>
     </div>`).join('') + (cut ? `<button type="button" class="btn small ghost" id="lListAll" style="margin-top:6px">Show all ${rows.length} saved layouts</button>`
       : !q && listAll && rows.length > SHOW ? `<button type="button" class="btn small ghost" id="lListAll" style="margin-top:6px">Show only the last ${SHOW}</button>` : '');
   if ($('#lListAll')) $('#lListAll').onclick = () => { listAll = !listAll; paintList(); };
+  if ($('#lToolClear')) $('#lToolClear').onclick = clearTool;
   $$('[data-open]', box).forEach((b) => b.onclick = async () => {
     try {
       const { layout } = await api('/api/layouts?id=' + encodeURIComponent(b.dataset.open));

@@ -20,7 +20,7 @@ const needList = (s) => s.split(', ').map((x) => NEED[x] || x).join(', ');
 
 export const ES = {
   'Plate size top to bottom (across the panel). Blank = fit the copy.': 'Tamaño de la placa de arriba a abajo (a lo ancho del panel). En blanco = ajusta al texto.',
-  'Ink': 'Tinta', 'Remove duplicates': 'Quitar duplicados', 'No duplicates found in this list.': 'No hay duplicados en esta lista.', '+ Custom / PMS color…': '+ Color propio / PMS…', 'Custom / PMS': 'Propio / PMS',
+  'Ink': 'Tinta', 'Show all layouts': 'Ver todas las hojas', 'No saved layout uses this tool yet. Search below by Spec #, or make a new layout.': 'Ninguna hoja guardada usa esta herramienta. Busque por Spec # o haga una hoja nueva.', 'Remove duplicates': 'Quitar duplicados', 'No duplicates found in this list.': 'No hay duplicados en esta lista.', '+ Custom / PMS color…': '+ Color propio / PMS…', 'Custom / PMS': 'Propio / PMS',
   'Ink name': 'Nombre de tinta',
   'Ink:': 'Tinta:',
   'e.g. PMS 286': 'p. ej. PMS 286',

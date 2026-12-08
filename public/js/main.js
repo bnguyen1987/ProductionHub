@@ -95,7 +95,7 @@ function renderShell() {
 async function route() {
   const view = $('#view');
   if (!view) return;
-  const [id, sub] = (location.hash || '#home').slice(1).split('/');
+  const [id, sub] = (location.hash || '#home').slice(1).split('?')[0].split('/'); // #layouts?find=… (a link from the ToolingTracker) still opens Layouts
   if (id === 'specs') { location.replace('#floor' + (sub ? '/' + sub : '')); return; } // specs live on the Floor tab now
   document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-current', t.dataset.id === id ? 'page' : 'false'));
   if (current && current.destroy) { try { current.destroy(); } catch {} }
@@ -108,7 +108,7 @@ async function route() {
   view.innerHTML = '<div class="hint"><span class="spinner"></span> Loading…</div>';
   try {
     const mod = await page.load();
-    if ((location.hash || '#home').slice(1).split('/')[0] !== id) return; // user navigated away while loading
+    if ((location.hash || '#home').slice(1).split('?')[0].split('/')[0] !== id) return; // user navigated away while loading
     view.innerHTML = '';
     current = mod;
     mod.render(view, sub);
