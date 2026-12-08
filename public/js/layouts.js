@@ -1607,12 +1607,33 @@ function box3dSvg(d, print) {
     const s1 = add(add(Ao, up, D), no, -dep), s2 = add(s1, eo, lo), [x1, y1] = P(s1), [x2, y2] = P(s2);
     o.push(`<line x1="${x1.toFixed(3)}" y1="${y1.toFixed(3)}" x2="${x2.toFixed(3)}" y2="${y2.toFixed(3)}" stroke="#6b4f2a" stroke-width="1" vector-effect="non-scaling-stroke"/>`);
   }
-  const pts = [[0, 0, 0], [Lf, 0, 0], [Lf, Ws, 0], [0, Ws, 0]].flatMap((q) => [P(q), P(add(q, up, D))]);
-  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), pad = Math.max(Lf, Ws, D) * 0.04;
+  // the box's size along its edges: front length, side width, height (from SIZE L x W x D; the panels if SIZE is blank)
+  const lwd = parseLWD(d.size), big = Math.max(Lf, Ws, D), gap = big * 0.1, fs = big * 0.08, extra = [];
+  const lenOf = (panelLen, isLong) => lwd ? (isLong ? lwd[0] : lwd[1]) : panelLen;
+  const frontLong = Lf >= Ws, dims = [
+    { a: [0, 0, 0], b: [Lf, 0, 0], off: [0, -gap, 0], v: lenOf(Lf, frontLong) },
+    { a: [Lf, 0, 0], b: [Lf, Ws, 0], off: [gap, 0, 0], v: lenOf(Ws, !frontLong) },
+    { a: [0, 0, 0], b: [0, 0, D], off: [-gap * 0.8, -gap * 0.8, 0], v: lwd ? lwd[2] : D },
+  ];
+  o.push(`<marker id="${uid}ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="#c0392b"/></marker>`.replace('markerWidth="7" markerHeight="7"', `markerWidth="${(fs * 0.55).toFixed(3)}" markerHeight="${(fs * 0.55).toFixed(3)}"`));
+  dims.forEach(({ a, b, off, v }) => {
+    const A2 = add(a, off), B2 = add(b, off), [ax, ay] = P(A2), [bx, by] = P(B2), [ex, ey] = P(add(a, off, 1.06)), [ox, oy] = P(a);
+    // thin extension lines from the box to the dimension line, then the line with arrows, then the size on a white tag
+    o.push(`<line x1="${ox.toFixed(3)}" y1="${oy.toFixed(3)}" x2="${ex.toFixed(3)}" y2="${ey.toFixed(3)}" stroke="#c0392b" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-dasharray="2 2"/>`);
+    const [o2x, o2y] = P(b), [e2x, e2y] = P(add(b, off, 1.06));
+    o.push(`<line x1="${o2x.toFixed(3)}" y1="${o2y.toFixed(3)}" x2="${e2x.toFixed(3)}" y2="${e2y.toFixed(3)}" stroke="#c0392b" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-dasharray="2 2"/>`);
+    o.push(`<line x1="${ax.toFixed(3)}" y1="${ay.toFixed(3)}" x2="${bx.toFixed(3)}" y2="${by.toFixed(3)}" stroke="#c0392b" stroke-width="1.1" vector-effect="non-scaling-stroke" marker-start="url(#${uid}ar)" marker-end="url(#${uid}ar)"/>`);
+    let ang = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI; if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2, txt = f(v), tw = txt.length * fs * 0.58 + fs * 0.4;
+    o.push(`<g transform="translate(${mx.toFixed(3)} ${my.toFixed(3)}) rotate(${ang.toFixed(1)})"><rect x="${(-tw / 2).toFixed(3)}" y="${(-fs * 0.7).toFixed(3)}" width="${tw.toFixed(3)}" height="${(fs * 1.3).toFixed(3)}" rx="${(fs * 0.2).toFixed(3)}" fill="#fff" stroke="#c0392b" stroke-width=".6" vector-effect="non-scaling-stroke"/><text y="${(fs * 0.33).toFixed(3)}" font-size="${fs.toFixed(3)}" font-weight="700" text-anchor="middle" fill="#c0392b">${esc(txt)}</text></g>`);
+    extra.push([ax, ay], [bx, by], [mx - tw, my - fs], [mx + tw, my + fs]);
+  });
+  const pts = [[0, 0, 0], [Lf, 0, 0], [Lf, Ws, 0], [0, Ws, 0]].flatMap((q) => [P(q), P(add(q, up, D))]).concat(extra);
+  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), pad = Math.max(Lf, Ws, D) * 0.03;
   const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + 2 * pad, Math.max(...ys) - Math.min(...ys) + 2 * pad].map((v) => v.toFixed(2)).join(' ');
   return `<div class="ls-box ls-3dbox"><div class="ls-bh">3D VIEW${print ? '' : `<span class="ls-3db"><button type="button" class="ls-3dturn" data-b3="turn" title="Turn the box to see the next side">↻ Turn</button><button type="button" class="ls-picx in" data-b3="off" title="Take the 3D view off the sheet" aria-label="Hide 3D view">×</button></span>`}</div>
     <svg class="ls-3dsvg" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif">${o.join('')}</svg>
-    <div class="ls-3dcap">${esc(f(Math.max(Lf, Ws)))} × ${esc(f(Math.min(Lf, Ws)))} × ${esc(f(D))} panels · panel ${k + 1} in front</div></div>`;
+    <div class="ls-3dcap">${lwd ? `Box ${esc(String(d.size).trim())} (L x W x D)` : `${esc(f(Math.max(Lf, Ws)))} × ${esc(f(Math.min(Lf, Ws)))} × ${esc(f(D))} (panel sizes)`} · panel ${k + 1} in front</div></div>`;
 }
 
 // die-cut: 1 = the printed sheet (plates measured from the sheet edges), 2 = one die-cut box (measured from its scores and panels)
