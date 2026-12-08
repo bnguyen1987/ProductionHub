@@ -16,39 +16,49 @@ const INFO = [
   ['board', 'Board / flute'], ['print', 'Print / ink'], ['routing', 'Routing'], ['revDate', 'Revision date'],
 ];
 // ---- GCMI flexo ink colors (screen colors are close matches only: check the printed GCMI guide) ----
-// [number, name, screen color]. Most colors are from published screen matches of the GCMI Flexo Color Guide (Edition X);
-// the rest are matched from GCMI-to-PMS conversion charts or estimated, so treat them all as a guide.
+// [number, color group, name, screen color]. Most are from published screen matches of the GCMI Flexo Color Guide (Edition X);
+// the rest are matched from GCMI-to-PMS charts or estimated, so treat them all as a guide.
+const INK_GROUPS = ['Yellow', 'Orange', 'Red', 'Purple', 'Blue', 'Green', 'Brown'];
 const GCMI = [
-  ['13', 'Yellow', '#F6D13A'], ['10', 'Yellow (warm)', '#F7BB29'], ['103', 'Yellow orange', '#F5A01D'], ['11', 'Orange yellow', '#F28F1C'],
-  ['81', 'Orange', '#E9602B'], ['80', 'Orange red', '#DF5B39'], ['2081', 'Burnt orange', '#A9431E'],
-  ['82', 'Red', '#C8102E'], ['75', 'Red', '#B84441'], ['77', 'Red (dark)', '#A6192E'], ['78', 'Red (bluish)', '#C14C56'], ['74', 'Rubine red', '#C5004A'], ['76', 'Maroon', '#A6093D'],
-  ['609', 'Purple', '#8E2C8A'], ['49', 'Burgundy', '#784158'], ['40', 'Violet', '#4B2A6B'],
-  ['39', 'Navy blue', '#334E77'], ['30', 'Dark blue', '#394E70'], ['300', 'Blue (deep)', '#0B3F75'], ['32', 'Blue (dark)', '#105080'], ['31', 'Blue', '#195D9A'],
-  ['34', 'Reflex blue', '#1D3A8A'], ['38', 'Blue (medium)', '#2C5AA0'], ['33', 'Process blue', '#0077C0'], ['388', 'Light blue', '#26A8C0'], ['387', 'Teal', '#008C95'],
-  ['3213', 'Green (bright)', '#007A33'], ['25', 'Green', '#25794B'], ['20', 'Green', '#297748'], ['22', 'Green (dark)', '#2E6B47'], ['21', 'Green (gray)', '#416F52'], ['24', 'Hunter green', '#35624B'], ['29', 'Green (light)', '#5E9A3A'],
-  ['50', 'Brown', '#91573E'], ['52', 'Black', '#231F20'],
-];
-// the ink the print is drawn in: picked on the form, or found in the Print box ("1 color -31 BLUE", "GCMI 31")
-function inkOf(d) {
-  if (d.inkColor === 'black') return null;
-  const pick = d.inkColor && GCMI.find((x) => x[0] === d.inkColor);
-  if (pick) return pick;
-  if (d.inkColor) return null;
-  const pr = String(d.print || ''), m = pr.match(/GCMI\s*#?\s*(\d{2,4})/i) || (/^\s*1\s*(?:-?\s*colou?r|c\b)/i.test(pr) && pr.match(/(?:^|[\s-])(\d{2,4})\s*[A-Za-z]/));
-  return (m && GCMI.find((x) => x[0] === m[1])) || null;
+  ['13', 'Yellow', 'Yellow', '#F6D13A'], ['10', 'Yellow', 'Warm yellow', '#F7BB29'], ['103', 'Yellow', 'Yellow orange', '#F5A01D'],
+  ['11', 'Orange', 'Orange yellow', '#F28F1C'], ['80', 'Orange', 'Orange red', '#DF5B39'], ['81', 'Orange', 'Orange', '#E9602B'], ['2081', 'Orange', 'Burnt orange', '#A9431E'],
+  ['74', 'Red', 'Rubine red', '#C5004A'], ['75', 'Red', 'Red', '#B84441'], ['76', 'Red', 'Maroon', '#A6093D'], ['77', 'Red', 'Dark red', '#A6192E'], ['78', 'Red', 'Bluish red', '#C14C56'], ['82', 'Red', 'Red', '#C8102E'],
+  ['40', 'Purple', 'Violet', '#4B2A6B'], ['49', 'Purple', 'Burgundy', '#784158'], ['609', 'Purple', 'Purple', '#8E2C8A'],
+  ['30', 'Blue', 'Dark blue', '#394E70'], ['31', 'Blue', 'Blue', '#195D9A'], ['32', 'Blue', 'Dark blue', '#105080'], ['33', 'Blue', 'Process blue', '#0077C0'], ['34', 'Blue', 'Reflex blue', '#1D3A8A'],
+  ['38', 'Blue', 'Medium blue', '#2C5AA0'], ['39', 'Blue', 'Navy blue', '#334E77'], ['300', 'Blue', 'Deep blue', '#0B3F75'], ['387', 'Blue', 'Teal', '#008C95'], ['388', 'Blue', 'Light blue', '#26A8C0'],
+  ['20', 'Green', 'Green', '#297748'], ['21', 'Green', 'Gray green', '#416F52'], ['22', 'Green', 'Dark green', '#2E6B47'], ['24', 'Green', 'Hunter green', '#35624B'], ['25', 'Green', 'Green', '#25794B'], ['29', 'Green', 'Light green', '#5E9A3A'], ['3213', 'Green', 'Bright green', '#007A33'],
+  ['50', 'Brown', 'Brown', '#91573E'],
+].sort((a, b) => INK_GROUPS.indexOf(a[1]) - INK_GROUPS.indexOf(b[1]) || +a[0] - +b[0]);
+const gcmiOf = (code) => GCMI.find((x) => x[0] === String(code || '').trim()) || null;
+// a color word (from the AI or the Print box) → the usual GCMI number for it
+const INK_WORDS = [[/reflex/i, '34'], [/process\s*blue/i, '33'], [/navy/i, '39'], [/teal/i, '387'], [/light\s*blue/i, '388'], [/blue/i, '31'], [/maroon|burgundy/i, '76'], [/red/i, '82'],
+  [/orange/i, '81'], [/yellow/i, '13'], [/purple|violet/i, '609'], [/hunter|dark\s*green/i, '24'], [/green/i, '25'], [/brown/i, '50']];
+function inkCode(v) {
+  const t = String(v || '').trim(); if (!t) return '';
+  if (/black|blk|\bk\b/i.test(t) && !/blue|red|green/i.test(t)) return 'black';
+  const m = t.match(/(?:GCMI\s*#?\s*|^|[\s-])(\d{2,4})\b/i); if (m && gcmiOf(m[1])) return m[1];
+  const w = INK_WORDS.find(([re]) => re.test(t)); return w ? w[1] : '';
 }
-// the hidden filter that turns black in a logo into the ink (white stays white), and the sheet's ink settings
-// the swatch next to the ink picker
-function paintInk() {
-  const sw = document.getElementById('lInkSw'); if (!sw) return;
-  const ink = inkOf(L); sw.style.background = ink ? ink[2] : '#111'; sw.title = ink ? `GCMI ${ink[0]} - ${ink[1]}` : 'Black';
+// the ink one print item is drawn in: its own pick, else (for a 1-color job) the color in the Print box; null = black
+function plateInk(d, p) {
+  if (p.ink === 'black') return null;
+  if (p.ink) return gcmiOf(p.ink);
+  const pr = String(d.print || '');
+  if (!/^\s*1\s*(?:-?\s*colou?r|c\b)/i.test(pr) && !/GCMI/i.test(pr)) return null;
+  return gcmiOf(inkCode(pr.replace(/^\s*1\s*(?:-?\s*colou?rs?|c\b)/i, '')));
 }
-function inkAttrs(d) {
-  const ink = inkOf(d); if (!ink) return { attr: '', defs: '' };
-  const h = ink[2], r = parseInt(h.slice(1, 3), 16) / 255, g = parseInt(h.slice(3, 5), 16) / 255, b = parseInt(h.slice(5, 7), 16) / 255;
+// one hidden filter per ink used on the sheet: black in a logo becomes the ink, white stays white
+function inkDefs(d) {
+  const used = new Map(); (d.plates || []).forEach((p) => { const k = plateInk(d, p); if (k) used.set(k[0], k[3]); });
+  if (!used.size) return '';
   const row = (c) => `${((1 - c) * 0.299).toFixed(3)} ${((1 - c) * 0.587).toFixed(3)} ${((1 - c) * 0.114).toFixed(3)} 0 ${c.toFixed(3)}`;
-  return { attr: ` data-ink="${ink[0]}" style="--ink:${h}"`, defs: `<svg class="ls-inkdefs" width="0" height="0" aria-hidden="true"><filter id="gwInkF" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${row(r)}  ${row(g)}  ${row(b)}  0 0 0 1 0"/></filter></svg>` };
+  return `<svg class="ls-inkdefs" width="0" height="0" aria-hidden="true">${[...used].map(([k, h]) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+    return `<filter id="gwInk${k}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${row(r)}  ${row(g)}  ${row(b)}  0 0 0 1 0"/></filter>`; }).join('')}</svg>`;
 }
+// class + style for an inked item (text fill, BMC ring, logo filter)
+const inkCls = (d, p) => (plateInk(d, p) ? ' ik' : '');
+const inkSty = (d, p) => { const k = plateInk(d, p); return k ? ` style="--ink:${k[3]};--inkf:url(#gwInk${k[0]})"` : ''; };
+const inkOptions = (cur) => `<option value="">Auto${' '}(Print box)</option><option value="black"${cur === 'black' ? ' selected' : ''}>Black</option>${INK_GROUPS.map((g) => `<optgroup label="${g}">${GCMI.filter((x) => x[1] === g).map(([n, , nm]) => `<option value="${n}"${cur === n ? ' selected' : ''}>GCMI ${n} - ${nm}</option>`).join('')}</optgroup>`).join('')}`;
 // Fields compared by "Add my edits"
 const TRACK = [['style', 'Style'], ['size', 'Size'], ['board', 'Board'], ['blankW', 'Blank width'], ['blankL', 'Blank length'], ['print', 'Print'], ['routing', 'Routing'], ['widthPanels', 'Panel scores'], ['lengthPanels', 'Length scores']];
 
@@ -415,8 +425,7 @@ export function render(v) {
         <div class="stack">
         <section class="card">
           <h2><span class="n">2</span>Sheet details</h2>
-          <div class="row">${INFO.map(([k, t]) => `<div class="field"><label>${t}</label><input type="text" data-l="${k}"></div>`).join('')}
-            <div class="field"><label>Ink color (GCMI) <span class="ink-sw" id="lInkSw"></span></label><select data-l="inkColor" title="The print on the sheet is drawn in this ink color"><option value="">Auto (from Print box)</option><option value="black">Black / no color</option>${GCMI.map(([n, nm]) => `<option value="${n}">GCMI ${n} - ${nm}</option>`).join('')}</select></div></div>
+          <div class="row">${INFO.map(([k, t]) => `<div class="field"><label>${t}</label><input type="text" data-l="${k}"></div>`).join('')}</div>
           <div class="row">
             <div class="field"><label>Blank width (in)</label><input type="text" inputmode="decimal" data-l="blankW" placeholder="e.g. 34 1/16"></div>
             <div class="field"><label>Blank length (in)</label><input type="text" inputmode="decimal" data-l="blankL" placeholder="e.g. 133 1/16"></div>
@@ -728,6 +737,9 @@ function paintSelBar() {
       <div class="sb-row"><span class="sb-lab">Turn</span>
         <button type="button" class="btn small sb-turn" id="lTurn"${dis(isH)} title="Turn the copy a quarter turn (upright → sideways ↓ → upside down → sideways ↑)">Turn 90° <span class="hint">(${TURNS.find(([a]) => a === angleOf(p))[1]})</span></button>
         <button type="button" class="btn small" id="lFlip" aria-pressed="${angleOf(p) === 180}"${dis(isH && !isHinge(p))}>${isH ? 'Hinge on bottom' : 'Upside down'}</button></div>
+      <div class="sb-row"><span class="sb-lab">Ink</span>
+        <span class="ink-sw" id="lPInkSw" style="background:${(plateInk(L, p) || [0, 0, 0, '#111'])[3]}"></span><select id="lPInk" class="sb-ink" title="The GCMI ink this print runs in">${inkOptions(p.ink || '')}</select>
+        <button type="button" class="btn small" id="lPInkAll" title="Use this ink for every print on the sheet">Use for all prints</button></div>
       <div class="sb-row"><span class="sb-lab">Plate</span>
         <button type="button" class="btn small sb-w1" id="lDims"${dis(isT)}>${p.nodim ? 'Show distances' : 'Hide distances'}</button>
         <button type="button" class="btn small sb-w1" id="lSize"${dis(!hasW(p))}>${p.nosize ? 'Show size' : 'Hide size'}</button>
@@ -780,6 +792,8 @@ function paintSelBar() {
     $('#lCopyM').onclick = () => { const n = copyToMatching(sel); paintPlates(); update(); flashMsg(`Copied to ${n} matching item${n === 1 ? '' : 's'}.`); };
     $('#lFlip').onclick = () => { setAngle(p, angleOf(p) === 180 ? 0 : 180); paintPlates(); update(); };
     $('#lTurn').onclick = () => { setAngle(p, angleOf(p) + 90); paintPlates(); update(); };
+    $('#lPInk').onchange = (e) => { p.ink = e.target.value; paintPlates(); update(); };
+    $('#lPInkAll').onclick = () => { const v = p.ink || ''; let n = 0; L.plates.forEach((q) => { if (q.kind !== 'hole') { q.ink = v; n++; } }); paintPlates(); update(); flashMsg(`${n} print${n === 1 ? '' : 's'} set to ${v === 'black' ? 'black' : v ? 'GCMI ' + v : 'Auto'}.`); };
     if ($('#lKeep')) $('#lKeep').onclick = () => { p.keepShape = !p.keepShape; paintPlates(); update(); };
     if ($('#lSelImg')) $('#lSelImg').onchange = (e) => { const f0 = e.target.files[0]; if (f0) addImage(sel, f0); };
     $('#lDone').onclick = () => select(-1);
@@ -792,7 +806,6 @@ function paintSelBar() {
 function fill() {
   setTimeout(paintOrig, 0);
   $$('[data-l]', view).forEach((el) => { el.value = L[el.dataset.l] ?? ''; });
-  paintInk();
   if (!Array.isArray(L.details)) L.details = [];
   if (!Array.isArray(L.detailTexts)) L.detailTexts = L.detailText ? [L.detailText] : []; // older drafts had one text
   delete L.detailText;
@@ -835,7 +848,7 @@ function onInput(e) {
     if (k === 'boxWidthPanels' || k === 'boxLengthPanels') L.boxEst = ''; // typed by hand: no longer an estimate
     syncDiePanels(); paintDie(); update(); return;
   }
-  if (t.dataset.l) { L[t.dataset.l] = t.value; if (t.dataset.l === 'widthPanels') paintPP(); if (t.dataset.l === 'inkColor' || t.dataset.l === 'print') paintInk(); update(); return; }
+  if (t.dataset.l) { L[t.dataset.l] = t.value; if (t.dataset.l === 'widthPanels') paintPP(); update(); return; }
   const row = t.closest('[data-plate]');
   if (row) {
     const p = L.plates[+row.dataset.plate];
@@ -1390,7 +1403,7 @@ async function readLayout(input) {
       const wIn = isFinite(+p.width_in) && +p.width_in > 0 ? +p.width_in : seg ? Math.min(seg * 0.6, 12) : 0;
       return {
         panel: Math.max(1, parseInt(p.panel, 10) || 1), start: startOf(p, wIn || 10),
-        width: wIn ? fx(wIn) : '', plen: isFinite(+p.height_in) && +p.height_in > 0 ? fx(+p.height_in) : '', text: str(p.text), ...turnOf(p), kind: 'plate', _ai: k,
+        width: wIn ? fx(wIn) : '', plen: isFinite(+p.height_in) && +p.height_in > 0 ? fx(+p.height_in) : '', text: str(p.text), ...turnOf(p), kind: 'plate', _ai: k, ink: inkCode(p.ink),
         _dx: p.die_x_in !== null && isFinite(+p.die_x_in) ? +p.die_x_in : null, _dy: p.die_y_in !== null && isFinite(+p.die_y_in) ? +p.die_y_in : null,
       };
     });
@@ -1523,7 +1536,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   const seen = new Set(), pics = [];
   // logos hidden with the × on the sheet: the plate keeps its logo, it just isn't zoomed in
   const hiddenLogos = new Set((d.plates || []).filter((p) => p.kind === 'plate' && p.img && p.nodetail).map((p) => p.img));
-  if (d.detailLogos !== false) (d.plates || []).forEach((p, i) => { if (p.kind === 'plate' && p.img && !seen.has(p.img) && !hiddenLogos.has(p.img)) { seen.add(p.img); pics.push({ img: p.img, caption: '', x: 'l' + i }); /* no automatic caption: the logo speaks for itself */ } });
+  if (d.detailLogos !== false) (d.plates || []).forEach((p, i) => { if (p.kind === 'plate' && p.img && !seen.has(p.img) && !hiddenLogos.has(p.img)) { seen.add(p.img); pics.push({ img: p.img, caption: '', x: 'l' + i, p }); /* no automatic caption: the logo speaks for itself */ } });
   (d.details || []).forEach((x, k) => x && x.img && pics.push({ img: x.img, caption: x.caption || '', x: 'd' + k }));
   pics.splice(3);
   // plate sizes in the Print Detail box: on each logo close-up, and a list for plates with no logo. × hides one (p.nosize).
@@ -1558,8 +1571,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   const dtexts = allT.map((x, k) => ({ x: String(x || ''), k })).filter((o) => o.x.trim()).slice(0, 4);
   const changes = d.changes.split('\n').map((x) => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean);
   const head2 = [d.specNo && `Spec # ${esc(d.specNo)}`, d.fileNo && `File # ${esc(d.fileNo)}`, d.createdBy && `Created by ${esc(d.createdBy)}`, `<span data-edit="revDate">Revised ${esc(d.revDate) || '—'}</span>`].filter(Boolean).join('&nbsp; | &nbsp;');
-  const inkA = inkAttrs(d);
-  return `<div class="lsheet${opt.print ? ' ls-print' : ''}"${inkA.attr}>${inkA.defs}
+  return `<div class="lsheet${opt.print ? ' ls-print' : ''}">${inkDefs(d)}
     <div class="ls-top"><div class="ls-title">PRINT LAYOUT SHEET</div><div class="ls-co">GoldenWest Packaging Group&nbsp; | &nbsp;Ontario, CA${head2 ? `<br>${head2}` : ''}</div></div>
     <div class="ls-grid">
       ${cell('CUSTOMER', d.customer, 'customer', 2)}${cell('SHIP TO', d.shipTo, 'shipTo', 3)}${dieOn(d) ? cell('PLATE # / DIE #', [d.plateNo, d.dieNo].map((x) => String(x || '').trim() || '–').join(' / '), 'plateNo') : cell('PLATE #', d.plateNo, 'plateNo')}${cell('STYLE', d.style, 'style')}${cell('VIEW', d.view, 'view')}
@@ -1570,7 +1582,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
     <div class="ls-boxes${b3 ? ' has-3d' : ''}"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
       <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol>${!opt.print && d.box3d === 'off' && !dieOn(d) ? '<div class="ls-picshow"><button type="button" class="linklike" data-b3="on">Show 3D view</button></div>' : ''}</div>
       <div class="ls-box ls-detail"><div class="ls-bh">PRINT DETAIL (ZOOMED IN)</div>
-        ${pics.length ? `<div class="ls-pics">${pics.map((x) => `<figure>${opt.print ? '' : `<button type="button" class="ls-picx" data-picx="${x.x}" title="Take this picture off the sheet" aria-label="Remove picture">×</button>`}${dimFig(x)}${x.caption ? `<figcaption>${esc(x.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : '<div class="ls-empty ls-nopic">No close-up yet. Add one under "Print detail box", or add a logo to a plate.</div>'}
+        ${pics.length ? `<div class="ls-pics">${pics.map((x) => `<figure${x.p ? ` class="${inkCls(d, x.p).trim()}"${inkSty(d, x.p)}` : ''}>${opt.print ? '' : `<button type="button" class="ls-picx" data-picx="${x.x}" title="Take this picture off the sheet" aria-label="Remove picture">×</button>`}${dimFig(x)}${x.caption ? `<figcaption>${esc(x.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : '<div class="ls-empty ls-nopic">No close-up yet. Add one under "Print detail box", or add a logo to a plate.</div>'}
         ${sizeList.length ? `<div class="ls-sizes"><b>Plate sizes (W × L):</b>${sizeList.map((r) => `<span class="ls-sz">${esc(r.name)}${r.n > 1 ? ` (×${r.n})` : ''} — <b>${r.sz}</b>${opt.print ? '' : `<button type="button" class="ls-szx in" data-szx="${r.idx.join(',')}" title="Hide this size" aria-label="Hide size">×</button>`}</span>`).join('')}</div>` : ''}
         ${!opt.print && hiddenSz ? `<div class="ls-picshow"><button type="button" class="linklike" data-szshow="1">Show ${hiddenSz} hidden size${hiddenSz > 1 ? 's' : ''}</button></div>` : ''}
         ${!opt.print && d.detailLogos !== false && hiddenLogos.size ? `<div class="ls-picshow"><button type="button" class="linklike" data-picshow="1">Show ${hiddenLogos.size} hidden logo${hiddenLogos.size > 1 ? 's' : ''}</button></div>` : ''}
@@ -1617,7 +1629,7 @@ function box3dSvg(d, print) {
         const fs = Math.max(0.15, Math.min((vh * 0.85) / lines.length / 1.2, vw / (Math.max(...lines.map((l) => l.length)) * 0.58)));
         inner = lines.map((l, j) => `<text y="${((j - (lines.length - 1) / 2) * fs * 1.2 + fs * 0.35).toFixed(3)}" font-size="${fs.toFixed(3)}" text-anchor="middle" font-weight="700" fill="#111">${esc(l)}</text>`).join('');
       }
-      out.push(`<g class="b3p" transform="translate(${cx.toFixed(3)} ${cy.toFixed(3)}) rotate(${ang})">${inner}</g>`);
+      out.push(`<g class="b3p${inkCls(d, p)}"${inkSty(d, p)} transform="translate(${cx.toFixed(3)} ${cy.toFixed(3)}) rotate(${ang})">${inner}</g>`);
     });
     return out.join('');
   };
@@ -1880,7 +1892,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       const lh = fs * 1.2, hh = ls.length * lh + fs * 0.3;
       const w = Math.max(...ls.map((x) => x.length)) * fs * 0.6 + 6, xa = X(p.s) - (side ? (w - hh) / 2 : 0), y = m - hh / 2;
       const base = m - ((ls.length - 1) * lh) / 2 + fs * 0.35;
-      o.push(`<g class="ls-plate" data-pi="${p.i}"><g${rot(xa + w / 2)}><rect x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${hh.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" fill-opacity="${p.hl ? 1 : 0}"/>${ls.map((x, k) => t(p.ta === 'center' ? xa + w / 2 : p.ta === 'right' ? xa + w - 3 : xa + 3, base + k * lh, x, { size: fs, weight: 700, anchor: p.ta === 'center' ? 'middle' : p.ta === 'right' ? 'end' : 'start' })).join('')}</g></g>`);
+      o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><g${rot(xa + w / 2)}><rect x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${hh.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" fill-opacity="${p.hl ? 1 : 0}"/>${ls.map((x, k) => t(p.ta === 'center' ? xa + w / 2 : p.ta === 'right' ? xa + w - 3 : xa + 3, base + k * lh, x, { size: fs, weight: 700, anchor: p.ta === 'center' ? 'middle' : p.ta === 'right' ? 'end' : 'start' })).join('')}</g></g>`);
       if (side) selBox(xa + w / 2 - hh / 2, m - w / 2, hh, w); else selBox(xa, y, w, hh);
       p.skip = true;
       return;
@@ -1889,7 +1901,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       // A BMC is 1" round. Drawn to scale when that is big enough to read, never smaller than 22 px; measured as 1".
       const D = 1, rr = Math.min(r.h * 0.45, Math.max(11, (D * pxIn) / 2)), cx = X(p.s + D / 2), xa = cx - rr;
       const b = bmcOf(p), big = rr >= 15;
-      o.push(`<g class="ls-plate" data-pi="${p.i}"><g${rot(cx)}><circle cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" r="${rr.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" stroke="${INK}" stroke-width="1.2"/><circle cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" r="${(rr - 2).toFixed(1)}" fill="none" stroke="${INK}" stroke-width=".5"/>${big ? t(cx, m - 1, 'BMC', { size: 7.5, weight: 700 }) + t(cx, m + 7, `${b.v} ${b.tst === 'ECT' ? 'ECT' : 'LB'}`, { size: 6 }) : t(cx, m + 2.2, 'BMC', { size: 6, weight: 700 })}</g></g>`);
+      o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><g${rot(cx)}><circle cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" r="${rr.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" stroke="${INK}" stroke-width="1.2"/><circle cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" r="${(rr - 2).toFixed(1)}" fill="none" stroke="${INK}" stroke-width=".5"/>${big ? t(cx, m - 1, 'BMC', { size: 7.5, weight: 700 }) + t(cx, m + 7, `${b.v} ${b.tst === 'ECT' ? 'ECT' : 'LB'}`, { size: 6 }) : t(cx, m + 2.2, 'BMC', { size: 6, weight: 700 })}</g></g>`);
       selBox(xa, m - rr, rr * 2, rr * 2);
       p.xa = Math.min(xa, X(p.s)); p.xb = Math.max(cx + rr, X(p.s + D)); p.e = p.s + D;
       // blue up / down distances to the panel's scores, worked out for a true 1" circle (the drawn circle may be bigger)
@@ -1948,7 +1960,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       ? `<image href="${p.img}" x="${(vxa + 2).toFixed(1)}" y="${(vya + 2).toFixed(1)}" width="${Math.max(1, vw - 4).toFixed(1)}" height="${Math.max(1, vh - 4).toFixed(1)}" preserveAspectRatio="${fillLogo(p) && fitsShape(ir, vw, vh) ? 'none' : 'xMidYMid meet'}" style="mix-blend-mode:multiply"/>`
       : lines.map((ln, k) => t(p.ta === 'left' ? vxa + 4 : p.ta === 'right' ? vxb - 4 : cx, y1 + k * lh, ln, { size: fs, weight: 600, anchor: p.ta === 'left' ? 'start' : p.ta === 'right' ? 'end' : 'middle' })).join('');
     if (p.kind === 'hole') o.push(`<g class="ls-plate" data-pi="${p.i}">${holeSvg(p, xa, y, bw, h)}</g>`); else
-    o.push(`<g class="ls-plate" data-pi="${p.i}"><rect class="ls-pbox" x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" fill-opacity="${p.hl ? 1 : 0}" stroke="#8a96a3" stroke-width=".8" stroke-dasharray="3 3"/><g${rot(cx)}>${txt}</g></g>`);
+    o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><rect class="ls-pbox" x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" fill-opacity="${p.hl ? 1 : 0}" stroke="#8a96a3" stroke-width=".8" stroke-dasharray="3 3"/><g${rot(cx)}>${txt}</g></g>`);
     selBox(xa, y, xb - xa, h);
     // plate length (its width along the sheet): arrow across the plate, under it (or over it when there is no room)
     const pw = pin(p.width);

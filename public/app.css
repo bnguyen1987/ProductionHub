@@ -620,12 +620,11 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-3dsvg{display:block;width:100%;max-height:210px;margin:8px auto 0;padding:0 8px;box-sizing:border-box}
 .lsheet .ls-3dcap{font-size:9.5px;color:#555;text-align:center;padding:2px 6px 6px}
 
-/* print drawn in the job's ink color (GCMI picker) */
+/* print drawn in its GCMI ink (per item) */
 .lsheet .ls-inkdefs{position:absolute;width:0;height:0;overflow:hidden}
-.lsheet[data-ink] .ls-plate text{fill:var(--ink)}
-.lsheet[data-ink] .ls-plate circle{stroke:var(--ink)}
-.lsheet[data-ink] .ls-plate image,.lsheet[data-ink] .ls-pics img{filter:url(#gwInkF)}
-.lsheet[data-ink] .ls-3dsvg .b3p{filter:url(#gwInkF)}
-.lsheet[data-ink] .ls-3dsvg .b3p text{fill:var(--ink)}
-.lsheet[data-ink] .ls-3dsvg .b3p circle{stroke:var(--ink)}
-.ink-sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-left:4px;border:1px solid #999}
+.lsheet .ik text{fill:var(--ink)}
+.lsheet .ik circle{stroke:var(--ink)}
+.lsheet .ik image,.lsheet .ls-pics .ik img{filter:var(--inkf)}
+.lsheet .ls-3dsvg .b3p.ik{filter:var(--inkf)}
+.ink-sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid #999;flex:none}
+.sel-bar .sb-ink{max-width:230px}
