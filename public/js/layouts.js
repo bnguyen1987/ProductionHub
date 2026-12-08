@@ -2119,8 +2119,8 @@ function printCheck(go) {
   $('#lChkFix').focus();
 }
 function printSheet() {
-  // letter landscape, 0.5" margins: 10" x 7.5" to print on = 960 x 720 px. The sheet is laid out 1000 px wide, so it prints at 96%.
-  const KW = 0.955, AVAIL = Math.floor(712 / KW);
+  // letter landscape, 0.25" margins: 10.5" x 8" to print on = 1008 x 768 px; the sheet is laid out 1000 px wide
+  const KW = 0.998, AVAIL = Math.floor(756 / KW);
   const measure = (o) => {
     const m = document.createElement('div');
     m.style.cssText = 'position:absolute;left:-10000px;top:0;width:1000px;visibility:hidden;font-size:12.5px;line-height:1.35;color:#000;background:#fff';
@@ -2156,7 +2156,7 @@ function printSheet() {
     window.addEventListener('afterprint', back);
     setTimeout(back, 60000); // in case the browser never reports the print as done
   }
-  openPrint(`<style>@page{size:letter landscape;margin:0.5in}</style><div class="lsheet-print" style="zoom:${k.toFixed(3)}">${sheetHtml(L, -1, { print: true, ...o })}</div>`);
+  openPrint(`<style>@page{size:letter landscape;margin:0.25in}</style><div class="lsheet-print" style="zoom:${k.toFixed(3)}">${sheetHtml(L, -1, { print: true, ...o })}</div>`);
 }
 
 // ---- original scan(s) ----
