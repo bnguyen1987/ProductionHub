@@ -30,11 +30,24 @@ const GCMI = [
   ['50', 'Brown', 'Brown', '#91573E'],
 ].sort((a, b) => INK_GROUPS.indexOf(a[1]) - INK_GROUPS.indexOf(b[1]) || +a[0] - +b[0]);
 const gcmiOf = (code) => GCMI.find((x) => x[0] === String(code || '').trim()) || null;
+// common PMS (Pantone) colors, screen matches, so a typed "PMS 286" fills in its color
+const PMS = { '021': '#FE5000', '032': '#EF3340', '072': '#10069F', '109': '#FFD100', '116': '#FFCD00', '123': '#FFC72C', '151': '#FF8200', '165': '#FF6720', '185': '#E4002B', '186': '#C8102E',
+  '199': '#D50032', '201': '#9D2235', '268': '#582C83', '280': '#012169', '281': '#00205B', '285': '#0072CE', '286': '#0033A0', '287': '#003087', '288': '#002D72', '293': '#003DA5', '294': '#002F6C',
+  '300': '#005EB8', '301': '#004B87', '342': '#006747', '347': '#009A44', '348': '#00843D', '355': '#009639', '356': '#007A33', '361': '#43B02A', '368': '#78BE20', '469': '#693F23',
+  '485': '#DA291C', '1795': '#D22630', '2685': '#330072', '2945': '#004C97', '3005': '#0077C8', '3425': '#006341', '4625': '#4F2C1D', '877': '#8A8D8F', '7406': '#F1C400', '7409': '#F0B323',
+  'REFLEX BLUE': '#001489', 'PROCESS BLUE': '#0085CA', 'YELLOW': '#FEDD00', 'RED 032': '#EF3340', 'WARM RED': '#F9423A', 'RUBINE RED': '#CE0058', 'GREEN': '#00AB84', 'PURPLE': '#BB29BB', 'ORANGE 021': '#FE5000', 'COOL GRAY 11': '#53565A', 'BLACK': '#2D2926' };
+function pmsHex(name) {
+  const t = String(name || '').toUpperCase().replace(/PANTONE|PMS|\b[CU]\b|#/g, ' ').replace(/\s+/g, ' ').trim();
+  return PMS[t] || PMS[t.replace(/^0+(?=\d{3})/, '')] || (/^\d{2}$/.test(t) && PMS['0' + t]) || '';
+}
+// a custom ink (PMS or anything typed) is kept as "#rrggbb|name"
+const customInk = (v) => { const m = String(v || '').match(/^(#[0-9a-f]{6})\|(.*)$/i); return m ? ['c' + m[1].slice(1).toLowerCase(), 'Custom', m[2] || m[1], m[1]] : null; };
 // a color word (from the AI or the Print box) → the usual GCMI number for it
 const INK_WORDS = [[/reflex/i, '34'], [/process\s*blue/i, '33'], [/navy/i, '39'], [/teal/i, '387'], [/light\s*blue/i, '388'], [/blue/i, '31'], [/maroon|burgundy/i, '76'], [/red/i, '82'],
   [/orange/i, '81'], [/yellow/i, '13'], [/purple|violet/i, '609'], [/hunter|dark\s*green/i, '24'], [/green/i, '25'], [/brown/i, '50']];
 function inkCode(v) {
   const t = String(v || '').trim(); if (!t) return '';
+  if (/PMS|pantone/i.test(t)) { const h = pmsHex(t); return `${h || '#808080'}|${t.replace(/pantone/i, 'PMS').slice(0, 30)}`; } // an unknown PMS shows gray with its name: pick its color
   if (/black|blk|\bk\b/i.test(t) && !/blue|red|green/i.test(t)) return 'black';
   const m = t.match(/(?:GCMI\s*#?\s*|^|[\s-])(\d{2,4})\b/i); if (m && gcmiOf(m[1])) return m[1];
   const w = INK_WORDS.find(([re]) => re.test(t)); return w ? w[1] : '';
@@ -42,7 +55,7 @@ function inkCode(v) {
 // the ink one print item is drawn in: its own pick, else (for a 1-color job) the color in the Print box; null = black
 function plateInk(d, p) {
   if (p.ink === 'black') return null;
-  if (p.ink) return gcmiOf(p.ink);
+  if (p.ink) return customInk(p.ink) || gcmiOf(p.ink);
   const pr = String(d.print || '');
   if (!/^\s*1\s*(?:-?\s*colou?r|c\b)/i.test(pr) && !/GCMI/i.test(pr)) return null;
   return gcmiOf(inkCode(pr.replace(/^\s*1\s*(?:-?\s*colou?rs?|c\b)/i, '')));
@@ -58,7 +71,7 @@ function inkDefs(d) {
 // class + style for an inked item (text fill, BMC ring, logo filter)
 const inkCls = (d, p) => (plateInk(d, p) ? ' ik' : '');
 const inkSty = (d, p) => { const k = plateInk(d, p); return k ? ` style="--ink:${k[3]};--inkf:url(#gwInk${k[0]})"` : ''; };
-const inkOptions = (cur) => `<option value="">Auto${' '}(Print box)</option><option value="black"${cur === 'black' ? ' selected' : ''}>Black</option>${INK_GROUPS.map((g) => `<optgroup label="${g}">${GCMI.filter((x) => x[1] === g).map(([n, , nm]) => `<option value="${n}"${cur === n ? ' selected' : ''}>GCMI ${n} - ${nm}</option>`).join('')}</optgroup>`).join('')}`;
+const inkOptions = (cur, customs = []) => `<option value="">Auto${'\u00a0'}(Print box)</option><option value="black"${cur === 'black' ? ' selected' : ''}>Black</option>${customs.length ? `<optgroup label="Custom / PMS">${customs.map((c) => `<option value="${esc(c)}"${cur === c ? ' selected' : ''}>${esc(customInk(c)[2])}</option>`).join('')}</optgroup>` : ''}<option value="+custom">+ Custom / PMS color…</option>${INK_GROUPS.map((g) => `<optgroup label="${g}">${GCMI.filter((x) => x[1] === g).map(([n, , nm]) => `<option value="${n}"${cur === n ? ' selected' : ''}>GCMI ${n} - ${nm}</option>`).join('')}</optgroup>`).join('')}`;
 // Fields compared by "Add my edits"
 const TRACK = [['style', 'Style'], ['size', 'Size'], ['board', 'Board'], ['blankW', 'Blank width'], ['blankL', 'Blank length'], ['print', 'Print'], ['routing', 'Routing'], ['widthPanels', 'Panel scores'], ['lengthPanels', 'Length scores']];
 
@@ -738,7 +751,8 @@ function paintSelBar() {
         <button type="button" class="btn small sb-turn" id="lTurn"${dis(isH)} title="Turn the copy a quarter turn (upright → sideways ↓ → upside down → sideways ↑)">Turn 90° <span class="hint">(${TURNS.find(([a]) => a === angleOf(p))[1]})</span></button>
         <button type="button" class="btn small" id="lFlip" aria-pressed="${angleOf(p) === 180}"${dis(isH && !isHinge(p))}>${isH ? 'Hinge on bottom' : 'Upside down'}</button></div>
       <div class="sb-row"><span class="sb-lab">Ink</span>
-        <span class="ink-sw" id="lPInkSw" style="background:${(plateInk(L, p) || [0, 0, 0, '#111'])[3]}"></span><select id="lPInk" class="sb-ink" title="The GCMI ink this print runs in">${inkOptions(p.ink || '')}</select>
+        <span class="ink-sw" id="lPInkSw" style="background:${(plateInk(L, p) || [0, 0, 0, '#111'])[3]}"></span><select id="lPInk" class="sb-ink" title="The ink this print runs in">${inkOptions(p.ink || '', [...new Set(L.plates.map((q) => q.ink).filter((v) => customInk(v)))])}</select>
+        <span class="sb-custom" id="lPInkC"${customInk(p.ink) ? '' : ' hidden'}><input type="text" id="lPInkN" placeholder="PMS 286" maxlength="30" value="${esc(customInk(p.ink) ? customInk(p.ink)[2] : '')}" title="Name of the color, e.g. PMS 286 C"><input type="color" id="lPInkH" value="${customInk(p.ink) ? customInk(p.ink)[3] : '#0033a0'}" title="Pick the color"></span>
         <button type="button" class="btn small" id="lPInkAll" title="Use this ink for every print on the sheet">Use for all prints</button></div>
       <div class="sb-row"><span class="sb-lab">Plate</span>
         <button type="button" class="btn small sb-w1" id="lDims"${dis(isT)}>${p.nodim ? 'Show distances' : 'Hide distances'}</button>
@@ -792,7 +806,15 @@ function paintSelBar() {
     $('#lCopyM').onclick = () => { const n = copyToMatching(sel); paintPlates(); update(); flashMsg(`Copied to ${n} matching item${n === 1 ? '' : 's'}.`); };
     $('#lFlip').onclick = () => { setAngle(p, angleOf(p) === 180 ? 0 : 180); paintPlates(); update(); };
     $('#lTurn').onclick = () => { setAngle(p, angleOf(p) + 90); paintPlates(); update(); };
-    $('#lPInk').onchange = (e) => { p.ink = e.target.value; paintPlates(); update(); };
+    $('#lPInk').onchange = (e) => {
+      if (e.target.value === '+custom') { p.ink = `${$('#lPInkH').value}|${$('#lPInkN').value.trim() || 'Custom'}`; paintPlates(); update(); setTimeout(() => $('#lPInkN')?.focus(), 0); return; }
+      p.ink = e.target.value; paintPlates(); update();
+    };
+    // custom / PMS: type the name (a known PMS fills in its color) and/or pick the color
+    const setCustom = (fromName) => { const n = $('#lPInkN').value.trim(), h = fromName && pmsHex(n); if (h) $('#lPInkH').value = h.toLowerCase(); p.ink = `${$('#lPInkH').value}|${n || 'Custom'}`; paintPlates(); update(); };
+    $('#lPInkN').onchange = () => setCustom(true);
+    $('#lPInkN').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); $('#lPInkN').blur(); } };
+    $('#lPInkH').onchange = () => setCustom(false);
     $('#lPInkAll').onclick = () => { const v = p.ink || ''; let n = 0; L.plates.forEach((q) => { if (q.kind !== 'hole') { q.ink = v; n++; } }); paintPlates(); update(); flashMsg(`${n} print${n === 1 ? '' : 's'} set to ${v === 'black' ? 'black' : v ? 'GCMI ' + v : 'Auto'}.`); };
     if ($('#lKeep')) $('#lKeep').onclick = () => { p.keepShape = !p.keepShape; paintPlates(); update(); };
     if ($('#lSelImg')) $('#lSelImg').onchange = (e) => { const f0 = e.target.files[0]; if (f0) addImage(sel, f0); };

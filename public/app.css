@@ -627,3 +627,7 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ik image,.lsheet .ls-pics .ik img{filter:var(--inkf)}
 .ink-sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid #999;flex:none}
 .sel-bar .sb-ink{max-width:230px}
+.sel-bar .sb-custom{display:inline-flex;gap:6px;align-items:center}
+.sel-bar .sb-custom[hidden]{display:none}
+.sel-bar .sb-custom input[type=text]{width:110px}
+.sel-bar .sb-custom input[type=color]{width:40px;height:30px;padding:0 2px;border:1px solid #bbb;border-radius:6px;background:#fff}
