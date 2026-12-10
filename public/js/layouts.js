@@ -1384,7 +1384,7 @@ function startResize(e) {
   if (!svg || !p) return;
   e.preventDefault(); e.stopPropagation();
   // the drawing is redrawn while dragging, so convert with whichever <svg> is on screen now
-  const toSvg = (ev) => { const cur = $('#lSheet svg') || svg, pt = cur.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; return pt.matrixTransform(cur.getScreenCTM().inverse()); };
+  const toSvg = (ev) => { const cur = $('#lSheet svg.ls-svg') || svg, pt = cur.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; return pt.matrixTransform(cur.getScreenCTM().inverse()); };
   const a = toSvg(e), pxIn = (+svg.dataset.x1 - +svg.dataset.x0) / +svg.dataset.totl;
   const rows = svg.dataset.rows.split(';').map((r) => r.split(',').map(Number)), rh = (rows[p.panel - 1] || rows[0])[1];
   const rowIn = (svg.dataset.rowsin || '').split(',').map(Number)[p.panel - 1]; // panel size in inches, to turn the dragged height into inches
@@ -2204,7 +2204,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       o.push(`<rect class="ls-handle" data-handle="w" data-hpi="${p.i}" x="${(xb + 1).toFixed(1)}" y="${(m - 7).toFixed(1)}" width="9" height="14" rx="2" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/>`);
       o.push(`<rect class="ls-handle" data-handle="h" data-hpi="${p.i}" x="${(cx - 7).toFixed(1)}" y="${(y + h + 1).toFixed(1)}" width="14" height="9" rx="2" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/>`);
     }
-    p.xa = xa; p.xb = xb + (p.dimR || 0); p.e = p.s + w; p.fitted = fitK < 1; // a shrunk logo's distances would not be real: none drawn p.yt = y; p.yb = y + h;
+    p.xa = xa; p.xb = xb + (p.dimR || 0); p.e = p.s + w; p.fitted = fitK < 1; p.yt = y; p.yb = y + h; // a shrunk logo's distances would not be real: none drawn
   });
   // gaps: from the nearest score (or plate) on the left of each plate, and from the last plate to the next score
   for (let i = 1; i <= R.length; i++) {
@@ -2217,7 +2217,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     // two items are side by side (measure between them) when they share most of their height; a small logo beside a
     // tall strip running down the panel is not: the strip is measured from the score instead
     const o2b = (list) => Math.max(...list.map((o2) => o2.yb));
-    const sideBySide = (a, b) => { if (!a || !b) return false; const ov = Math.min(a.yb, b.yb) - Math.max(a.yt, b.yt), big = Math.max(a.yb - a.yt, b.yb - b.yt);
+    const sideBySide = (a, b) => { if (!a || !b) return false; if (![a.yt, a.yb, b.yt, b.yb].every(isFinite)) return true; /* height not known: side by side, as before */ const ov = Math.min(a.yb, b.yb) - Math.max(a.yt, b.yt), big = Math.max(a.yb - a.yt, b.yb - b.yt);
       return ov > 0 && ov >= big * 0.25; };
     holes.forEach((p) => {
       const sc = scores.filter((s) => s <= p.s + 1e-6).pop() ?? 0;

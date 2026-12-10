@@ -653,3 +653,5 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-side .ls-sidel>.ls-svg{margin:auto} /* the title stays at the top, the box sits in the middle of the space */
 /* a die-cut picture shown alone has its own size (so printing can fit its height to the page); centred */
 .lsheet .ls-svg[width]{width:auto;max-width:100%;height:auto;margin:0 auto}
+/* measurement lines never get in the way of tapping a print */
+.lsheet .ls-svg line{pointer-events:none}
