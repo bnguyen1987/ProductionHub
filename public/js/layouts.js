@@ -352,6 +352,14 @@ function fillBoxPanels(quiet = false) {
   if (!quiet) flashMsg(c.ok && r.ok ? 'Box panels filled in from the style. They are an estimate: check them against the die.' : 'Box panels filled in, but they do not add up to the die blank size. Check the style, the box size and the die blank.');
   return true;
 }
+// ---- corrugation direction: a small symbol by the layout heading (flutes drawn as waves, arrows along them) ----
+// Auto: a regular box has its flutes up and down (along the depth); a die-cut sheet only when the die drawing says so
+function corrDir(d) { if (d.corr === 'none') return ''; if (d.corr === 'down' || d.corr === 'across') return d.corr; if (dieOn(d)) return d.corrAuto || ''; return 'down'; }
+function corrBadge(d) {
+  const dir = corrDir(d); if (!dir) return '';
+  const wave = 'M2 4 q2.5 -3 5 0 t5 0 t5 0 t5 0 t5 0', g = dir === 'down' ? 'rotate(90 16 16)' : '';
+  return `<span class="ls-corr" title="Corrugation (flutes) run ${dir === 'down' ? 'up and down' : 'left and right'}">CORR <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><g transform="${g}" fill="none" stroke="#1f3a5f" stroke-width="1.6"><path d="${wave}" transform="translate(2 9)"/><path d="${wave}" transform="translate(2 15)"/><path d="${wave}" transform="translate(2 21)"/><path d="M3 29 H29 M3 29 l3 -2.5 M3 29 l3 2.5 M29 29 l-3 -2.5 M29 29 l-3 2.5" stroke-width="1.3"/></g></svg></span>`;
+}
 // die-cut: the printed sheet is drawn to scale in the left part of the drawing (picture 1); the die-cut box goes beside it (picture 2)
 const DIE_PX = 420;
 const dieScale = (totL, totW, drawH = 270, solo = false) => Math.min((solo ? 786 : DIE_PX) / totL, (drawH * (solo ? 1.6 : 1.3)) / totW); // solo: the printed sheet alone gets the full width
@@ -506,6 +514,7 @@ export function render(v) {
         <div class="stack">
         <section class="card">
           <h2><span class="n">3</span>Panels and print</h2>
+          <div class="field" style="max-width:300px;margin:0 0 10px"><label>Corrugation (flutes) run</label><select data-l="corr" title="Shown as a small symbol on the sheet"><option value="">Auto</option><option value="down">Up &amp; down ↕</option><option value="across">Left &amp; right ↔</option><option value="none">Don't show</option></select></div>
           <label class="chk" style="margin:0 0 10px;font-weight:600"><input type="checkbox" id="lDieOn"> Die-cut sheet <span class="hint" style="font-weight:500">(printed on a press or flexo, then die cut on the Marumatsu)</span></label>
           <p class="hint" id="lDieBoxOnly" hidden style="margin:-6px 0 10px">Die-cut job: showing just the die-cut box. Tick <b>Die-cut sheet</b> to show the printed sheet again.</p>
 
@@ -1586,7 +1595,8 @@ async function readLayout(input) {
       L.dieW = num(r.die_blank_width_in) || L.blankW; L.dieL = num(r.die_blank_length_in) || L.blankL;
       L.upL = String(Math.max(1, Math.min(12, parseInt(r.up_across_length, 10) || 1))); L.upW = String(Math.max(1, Math.min(12, parseInt(r.up_across_width, 10) || 1)));
       L.sheetW = num(r.sheet_width_in); L.sheetL = num(r.sheet_length_in); L.sheetAuto = L.sheetW && L.sheetL ? 'no' : '';
-      L.leadEdge = ['top', 'bottom', 'left', 'right'].includes(r.lead_edge) ? r.lead_edge : 'top'; L.dieNo = str(r.die_no);
+      L.leadEdge = ['top', 'bottom', 'left', 'right'].includes(r.lead_edge) ? r.lead_edge : 'top';
+      L.corrAuto = ['down', 'across'].includes(r.corr_direction) ? r.corr_direction : ''; L.dieNo = str(r.die_no);
       if (!L.widthPanels && pin(L.dieW) > 0) L.widthPanels = L.dieW; // no panels shown: the blank is one panel
       if (!L.lengthPanels && pin(L.dieL) > 0) L.lengthPanels = L.dieL;
       // the sheet turned the same way as the die blank (the AI's positions are measured with the die length left to right)
@@ -1721,7 +1731,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
       ${cell('SIZE (L X W X D)', d.size, 'size', 2)}${cell('BOARD / FLUTE', d.board, 'board')}${cell(dcH ? 'SHEET SIZE' : 'BLANK SIZE', blank, dcH ? '' : 'blank', 2)}${(() => { const u = inksUsed(d); if (!u.length) return cell('PRINT', d.print, 'print', 2);
         return `<div class="ls-cell" data-edit="print" style="grid-column:span 2" title="From the ink picked on each print"><span>PRINT</span><b>${u.length} color - ${u.map(([n, h]) => `<i class="ls-inkdot" style="background:${h}"></i>${esc(n)}`).join(', ')}</b></div>`; })()}${cell('ROUTING', d.routing, 'routing')}
     </div>
-    <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) && d.dieHideSheet === 'yes' ? `${esc(d.view)} view - die-cut box, not to scale. Dimensions in inches.` : dieOn(d) && d.dieHideBox === 'yes' ? `${esc(d.view)} view - printed sheet, to scale. Dimensions in inches.` : dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : d.dieBox === 'yes' ? `${esc(d.view)} view - die-cut box, panel sizes from the die drawing · not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
+    <div class="ls-h">${corrBadge(d)}BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) && d.dieHideSheet === 'yes' ? `${esc(d.view)} view - die-cut box, not to scale. Dimensions in inches.` : dieOn(d) && d.dieHideBox === 'yes' ? `${esc(d.view)} view - printed sheet, to scale. Dimensions in inches.` : dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : d.dieBox === 'yes' ? `${esc(d.view)} view - die-cut box, panel sizes from the die drawing · not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
     ${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}
     <div class="ls-boxes${b3 ? ' has-3d' : ''}"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
       <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol>${!opt.print && d.box3d === 'off' && !dieOn(d) ? '<div class="ls-picshow"><button type="button" class="linklike" data-b3="on">Show 3D view</button></div>' : ''}</div>
