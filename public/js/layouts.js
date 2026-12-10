@@ -179,7 +179,21 @@ const itemHs = {};
 // Inches typed in the space boxes: 3:05 (plant style), 3 5/16, 3.31
 const inOf = (v) => { const t = String(v ?? '').trim(), c = t.match(/^(\d+):(\d{1,2})$/); return c ? +c[1] + +c[2] / 16 : pin(t); };
 // Space around the selected item, in inches: left / right to the scores of its length panel, top / bottom to its width panel's scores
+// die-cut with the printed sheet hidden: the Space boxes work on the die-cut box (its scores), like the picture
+const boxOnly = () => dieOn() && L.dieHideSheet === 'yes';
+function withBox(idx, fn) {
+  const keep = L, bv = boxView(keep), q = bv.plates[idx];
+  if (!q || !(q.panel >= 1)) return null;
+  L = bv; try { return fn(q, bv); } finally { L = keep; }
+}
 function spaces(p, idx = sel) {
+  if (boxOnly() && p === L.plates[idx]) {
+    const sh = itemHs[idx], g0 = dieGeom(); // the item's height share of the sheet → of its box panel
+    return withBox(idx, (q, bv) => { const rIn = nums(bv.widthPanels)[q.panel - 1]; const o = spacesRaw(q, idx, sh >= 0 && rIn > 0 ? Math.min(0.98, (sh * g0.sW) / rIn) : undefined); return o; }) || {};
+  }
+  return spacesRaw(p, idx);
+}
+function spacesRaw(p, idx = sel, hsOver) {
   const g = geom(), sp = span(p, g), rowIn = g.rows[p.panel - 1], out = {};
   if (sp) {
     let k = g.scores.findIndex((x, j) => j < g.scores.length - 1 && sp[0] >= x - 1e-6 && sp[0] < g.scores[j + 1] - 1e-6);
@@ -187,7 +201,7 @@ function spaces(p, idx = sel) {
     if (k >= 0 && g.scores.length > 1) { out.k = k; out.left = sp[0] - g.scores[k]; out.right = g.scores[k + 1] - sp[1]; out.w = sp[1] - sp[0]; }
   }
   // a BMC is a true 1" circle (it is drawn bigger); a plate / hand hole with a Length typed uses that Length
-  const plIn = pin(p.plen), hs = rowIn > 0 && p.kind === 'bmc' ? 1 / rowIn : rowIn > 0 && hasW(p) && plIn > 0 ? Math.min(plIn / rowIn, 0.98) : itemHs[idx];
+  const plIn = pin(p.plen), hs = rowIn > 0 && p.kind === 'bmc' ? 1 / rowIn : rowIn > 0 && hasW(p) && plIn > 0 ? Math.min(plIn / rowIn, 0.98) : hsOver !== undefined ? hsOver : itemHs[idx];
   if (rowIn > 0 && hs >= 0) { const dy = Math.max(-0.5, Math.min(0.5, +p.dy || 0)); out.rowIn = rowIn; out.hs = hs; out.top = (0.5 + dy - hs / 2) * rowIn; out.bottom = (0.5 - dy - hs / 2) * rowIn; }
   return out;
 }
@@ -224,7 +238,24 @@ function copyToMatching(i) {
   return js.length;
 }
 function setSpace(p, side, v, idx = sel) {
-  const sp = spaces(p, idx), g = geom();
+  if (boxOnly() && p === L.plates[idx]) {
+    const g0 = dieGeom(), sh = itemHs[idx];
+    const ok = withBox(idx, (q, bv) => {
+      const rows = nums(bv.widthPanels), rIn = rows[q.panel - 1];
+      const done = setSpaceRaw(q, side, v, idx, spacesRaw(q, idx, sh >= 0 && rIn > 0 ? Math.min(0.98, (sh * g0.sW) / rIn) : undefined));
+      if (!done) return false;
+      // back onto the sheet, past the trim
+      const top = rows.slice(0, q.panel - 1).reduce((a, b) => a + b, 0), cy = g0.trimW + top + rIn * (0.5 + (+q.dy || 0));
+      if (isFinite(pin(q.start))) p.start = f(Math.round((pin(q.start) + g0.trimL) * 16) / 16);
+      p.dy = Math.round(Math.max(-0.5, Math.min(0.5, cy / g0.sW - 0.5)) * 10000) / 10000;
+      return true;
+    });
+    return !!ok;
+  }
+  return setSpaceRaw(p, side, v, idx);
+}
+function setSpaceRaw(p, side, v, idx = sel, spIn) {
+  const sp = spIn || spacesRaw(p, idx), g = geom();
   if (!isFinite(v) || v < 0) return false;
   if ((side === 'left' || side === 'right') && sp.k != null) {
     const st = side === 'left' ? g.scores[sp.k] + v : g.scores[sp.k + 1] - v - sp.w;
@@ -556,9 +587,8 @@ export function render(v) {
   $('#lDieImgDel').onclick = () => { L.dieImg = ''; paintDie(); update(); };
   // die-cut: take the printed sheet off, keep just the die-cut box (the die blank as one piece if it has no panels yet)
   $('#lDieHide').onclick = () => {
-    const g = dieGeom(); if (!g.ok) { flashMsg('Fill in the die blank size first.'); return; }
-    if (!(nums(L.boxWidthPanels).length && nums(L.boxLengthPanels).length)) { L.boxWidthPanels = fx(g.dW); L.boxLengthPanels = fx(g.dL); L.boxPrintPanels = []; }
-    setDieCut(false); L.dieBox = 'yes'; paintDie(); paintPP(); paintPlates(); update();
+    if (L.dieHideSheet !== 'yes' && !dieGeom().ok) { flashMsg('Fill in the die blank size first.'); return; }
+    L.dieHideSheet = L.dieHideSheet === 'yes' ? '' : 'yes'; paintDie(); paintPlates(); update();
   };
   $('#lBoxFill').onclick = () => { if (fillBoxPanels()) { paintDie(); update(); } };
   $('#lDieErase').onclick = () => { eraseMode = !eraseMode; paintDie(); if (eraseMode) flashMsg('Drag a box over picture 2 to erase that part of the die drawing.'); };
@@ -884,6 +914,7 @@ function paintDie() {
   const on = dieOn();
   $('#lDieOn').checked = on; $('#lDieBox').hidden = !on; $('#lPanelBox').hidden = on;
   $('#lDieHideRow').hidden = !on; $('#lDieBoxOnly').hidden = on || L.dieBox !== 'yes';
+  $('#lDieHide').textContent = L.dieHideSheet === 'yes' ? 'Show printed sheet' : 'Hide printed sheet';
   $$('[data-die]', view).forEach((el) => { if (document.activeElement !== el) el.value = L[el.dataset.die] ?? ''; });
   const g = dieGeom();
   $('#lDieInfo').textContent = (L.dieImg ? 'Die drawing added. ' : '') + (g.ok ? `Trim: ${fmtIn(g.trimL)} each end, ${fmtIn(g.trimW)} top and bottom.` : '');
@@ -1543,7 +1574,7 @@ async function readLayout(input) {
       // the printed sheet comes back by ticking Die-cut sheet. Otherwise stay on the sheet with the die blank as one piece.
       if (pl && pw) {
         L.boxLengthPanels = pl.map(fx).join(', '); L.boxWidthPanels = pw.map(fx).join(', '); L.boxColNames = ''; L.boxRowNames = ''; L.boxEst = ''; L.boxPrintPanels = [];
-        setDieCut(false); L.dieBox = 'yes'; L.glueTab = 'off'; L.slots = 'off'; L.flapEnds = '';
+        L.dieHideSheet = 'yes';
       }
       else if (DIE_STYLES.some((x) => x[0] === r.die_style)) L.dieStyle = r.die_style;
     }
@@ -1646,7 +1677,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
       ${cell('SIZE (L X W X D)', d.size, 'size', 2)}${cell('BOARD / FLUTE', d.board, 'board')}${cell(dcH ? 'SHEET SIZE' : 'BLANK SIZE', blank, dcH ? '' : 'blank', 2)}${(() => { const u = inksUsed(d); if (!u.length) return cell('PRINT', d.print, 'print', 2);
         return `<div class="ls-cell" data-edit="print" style="grid-column:span 2" title="From the ink picked on each print"><span>PRINT</span><b>${u.length} color - ${u.map(([n, h]) => `<i class="ls-inkdot" style="background:${h}"></i>${esc(n)}`).join(', ')}</b></div>`; })()}${cell('ROUTING', d.routing, 'routing')}
     </div>
-    <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : d.dieBox === 'yes' ? `${esc(d.view)} view - die-cut box, panel sizes from the die drawing · not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
+    <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) && d.dieHideSheet === 'yes' ? `${esc(d.view)} view - die-cut box, not to scale. Dimensions in inches.` : dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : d.dieBox === 'yes' ? `${esc(d.view)} view - die-cut box, panel sizes from the die drawing · not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
     ${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}
     <div class="ls-boxes${b3 ? ' has-3d' : ''}"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
       <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol>${!opt.print && d.box3d === 'off' && !dieOn(d) ? '<div class="ls-picshow"><button type="button" class="linklike" data-b3="on">Show 3D view</button></div>' : ''}</div>
@@ -1755,6 +1786,11 @@ function box3dSvg(d, print) {
 
 // die-cut: 1 = the printed sheet (plates measured from the sheet edges), 2 = one die-cut box (measured from its scores and panels)
 function dieTwo(d, selIdx, opt) {
+  if (d.dieHideSheet === 'yes') { // just the die-cut box, the full width
+    const one = drawing(boxView(d), selIdx, opt.H || 270, false).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace(/<rect class="ls-handle"[^>]*\/>/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
+    const n = dieGeom(d).uL * dieGeom(d).uW;
+    return `<div class="ls-cap">DIE-CUT BOX <i>after die cut${n > 1 ? ` · 1 of ${n}` : ''}</i></div>${one}`;
+  }
   const g = geom(d), H0 = opt.H || 270, k = dieScale(g.totL, sum(g.rows), H0);
   const vb1 = Math.ceil(64 + g.totL * k + 48), vb2 = Math.max(330, 1000 - vb1 - 14);
   const H1 = sum(g.rows) * k; // picture 2 as tall as the sheet
