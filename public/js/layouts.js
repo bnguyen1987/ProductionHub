@@ -823,7 +823,8 @@ function paintSelBar() {
         <button type="button" class="btn small sb-w1" id="lHl">${p.hl ? 'Remove highlight' : 'Highlight'}</button>
         <label class="btn small sb-w2${isP ? '' : ' is-off'}">${p.img ? 'Change image' : 'Add image'}<input type="file" accept="image/*" hidden id="lSelImg"${dis(!isP)}></label>
         <button type="button" class="btn small" id="lLibSave"${dis(!hasW(p) || !(p.img || String(p.text || '').trim()))} title="Keep this plate (picture, copy, size, turn) under this customer for the next spec">Save to library</button>
-        <button type="button" class="btn small" id="lKeep" aria-pressed="${!!p.keepShape}"${dis(!keepOk)} title="Off: the logo fills the plate Width × Length. On: the logo keeps its own shape inside the box.">Keep logo shape</button></div>
+        <button type="button" class="btn small" id="lKeep" aria-pressed="${!!p.keepShape}"${dis(!keepOk)} title="Off: the logo fills the plate Width × Length. On: the logo keeps its own shape inside the box.">Keep logo shape</button>
+        <button type="button" class="btn small" id="lFit" aria-pressed="${!!p.fit}"${dis(!p.img)} title="Draw a logo that is too big for its panel shrunk to fit on the layout. Its real size stays in Print Detail; no distances are drawn for it while it is shrunk.">Fit in panel</button></div>
       <div class="sb-row sb-end"><button type="button" class="btn small" id="lCopyM"${dis(!matchesOf(sel).length)} title="Give the same plate everywhere else on the sheet this one's size, turn and spot in its panel">Copy to matching (${matchesOf(sel).length})</button><button type="button" class="btn small" id="lDup">Duplicate</button><button type="button" class="btn small danger" id="lDelSel">Delete</button><button type="button" class="btn small ghost" id="lDone">Done</button></div>`;
     $('#lHl').onclick = () => { p.hl = !p.hl; paintPlates(); update(); };
     $('#lMvP').onchange = (e) => { p.panel = +e.target.value; p.dy = 0; paintPlates(); update(); };
@@ -887,6 +888,7 @@ function paintSelBar() {
     $('#lPInkH').onchange = () => setCustom(false);
     $('#lPInkAll').onclick = () => { const v = p.ink || ''; let n = 0; L.plates.forEach((q) => { if (q.kind !== 'hole') { q.ink = v; n++; } }); paintPlates(); update(); flashMsg(`${n} print${n === 1 ? '' : 's'} set to ${v === 'black' ? 'black' : v ? 'GCMI ' + v : 'Auto'}.`); };
     if ($('#lKeep')) $('#lKeep').onclick = () => { p.keepShape = !p.keepShape; paintPlates(); update(); };
+    if ($('#lFit')) $('#lFit').onclick = () => { p.fit = !p.fit; paintPlates(); update(); };
     if ($('#lSelImg')) $('#lSelImg').onchange = (e) => { const f0 = e.target.files[0]; if (f0) addImage(sel, f0); };
     $('#lDone').onclick = () => select(-1);
   } else if (undo) {
@@ -1645,8 +1647,11 @@ async function readLayout(input) {
             if (!sb || sb.length !== 4 || !sb.every(isFinite) || (Math.max(1, parseInt(pl.source.file, 10) || 1) - 1) !== fi || (Math.max(1, parseInt(pl.source.page, 10) || 1)) !== pg) return;
             const px = (sb[2] - sb[0]) * 0.08, py = (sb[3] - sb[1]) * 0.08;
             cx.fillRect((sb[0] - px) * c.width, (sb[1] - py) * c.height, (sb[2] - sb[0] + 2 * px) * c.width, (sb[3] - sb[1] + 2 * py) * c.height); });
-          // wipe the dimension marks, size numbers and notes the AI found on the drawing (just the die line stays)
-          arr(r.die_drawing.erase).forEach((eb) => { const e2 = Array.isArray(eb) && eb.map(Number); if (!e2 || e2.length !== 4 || !e2.every(isFinite)) return;
+          // wipe the dimension marks the AI found, but only on a drawing whose marks are not blue (a blue CAD drawing is cleaned
+          // by colour later, which keeps the die's own lines whole; the AI's boxes can cut through them)
+          const bluish = (() => { const x0 = Math.round(b[0] * c.width), y0 = Math.round(b[1] * c.height), ww = Math.max(1, Math.round((b[2] - b[0]) * c.width)), hh = Math.max(1, Math.round((b[3] - b[1]) * c.height));
+            const d0 = cx.getImageData(x0, y0, ww, hh).data; let n = 0, tot = 0; for (let k = 0; k < d0.length; k += 16) { tot++; if (d0[k + 2] > d0[k] + 25 && d0[k + 2] > 70 && d0[k + 2] < 245) n++; } return n / Math.max(1, tot) > 0.002; })();
+          if (!bluish) arr(r.die_drawing.erase).forEach((eb) => { const e2 = Array.isArray(eb) && eb.map(Number); if (!e2 || e2.length !== 4 || !e2.every(isFinite)) return;
             cx.fillRect(Math.min(e2[0], e2[2]) * c.width, Math.min(e2[1], e2[3]) * c.height, Math.abs(e2[2] - e2[0]) * c.width, Math.abs(e2[3] - e2[1]) * c.height); });
           let url = toLogo(c, b[0] * c.width, b[1] * c.height, (b[2] - b[0]) * c.width, (b[3] - b[1]) * c.height, false, false, +r.die_drawing.rotation || 0, 1600);
           if (url) { try { url = await straightenTrim(url); } catch { /* keep it as cut */ } L.dieImg = url; paintDie(); update(); }
@@ -2067,10 +2072,18 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       return;
     }
     const w = isFinite(p.w) && p.w > 0 ? p.w : totL * 0.1;
-    const xa = X(p.s), xb = Math.max(X(p.s + w), xa + (p.img ? 10 : 24)); /* a logo is drawn at its true size (a small one near a score must not cover the gap); copy needs room to read */
+    // "Fit in panel": a logo bigger than its panel is drawn shrunk to fit (same centre); its real size is in Print Detail
+    let fitK = 1;
+    if (p.fit && p.img) {
+      const mid0 = p.s + w / 2, k0 = Math.max(0, scores.findIndex((sc, j) => j < scores.length - 1 && mid0 >= sc - 1e-6 && mid0 < scores[j + 1])), pa = scores[k0] ?? 0, pb = scores[k0 + 1] ?? totL;
+      const rIn0 = rows[p.panel - 1], pl0 = pin(p.plen);
+      fitK = Math.min(1, ((pb - pa) * 0.85) / w, rIn0 > 0 && pl0 > 0 ? (rIn0 * 0.85) / pl0 : 1);
+    }
+    const sD = p.s + (w * (1 - fitK)) / 2, wD = w * fitK;
+    const xa = X(sD), xb = Math.max(X(sD + wD), xa + (p.img ? 10 : 24)); /* a logo is drawn at its true size (a small one near a score must not cover the gap); copy needs room to read */
     // Fit all of the copy: shrink the type (9 → 5 px) and let the box grow up to ~90% of the panel height.
     // plate size top to bottom: Length in inches (drawn at the panel's scale), else an older dragged share of the panel
-    const plIn = pin(p.plen), rowIn = rows[p.panel - 1];
+    const plIn = pin(p.plen) * (fitK < 1 ? fitK : 1), rowIn = rows[p.panel - 1];
     const setH = isFinite(plIn) && plIn > 0 && rowIn > 0 ? Math.max(6, Math.min(0.98, plIn / rowIn) * r.h)
       : +p.hgt > 0 ? Math.max(0.15, Math.min(0.98, +p.hgt)) * r.h : 0;
     const cx = (xa + xb) / 2, hMax = setH || r.h * 0.9, base = setH || Math.min(r.h * 0.8, 52), bw = xb - xa;
@@ -2146,7 +2159,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     // blue distances from the plate up to the panel's top score and down to its bottom score (left of the plate, clear of the other arrows).
     // They belong to "distances", not to the plate size, so hiding the plate size keeps them.
     const isHole = p.kind === 'hole', VC = isHole ? GREEN : BLUE, vm = isHole ? 'lag' : 'lab';
-    if (!p.nodim && isFinite(plIn) && plIn > 0) {
+    if (!p.nodim && !(fitK < 1) && isFinite(plIn) && plIn > 0) {
       // in the middle of the plate (just right of the plate-size number when it is shown); a hand hole only from the top score down
       const pxPerIn = r.h / rowIn, xv = (xa + xb) / 2 + (wLab && !isHole ? wLab / 2 + 6 : 0);
       // worked out from the typed Length and the position (not from the drawing, which keeps very thin plates at least 6 px tall)
@@ -2173,11 +2186,11 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       o.push(`<rect class="ls-handle" data-handle="w" data-hpi="${p.i}" x="${(xb + 1).toFixed(1)}" y="${(m - 7).toFixed(1)}" width="9" height="14" rx="2" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/>`);
       o.push(`<rect class="ls-handle" data-handle="h" data-hpi="${p.i}" x="${(cx - 7).toFixed(1)}" y="${(y + h + 1).toFixed(1)}" width="14" height="9" rx="2" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/>`);
     }
-    p.xa = xa; p.xb = xb + (p.dimR || 0); p.e = p.s + w; p.yt = y; p.yb = y + h;
+    p.xa = xa; p.xb = xb + (p.dimR || 0); p.e = p.s + w; p.fitted = fitK < 1; // a shrunk logo's distances would not be real: none drawn p.yt = y; p.yb = y + h;
   });
   // gaps: from the nearest score (or plate) on the left of each plate, and from the last plate to the next score
   for (let i = 1; i <= R.length; i++) {
-    const all = plates.filter((p) => p.panel === i && !p.skip && !p.nodim);
+    const all = plates.filter((p) => p.panel === i && !p.skip && !p.nodim && !p.fitted);
     // hand holes are cut, not print: each one is measured on its own, from the score on its left (green)
     const holes = all.filter((p) => p.kind === 'hole'), row = all.filter((p) => p.kind !== 'hole').sort((a, b) => a.s - b.s);
     if (!all.length) continue;
