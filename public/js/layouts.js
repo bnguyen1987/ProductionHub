@@ -1681,7 +1681,8 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   if (!opt.H && !opt.print) opt = { ...opt, H: 350 }; // on screen the layout drawing gets the most room
   const b3 = box3dSvg(d, opt.print); // 3D view of the box, its own box under the drawing
   // a die-cut box shown alone that is not much wider than tall leaves the right of the page empty: the notes / detail go there
-  const dgS = dieGeom(d), side = dieOn(d) && d.dieHideSheet === 'yes' && dgS.dW > 0 && dgS.dL / dgS.dW <= 1.5;
+  // every die-cut layout: the drawing on the left, the notes / detail stacked on the right
+  const side = dieOn(d), natural = side && (d.dieHideSheet === 'yes' || d.dieHideBox === 'yes'); // a die-cut box alone is drawn at its own size
   const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
   const dcH = dieOn(d) || d.dieBox === 'yes'; // a die-cut job (sheet, or just its die-cut box): die # and sheet size in the header
@@ -1734,7 +1735,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
         return `<div class="ls-cell" data-edit="print" style="grid-column:span 2" title="From the ink picked on each print"><span>PRINT</span><b>${u.length} color - ${u.map(([n, h]) => `<i class="ls-inkdot" style="background:${h}"></i>${esc(n)}`).join(', ')}</b></div>`; })()}${cell('ROUTING', d.routing, 'routing')}
     </div>
     <div class="ls-h">${corrBadge(d)}BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) && d.dieHideSheet === 'yes' ? `${esc(d.view)} view - die-cut box, not to scale. Dimensions in inches.` : dieOn(d) && d.dieHideBox === 'yes' ? `${esc(d.view)} view - printed sheet, to scale. Dimensions in inches.` : dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : d.dieBox === 'yes' ? `${esc(d.view)} view - die-cut box, panel sizes from the die drawing · not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
-    ${side ? '<div class="ls-side"><div class="ls-sidel">' : ''}${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}${side ? '</div>' : ''}
+    ${side ? `<div class="ls-side${natural ? ' nat' : ''}"><div class="ls-sidel">` : ''}${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}${side ? '</div>' : ''}
     <div class="ls-boxes${b3 ? ' has-3d' : ''}"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
       <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol>${!opt.print && d.box3d === 'off' && !dieOn(d) ? '<div class="ls-picshow"><button type="button" class="linklike" data-b3="on">Show 3D view</button></div>' : ''}</div>
       <div class="ls-box ls-detail"><div class="ls-bh">PRINT DETAIL (ZOOMED IN)</div>
@@ -2244,7 +2245,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   }
 
   const mk = (id, c) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="${c}"/></marker>`;
-  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + (d.estNote ? 44 : 36)}"${d.solo ? ` width="${vbW}" height="${yb + (d.estNote ? 44 : 36)}"` : ''} xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}</defs>${o.join('')}</svg>`;
+  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + (d.estNote ? 44 : 36)}"${d.solo || (DC && d.dieHideBox === 'yes') ? ` width="${vbW}" height="${yb + (d.estNote ? 44 : 36)}"` : ''} xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}</defs>${o.join('')}</svg>`;
 }
 
 // maxRight: the label must end left of this x (keeps it off the blue top/bottom number beside the plate)
