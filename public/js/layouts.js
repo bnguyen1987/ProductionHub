@@ -534,7 +534,7 @@ export function render(v) {
             <p class="hint" id="lBoxInfo" style="margin:-2px 0 8px"></p>
             <div class="btn-row" style="align-items:center"><button type="button" class="btn small" id="lSheetAuto" title="Sheet = die blanks + 1 inch (1/2 inch on each side)">Sheet = dies + 1"</button>
               <label class="btn small">Die drawing (photo or PDF)<input type="file" accept="image/*,application/pdf" hidden id="lDieImg"></label>
-              <button type="button" class="btn small" id="lDieTurn" title="Turn the die drawing a quarter turn so its length runs left to right">Turn drawing 90°</button><button type="button" class="btn small" id="lDieErase" title="Then drag a box over picture 2 to white out that part of the die drawing (e.g. a logo printed on it)">Erase part of drawing</button><button type="button" class="btn small ghost danger" id="lDieImgDel">Remove drawing</button><span class="hint" id="lDieInfo"></span></div>
+              <button type="button" class="btn small" id="lDieTurn" title="Turn the die drawing a quarter turn so its length runs left to right">Turn drawing 90°</button><button type="button" class="btn small" id="lDieStraight" title="Turn the scanned drawing straight and cut it to the die line's edges">Straighten &amp; trim</button><button type="button" class="btn small" id="lDieErase" title="Then drag a box over picture 2 to white out that part of the die drawing (e.g. a logo printed on it)">Erase part of drawing</button><button type="button" class="btn small ghost danger" id="lDieImgDel">Remove drawing</button><span class="hint" id="lDieInfo"></span></div>
             <p class="hint" style="margin:6px 0 0">Picture 1 = the printed sheet, measured from the sheet edges. Picture 2 = the die-cut box, measured from its scores.</p>
           </div>
           <div id="lPanelBox">
@@ -587,6 +587,7 @@ export function render(v) {
   $('#lDieImgDel').onclick = () => { L.dieImg = ''; paintDie(); update(); };
   // die-cut: take the printed sheet off, keep just the die-cut box (the die blank as one piece if it has no panels yet)
 
+  $('#lDieStraight').onclick = async () => { if (!L.dieImg) return; try { L.dieImg = await straightenTrim(L.dieImg); update(); flashMsg('Drawing straightened and trimmed to the die line. Undo puts it back.'); } catch { flashMsg('Could not straighten this drawing.'); } };
   $('#lBoxFill').onclick = () => { if (fillBoxPanels()) { paintDie(); update(); } };
   $('#lDieErase').onclick = () => { eraseMode = !eraseMode; paintDie(); if (eraseMode) flashMsg('Drag a box over picture 2 to erase that part of the die drawing.'); };
   // the die drawing may have the box the other way round (tuck on the left): turn the panel order around to match it
@@ -916,7 +917,7 @@ function paintDie() {
   $$('[data-die]', view).forEach((el) => { if (document.activeElement !== el) el.value = L[el.dataset.die] ?? ''; });
   const g = dieGeom();
   $('#lDieInfo').textContent = (L.dieImg ? 'Die drawing added. ' : '') + (g.ok ? `Trim: ${fmtIn(g.trimL)} each end, ${fmtIn(g.trimW)} top and bottom.` : '');
-  $('#lDieImgDel').hidden = !L.dieImg; $('#lDieErase').hidden = !L.dieImg;
+  $('#lDieImgDel').hidden = !L.dieImg; $('#lDieErase').hidden = !L.dieImg; $('#lDieStraight').hidden = !L.dieImg;
   if (!L.dieImg) eraseMode = false;
   $('#lDieErase').textContent = eraseMode ? 'Done erasing' : 'Erase part of drawing'; $('#lDieErase').classList.toggle('primary', eraseMode);
   view.classList.toggle('lay-erasing', eraseMode);
@@ -1162,6 +1163,38 @@ function fit() {
 // a picture turned a quarter turn clockwise
 function turnImg(src) {
   return new Promise((ok) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.naturalHeight; c.height = im.naturalWidth; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(im, 0, 0); ok(c.toDataURL('image/jpeg', 0.85)); }; im.onerror = () => ok(src); im.src = src; });
+}
+// ---- a scanned die drawing: turn it straight (a scan is often a degree or two off) and cut it to the die line's own edges ----
+async function straightenTrim(url) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+  const W = img.naturalWidth, H = img.naturalHeight; if (!W || !H) return url;
+  // a small black-and-white copy to measure on
+  const sm = Math.min(1, 500 / Math.max(W, H)), w = Math.max(1, Math.round(W * sm)), h = Math.max(1, Math.round(H * sm));
+  const dark = (cv, cw, ch) => { const d = cv.getContext('2d').getImageData(0, 0, cw, ch).data, pts = [];
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const k = (y * cw + x) * 4; if (d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11 < 150) pts.push(x, y); } return pts; };
+  const c0 = document.createElement('canvas'); c0.width = w; c0.height = h; const g0 = c0.getContext('2d'); g0.fillStyle = '#fff'; g0.fillRect(0, 0, w, h); g0.drawImage(img, 0, 0, w, h);
+  const pts = dark(c0, w, h); if (pts.length < 50) return url;
+  // the turn that lines the long straight lines up with the rows best (-4° … 4°)
+  let best = 0, bestScore = -1;
+  for (let a = -4; a <= 4.001; a += 0.25) {
+    const r = (a * Math.PI) / 180, sn = Math.sin(r), cs = Math.cos(r), bins = new Map();
+    for (let i = 0; i < pts.length; i += 2) { const yy = Math.round(-pts[i] * sn + pts[i + 1] * cs); bins.set(yy, (bins.get(yy) || 0) + 1); }
+    let sc = 0; bins.forEach((v) => { sc += v * v; });
+    if (sc > bestScore) { bestScore = sc; best = a; }
+  }
+  // turn the full picture, white behind
+  const rad = (best * Math.PI) / 180, c1 = document.createElement('canvas'); c1.width = W; c1.height = H;
+  const g1 = c1.getContext('2d'); g1.fillStyle = '#fff'; g1.fillRect(0, 0, W, H); g1.translate(W / 2, H / 2); g1.rotate(-rad); g1.drawImage(img, -W / 2, -H / 2);
+  // cut to the die line: the rows / columns that hold real lines (a few dark pixels), ignoring specks
+  const c2 = document.createElement('canvas'); c2.width = w; c2.height = h; const g2 = c2.getContext('2d'); g2.drawImage(c1, 0, 0, w, h);
+  const p2 = dark(c2, w, h), rows = new Array(h).fill(0), cols = new Array(w).fill(0);
+  for (let i = 0; i < p2.length; i += 2) { cols[p2[i]]++; rows[p2[i + 1]]++; }
+  const edge = (arr, min) => { let a = arr.findIndex((v) => v >= min); let b = arr.length - 1 - [...arr].reverse().findIndex((v) => v >= min); return a < 0 ? [0, arr.length - 1] : [a, b]; };
+  const [y0, y1] = edge(rows, 3), [x0, x1] = edge(cols, 3);
+  if (x1 - x0 < w * 0.3 || y1 - y0 < h * 0.3) return Math.abs(best) < 0.01 ? url : c1.toDataURL('image/jpeg', 0.85);
+  const k = W / w, out = document.createElement('canvas'), ow = Math.round((x1 - x0 + 1) * k), oh = Math.round((y1 - y0 + 1) * k);
+  out.width = ow; out.height = oh; out.getContext('2d').drawImage(c1, Math.round(x0 * k), Math.round(y0 * k), ow, oh, 0, 0, ow, oh);
+  return out.toDataURL('image/jpeg', 0.85);
 }
 function toLogo(src, sx, sy, sw, sh, flip = false, stripLines = false, rot = 0, maxPx) {
   sx = Math.max(0, Math.round(sx)); sy = Math.max(0, Math.round(sy));
@@ -1607,8 +1640,11 @@ async function readLayout(input) {
             if (!sb || sb.length !== 4 || !sb.every(isFinite) || (Math.max(1, parseInt(pl.source.file, 10) || 1) - 1) !== fi || (Math.max(1, parseInt(pl.source.page, 10) || 1)) !== pg) return;
             const px = (sb[2] - sb[0]) * 0.08, py = (sb[3] - sb[1]) * 0.08;
             cx.fillRect((sb[0] - px) * c.width, (sb[1] - py) * c.height, (sb[2] - sb[0] + 2 * px) * c.width, (sb[3] - sb[1] + 2 * py) * c.height); });
-          const url = toLogo(c, b[0] * c.width, b[1] * c.height, (b[2] - b[0]) * c.width, (b[3] - b[1]) * c.height, false, false, +r.die_drawing.rotation || 0, 1600);
-          if (url) { L.dieImg = url; paintDie(); update(); }
+          // wipe the dimension marks, size numbers and notes the AI found on the drawing (just the die line stays)
+          arr(r.die_drawing.erase).forEach((eb) => { const e2 = Array.isArray(eb) && eb.map(Number); if (!e2 || e2.length !== 4 || !e2.every(isFinite)) return;
+            cx.fillRect(Math.min(e2[0], e2[2]) * c.width, Math.min(e2[1], e2[3]) * c.height, Math.abs(e2[2] - e2[0]) * c.width, Math.abs(e2[3] - e2[1]) * c.height); });
+          let url = toLogo(c, b[0] * c.width, b[1] * c.height, (b[2] - b[0]) * c.width, (b[3] - b[1]) * c.height, false, false, +r.die_drawing.rotation || 0, 1600);
+          if (url) { try { url = await straightenTrim(url); } catch { /* keep it as cut */ } L.dieImg = url; paintDie(); update(); }
         }
       } catch (e) { console.warn('die drawing', e); }
     }
