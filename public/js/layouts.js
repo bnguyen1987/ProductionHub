@@ -1682,8 +1682,8 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   if (!opt.H && !opt.print) opt = { ...opt, H: 350 }; // on screen the layout drawing gets the most room
   const b3 = box3dSvg(d, opt.print); // 3D view of the box, its own box under the drawing
   // a die-cut box shown alone that is not much wider than tall leaves the right of the page empty: the notes / detail go there
-  // every die-cut layout: the drawing on the left, the notes / detail stacked on the right
-  const side = dieOn(d), natural = side && (d.dieHideSheet === 'yes' || d.dieHideBox === 'yes'); // a die-cut box alone is drawn at its own size
+  // a die-cut box without its printed sheet: the drawing on the left, the notes / detail stacked on the right
+  const side = dieOn(d) && d.dieHideSheet === 'yes', natural = side; // only when the printed sheet is taken off // a die-cut box alone is drawn at its own size
   const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
   const dcH = dieOn(d) || d.dieBox === 'yes'; // a die-cut job (sheet, or just its die-cut box): die # and sheet size in the header

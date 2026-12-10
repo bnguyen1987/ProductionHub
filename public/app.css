@@ -649,3 +649,5 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-side .ls-boxes{flex:0 0 300px;grid-template-columns:1fr;margin-top:24px}
 .lsheet .ls-side.nat .ls-sidel .ls-svg{width:auto;max-width:100%;height:auto;margin:0 auto}
 .lsheet .ls-side .ls-sidel{align-self:center}
+/* a die-cut picture shown alone has its own size (so printing can fit its height to the page); centred */
+.lsheet .ls-svg[width]{width:auto;max-width:100%;height:auto;margin:0 auto}
