@@ -1511,6 +1511,9 @@ async function readLayout(input) {
       L.leadEdge = ['top', 'bottom', 'left', 'right'].includes(r.lead_edge) ? r.lead_edge : 'top'; L.dieNo = str(r.die_no);
       if (!L.widthPanels && pin(L.dieW) > 0) L.widthPanels = L.dieW; // no panels shown: the blank is one panel
       if (!L.lengthPanels && pin(L.dieL) > 0) L.lengthPanels = L.dieL;
+      // the sheet turned the same way as the die blank (the AI's positions are measured with the die length left to right)
+      { const dw = pin(L.dieW), dl = pin(L.dieL), sw = pin(L.sheetW), sl = pin(L.sheetL);
+        if (dw > 0 && dl > 0 && sw > 0 && sl > 0 && Math.abs(dw - dl) > 1 && (dw > dl) !== (sw > sl)) { L.sheetW = fx(sl); L.sheetL = fx(sw); } }
       setDieCut(true);
       // print drawn on the die line: its center on the die blank → its spot on the sheet (first blank, past the trim)
       const dg2 = dieGeom();
@@ -1532,6 +1535,12 @@ async function readLayout(input) {
         };
         turnTo('boxLengthPanels', 'boxColNames', r.die_left_panel); turnTo('boxWidthPanels', 'boxRowNames', r.die_top_panel);
       }
+      // panel sizes read off the die drawing's own marks beat the style's estimate (when they add up to the die blank)
+      const dg3 = dieGeom(), real = (arr2, die) => { const v = (Array.isArray(arr2) ? arr2 : []).map(Number).filter((x) => x > 0); return v.length >= 2 && die > 0 && Math.abs(v.reduce((a2, b2) => a2 + b2, 0) - die) <= 0.3 ? v : null; };
+      const pl = real(r.die_panels_length_in, dg3.dL), pw = real(r.die_panels_width_in, dg3.dW);
+      if (pl) { L.boxLengthPanels = pl.map(fx).join(', '); if (String(L.boxColNames || '').split('|').length !== pl.length) L.boxColNames = ''; }
+      if (pw) { L.boxWidthPanels = pw.map(fx).join(', '); if (String(L.boxRowNames || '').split('|').length !== pw.length) L.boxRowNames = ''; }
+      if (pl && pw) L.boxEst = '';
       else if (DIE_STYLES.some((x) => x[0] === r.die_style)) L.dieStyle = r.die_style;
     }
     // a plate the AI found but could not place: put it in the middle (of the die blank, or of its panel) so it is not lost
