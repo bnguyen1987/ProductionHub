@@ -534,7 +534,7 @@ export function render(v) {
             <p class="hint" id="lBoxInfo" style="margin:-2px 0 8px"></p>
             <div class="btn-row" style="align-items:center"><button type="button" class="btn small" id="lSheetAuto" title="Sheet = die blanks + 1 inch (1/2 inch on each side)">Sheet = dies + 1"</button>
               <label class="btn small">Die drawing (photo or PDF)<input type="file" accept="image/*,application/pdf" hidden id="lDieImg"></label>
-              <button type="button" class="btn small" id="lDieTurn" title="Turn the die drawing a quarter turn so its length runs left to right">Turn drawing 90°</button><button type="button" class="btn small" id="lDieStraight" title="Turn the scanned drawing straight and cut it to the die line's edges">Straighten &amp; trim</button><button type="button" class="btn small" id="lDieErase" title="Then drag a box over picture 2 to white out that part of the die drawing (e.g. a logo printed on it)">Erase part of drawing</button><button type="button" class="btn small ghost danger" id="lDieImgDel">Remove drawing</button><span class="hint" id="lDieInfo"></span></div>
+              <button type="button" class="btn small" id="lDieTurn" title="Turn the die drawing a quarter turn so its length runs left to right">Turn drawing 90°</button><button type="button" class="btn small" id="lDieStraight" title="Wipe the blue dimension lines and numbers, turn the scanned drawing straight and cut it to the die line's edges">Clean up drawing</button><button type="button" class="btn small" id="lDieErase" title="Then drag a box over picture 2 to white out that part of the die drawing (e.g. a logo printed on it)">Erase part of drawing</button><button type="button" class="btn small ghost danger" id="lDieImgDel">Remove drawing</button><span class="hint" id="lDieInfo"></span></div>
             <p class="hint" style="margin:6px 0 0">Picture 1 = the printed sheet, measured from the sheet edges. Picture 2 = the die-cut box, measured from its scores.</p>
           </div>
           <div id="lPanelBox">
@@ -587,7 +587,7 @@ export function render(v) {
   $('#lDieImgDel').onclick = () => { L.dieImg = ''; paintDie(); update(); };
   // die-cut: take the printed sheet off, keep just the die-cut box (the die blank as one piece if it has no panels yet)
 
-  $('#lDieStraight').onclick = async () => { if (!L.dieImg) return; try { L.dieImg = await straightenTrim(L.dieImg); update(); flashMsg('Drawing straightened and trimmed to the die line. Undo puts it back.'); } catch { flashMsg('Could not straighten this drawing.'); } };
+  $('#lDieStraight').onclick = async () => { if (!L.dieImg) return; try { L.dieImg = await straightenTrim(L.dieImg); update(); flashMsg('Drawing cleaned up: blue marks wiped, straightened and trimmed. Undo puts it back.'); } catch { flashMsg('Could not straighten this drawing.'); } };
   $('#lBoxFill').onclick = () => { if (fillBoxPanels()) { paintDie(); update(); } };
   $('#lDieErase').onclick = () => { eraseMode = !eraseMode; paintDie(); if (eraseMode) flashMsg('Drag a box over picture 2 to erase that part of the die drawing.'); };
   // the die drawing may have the box the other way round (tuck on the left): turn the panel order around to match it
@@ -1168,12 +1168,17 @@ function turnImg(src) {
 async function straightenTrim(url) {
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
   const W = img.naturalWidth, H = img.naturalHeight; if (!W || !H) return url;
+  // the CAD drawing's dimension lines, arrows and numbers are blue: wipe anything blue (black cut lines and red scores stay)
+  const cb = document.createElement('canvas'); cb.width = W; cb.height = H; const gb = cb.getContext('2d'); gb.fillStyle = '#fff'; gb.fillRect(0, 0, W, H); gb.drawImage(img, 0, 0);
+  const id = gb.getImageData(0, 0, W, H), px = id.data;
+  for (let k = 0; k < px.length; k += 4) { const r = px[k], g = px[k + 1], b = px[k + 2]; if ((b > r + 12 && b >= g - 6 && b > 60) || r * 0.3 + g * 0.59 + b * 0.11 > 215) { px[k] = px[k + 1] = px[k + 2] = 255; } } // blue, and the faint paper / scan haze
+  gb.putImageData(id, 0, 0);
   // a small black-and-white copy to measure on
   const sm = Math.min(1, 500 / Math.max(W, H)), w = Math.max(1, Math.round(W * sm)), h = Math.max(1, Math.round(H * sm));
   const dark = (cv, cw, ch) => { const d = cv.getContext('2d').getImageData(0, 0, cw, ch).data, pts = [];
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const k = (y * cw + x) * 4; if (d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11 < 150) pts.push(x, y); } return pts; };
-  const c0 = document.createElement('canvas'); c0.width = w; c0.height = h; const g0 = c0.getContext('2d'); g0.fillStyle = '#fff'; g0.fillRect(0, 0, w, h); g0.drawImage(img, 0, 0, w, h);
-  const pts = dark(c0, w, h); if (pts.length < 50) return url;
+  const c0 = document.createElement('canvas'); c0.width = w; c0.height = h; const g0 = c0.getContext('2d'); g0.fillStyle = '#fff'; g0.fillRect(0, 0, w, h); g0.drawImage(cb, 0, 0, w, h);
+  const pts = dark(c0, w, h); if (pts.length < 50) return cb.toDataURL('image/jpeg', 0.85);
   // the turn that lines the long straight lines up with the rows best (-4° … 4°)
   let best = 0, bestScore = -1;
   for (let a = -4; a <= 4.001; a += 0.25) {
@@ -1184,14 +1189,14 @@ async function straightenTrim(url) {
   }
   // turn the full picture, white behind
   const rad = (best * Math.PI) / 180, c1 = document.createElement('canvas'); c1.width = W; c1.height = H;
-  const g1 = c1.getContext('2d'); g1.fillStyle = '#fff'; g1.fillRect(0, 0, W, H); g1.translate(W / 2, H / 2); g1.rotate(-rad); g1.drawImage(img, -W / 2, -H / 2);
+  const g1 = c1.getContext('2d'); g1.fillStyle = '#fff'; g1.fillRect(0, 0, W, H); g1.translate(W / 2, H / 2); g1.rotate(-rad); g1.drawImage(cb, -W / 2, -H / 2);
   // cut to the die line: the rows / columns that hold real lines (a few dark pixels), ignoring specks
   const c2 = document.createElement('canvas'); c2.width = w; c2.height = h; const g2 = c2.getContext('2d'); g2.drawImage(c1, 0, 0, w, h);
   const p2 = dark(c2, w, h), rows = new Array(h).fill(0), cols = new Array(w).fill(0);
   for (let i = 0; i < p2.length; i += 2) { cols[p2[i]]++; rows[p2[i + 1]]++; }
   const edge = (arr, min) => { let a = arr.findIndex((v) => v >= min); let b = arr.length - 1 - [...arr].reverse().findIndex((v) => v >= min); return a < 0 ? [0, arr.length - 1] : [a, b]; };
   const [y0, y1] = edge(rows, 3), [x0, x1] = edge(cols, 3);
-  if (x1 - x0 < w * 0.3 || y1 - y0 < h * 0.3) return Math.abs(best) < 0.01 ? url : c1.toDataURL('image/jpeg', 0.85);
+  if (x1 - x0 < w * 0.3 || y1 - y0 < h * 0.3) return c1.toDataURL('image/jpeg', 0.85);
   const k = W / w, out = document.createElement('canvas'), ow = Math.round((x1 - x0 + 1) * k), oh = Math.round((y1 - y0 + 1) * k);
   out.width = ow; out.height = oh; out.getContext('2d').drawImage(c1, Math.round(x0 * k), Math.round(y0 * k), ow, oh, 0, 0, ow, oh);
   return out.toDataURL('image/jpeg', 0.85);
