@@ -1843,7 +1843,7 @@ function dieTwo(d, selIdx, opt) {
   const xBtn = (k, what) => opt.print ? '' : `<button type="button" class="ls-picx in ls-capx" data-diepic="${k}" title="Take the ${what} off the sheet (the other picture gets bigger)" aria-label="Hide the ${what}">×</button>`;
   const back = (k, what) => opt.print ? '' : `<button type="button" class="linklike ls-capshow" data-diepic="${k}">+ Show the ${what}</button>`;
   if (d.dieHideSheet === 'yes') { // just the die-cut box, the full width
-    const one = drawing(boxView(d), selIdx, opt.H || 270, false).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace(/<rect class="ls-handle"[^>]*\/>/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
+    const one = drawing({ ...boxView(d), solo: true }, selIdx, opt.H || 270, false).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace(/<rect class="ls-handle"[^>]*\/>/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
     const n = dieGeom(d).uL * dieGeom(d).uW;
     return `<div class="ls-cap">DIE-CUT BOX <i>after die cut${n > 1 ? ` · 1 of ${n}` : ''}</i>${back('sheet', 'printed sheet')}</div>${one}`;
   }
@@ -1876,7 +1876,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   const totL = lp.length ? sum(lp) : (isFinite(bl) && bl > 0 ? bl : 100);
   // a die-cut sheet is drawn to scale (same inches across and down), so the die drawing keeps its true shape
   if (DC) { const solo = d.dieHideBox === 'yes', k = dieScale(totL, totW, drawH || 270, solo); x1 = x0 + totL * k; H = totW * k; vbW = Math.ceil(x1 + 48); }
-  else if (d.toScale) { const k = Math.min(wAvail / totL, ((drawH || 270) * 1.15) / totW); x1 = x0 + totL * k; H = totW * k; }
+  else if (d.toScale) { const k = Math.min(wAvail / totL, ((drawH || 270) * (d.solo ? 1.6 : 1.15)) / totW); x1 = x0 + totL * k; H = totW * k; }
   const X = (i) => x0 + (Math.max(0, Math.min(totL, i)) / totL) * (x1 - x0);
   const wts = d.toScale ? rows.slice() : rows.map((r) => Math.max(r, totW * 0.17));
   const ws = sum(wts);
@@ -1981,9 +1981,11 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   // Measurements like the plant's measurement sheet:
   // left = each width panel, right = running total down the side, top = each length panel, bottom = running total at each score.
   let cumW = 0;
+  // one panel each way (a die-cut piece with no panels yet): its size once, along the bottom and down the right
+  const oneUp = !DC && rows.length === 1, oneAcross = !DC && lp.length === 1;
   R.forEach((r, i) => {
     cumW += rows[i];
-    if (wp.length && !DC) {
+    if (wp.length && !DC && !oneUp) {
       o.push(`<g class="ls-dimedit" data-edit="wp:${i}"><rect x="${x0 - 52}" y="${(r.m - 7).toFixed(1)}" width="40" height="14" fill="#fff" fill-opacity="0"/>${t(x0 - 14, r.m + 3.5, f(rows[i]), { anchor: 'end', size: 10, weight: 700 })}${mmOn ? t(x0 - 14, r.m + 15, `(${mm(rows[i])})`, { anchor: 'end', size: 9 }) : ''}</g>`);
       o.push(`<line x1="${x0 - 7}" y1="${(r.y + 1.5).toFixed(1)}" x2="${x0 - 7}" y2="${(r.y + r.h - 1.5).toFixed(1)}" stroke="${INK}" stroke-width=".8" marker-start="url(#${uid}lak)" marker-end="url(#${uid}lak)"/>`);
       if (d.rowNames && d.rowNames[i] && r.h >= 26) o.push(t(x0 - 14, r.m + (mmOn ? 26 : 15), d.rowNames[i], { anchor: 'end', size: 8.5, fill: '#6b7c93' }));
@@ -1999,7 +2001,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   o.push(`<line x1="${x1 + 4}" y1="${y0 + H}" x2="${x1 + 14}" y2="${y0 + H}" stroke="${INK}"/>`);
   // overall width down the right side
   const W = wp.length ? totW : bw;
-  if (isFinite(W) && W > 0) {
+  if (isFinite(W) && W > 0 && !oneUp) {
     const ox = DC ? 14 : 84; // a plain die-cut sheet has nothing else on its right
     o.push(`<line x1="${x1 + ox}" y1="${y0}" x2="${x1 + ox}" y2="${y0 + H}" stroke="${INK}" marker-start="url(#${uid}lak)" marker-end="url(#${uid}lak)"/>`);
     o.push(`<line x1="${x1 + ox - 6}" y1="${y0}" x2="${x1 + ox + 6}" y2="${y0}" stroke="${INK}" stroke-width=".8"/><line x1="${x1 + ox - 6}" y1="${y0 + H}" x2="${x1 + ox + 6}" y2="${y0 + H}" stroke="${INK}" stroke-width=".8"/>`);
@@ -2022,8 +2024,10 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       else if (wOf(inch) <= room) o.push(g0 + onLine(inch) + (mmL ? off(`(${mmL})`, 1, 9) : '') + g1); // narrow: mm just outside
       else o.push(g0 + off(inch, 1) + (mmL ? off(`(${mmL})`, dir < 0 ? 1 : 2, 9).replace(/x="([\d.]+)"/, (m0, x) => `x="${(+x + (dir < 0 ? wOf(inch) / 2 + 14 : 0)).toFixed(1)}"`) : '') + g1); // very narrow: beside the line
     });
-    scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 - 18}" x2="${X(sc).toFixed(1)}" y2="${y0 - 3}" stroke="${INK}" stroke-width=".8"/>`));
-    dimRow(y0 - 10, (i) => [f(lp[i]), mmOn ? String(mm(lp[i])) : ''], !DC, -1); // the top row can be clicked to change a panel
+    if (!oneAcross) {
+      scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 - 18}" x2="${X(sc).toFixed(1)}" y2="${y0 - 3}" stroke="${INK}" stroke-width=".8"/>`));
+      dimRow(y0 - 10, (i) => [f(lp[i]), mmOn ? String(mm(lp[i])) : ''], !DC, -1); // the top row can be clicked to change a panel
+    }
     // bottom: running total at the end of each panel, centered under that panel (same layout as the top row)
     if (!DC) {
       scores.forEach((sc) => o.push(`<line x1="${X(sc).toFixed(1)}" y1="${y0 + H + 3}" x2="${X(sc).toFixed(1)}" y2="${y0 + H + 18}" stroke="${INK}" stroke-width=".8"/>`));
