@@ -2055,7 +2055,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     p.cy = m;
     const selBox = (x, y, w, h) => { itemHs[p.i] = h / r.h; if (p.i === selIdx) o.push(`<rect x="${(x - 4).toFixed(1)}" y="${(y - 4).toFixed(1)}" width="${(w + 8).toFixed(1)}" height="${(h + 8).toFixed(1)}" rx="3" fill="none" stroke="#1a73e8" stroke-width="2.5" stroke-dasharray="5 3" pointer-events="none"/>`); };
     const ang = angleOf(p), side = ang % 180 === 90;
-    const rot = (cx) => (ang ? ` transform="rotate(${ang} ${cx.toFixed(1)} ${m.toFixed(1)})"` : '');
+    const rot = (cx, cy = m) => (ang ? ` transform="rotate(${ang} ${cx.toFixed(1)} ${cy.toFixed(1)})"` : '');
     if (p.kind === 'text') {
       const fs = textFs(p);
       let ls = String(p.text || '').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -2135,15 +2135,18 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       : p.img || setH ? base
       : side ? Math.max(base, Math.min(hMax, Math.max(1, ...lines.map((l) => l.length)) * fs * 0.58 + 10))
         : Math.max(base, Math.min(hMax, lines.length * lh + 8));
-    const y = trueH > setH + 2 ? Math.max(r.y + 3, Math.min(r.y + r.h - h - 3, m - h / 2)) : m - h / 2; // a grown logo stays inside its panel
+    // a grown logo keeps the edge nearest a score where it was (a label 1/4" under the top score grows down, not over the score)
+    const dyG = +p.dy || 0, yG = dyG < -0.05 ? m - setH / 2 : dyG > 0.05 ? m + setH / 2 - h : m - h / 2;
+    const y = trueH > setH + 2 ? Math.max(r.y + 3, Math.min(r.y + r.h - h - 3, yG)) : m - h / 2; // a grown logo stays inside its panel
+    const ym = y + h / 2; // the logo / copy is drawn centred in its box
     // the copy / logo is laid out upright in a box the turned way round (vw × vh), centred on the plate, then turned
-    const vw = side ? h : bw, vh = side ? bw : h, vxa = cx - vw / 2, vxb = cx + vw / 2, vya = m - vh / 2;
-    const y1 = m - ((lines.length - 1) * lh) / 2 + fs * 0.35;
+    const vw = side ? h : bw, vh = side ? bw : h, vxa = cx - vw / 2, vxb = cx + vw / 2, vya = ym - vh / 2;
+    const y1 = ym - ((lines.length - 1) * lh) / 2 + fs * 0.35;
     const txt = p.img
       ? `<image href="${p.img}" x="${(vxa + 2).toFixed(1)}" y="${(vya + 2).toFixed(1)}" width="${Math.max(1, vw - 4).toFixed(1)}" height="${Math.max(1, vh - 4).toFixed(1)}" preserveAspectRatio="${fillLogo(p) && fitsShape(ir, vw, vh) ? 'none' : 'xMidYMid meet'}" style="mix-blend-mode:multiply"/>`
       : lines.map((ln, k) => t(p.ta === 'left' ? vxa + 4 : p.ta === 'right' ? vxb - 4 : cx, y1 + k * lh, ln, { size: fs, weight: 600, anchor: p.ta === 'left' ? 'start' : p.ta === 'right' ? 'end' : 'middle' })).join('');
     if (p.kind === 'hole') o.push(`<g class="ls-plate" data-pi="${p.i}">${holeSvg(p, xa, y, bw, h)}</g>`); else
-    o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><rect class="ls-pbox" x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" fill-opacity="${p.hl ? 1 : 0}" stroke="#8a96a3" stroke-width=".8" stroke-dasharray="3 3"/><g${rot(cx)}>${txt}</g></g>`);
+    o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><rect class="ls-pbox" x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" fill-opacity="${p.hl ? 1 : 0}" stroke="#8a96a3" stroke-width=".8" stroke-dasharray="3 3"/><g${rot(cx, ym)}>${txt}</g></g>`);
     selBox(xa, y, xb - xa, h);
     // plate length (its width along the sheet): arrow across the plate, under it (or over it when there is no room)
     const pw = pin(p.width);
