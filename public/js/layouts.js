@@ -371,6 +371,7 @@ function boxView(d) {
   const c = { ...d, dieCut: '', widthPanels: own ? d.boxWidthPanels : fx(g.dW || 1), lengthPanels: own ? d.boxLengthPanels : fx(g.dL || 1), printPanels: own ? (d.boxPrintPanels || []) : [1], blankW: fx(g.dW), blankL: fx(g.dL) };
   const rows = nums(c.widthPanels), multi = g.uL * g.uW > 1;
   const rn = String(d.boxRowNames || '').split('|'), cn = String(d.boxColNames || '').split('|');
+  c.isDieBox = true; // the die-cut box picture: no "scored length" line under it
   c.rowNames = own && rn.length === rows.length ? rn : null; c.colNames = own && cn.length === nums(c.lengthPanels).length ? cn : null;
   if (d.dieImg) { c.toScale = true; c.bgImg = d.dieImg; } // the real die shape behind the box, so it is drawn to scale
   c.estNote = own && d.boxEst === 'yes' && d.dieStyle ? `${dieStyleName(d.dieStyle)} panels estimated from ${String(d.size || '').trim() || 'the box size'} - check against the die` : '';
@@ -2042,7 +2043,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   if (d.estNote) o.push(t((x0 + x1) / 2, yb + 37, d.estNote, { size: 8.5, fill: '#a05a00' }));
   const blankNote = isFinite(bl) && bl > 0 && lp.length && !near(bl, totL) ? ` (blank ${f(bl)})` : '';
   if (DC) o.push(t((x0 + x1) / 2, yb + 24, dg.ok ? `Sheet ${f(dg.sW)} × ${f(dg.sL)} · ${dg.uW * dg.uL}-up · measured from the sheet edges` : 'Die-cut sheet: type the die blank size and the sheet size', { size: 10.5, weight: 600 }));
-  else o.push(t((x0 + x1) / 2, yb + 24, lp.length ? `${f(totL)} scored length${blankNote}` : isFinite(bl) && bl > 0 ? `${f(bl)} blank length` : '', { size: 10.5, weight: 600 }));
+  else if (!d.isDieBox) o.push(t((x0 + x1) / 2, yb + 24, lp.length ? `${f(totL)} scored length${blankNote}` : isFinite(bl) && bl > 0 ? `${f(bl)} blank length` : '', { size: 10.5, weight: 600 }));
 
   // plates
   const plates = (d.plates || []).map((p, i) => ({ ...p, i, s: pin(p.start), w: pin(p.width) })).filter((p) => isFinite(p.s) && p.panel >= 1 && p.panel <= R.length);

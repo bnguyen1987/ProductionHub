@@ -646,7 +646,6 @@ details.fold[open]{padding-bottom:16px}
 /* die-cut box alone and not wide: drawing on the left, notes / detail stacked on the right */
 .lsheet .ls-side{display:flex;gap:8px;align-items:flex-start}
 .lsheet .ls-side .ls-sidel{flex:1 1 0;min-width:0}
-.lsheet .ls-side .ls-boxes{flex:0 0 290px;grid-template-columns:1fr;margin-top:24px}
-.lsheet .ls-side.nat .ls-sidel{flex:0 1 auto}
-.lsheet .ls-side.nat .ls-sidel .ls-svg{width:auto;max-width:100%;height:auto}
-.lsheet .ls-side.nat .ls-boxes{flex:1 1 0;min-width:260px}
+.lsheet .ls-side .ls-boxes{flex:0 0 300px;grid-template-columns:1fr;margin-top:24px}
+.lsheet .ls-side.nat .ls-sidel .ls-svg{width:auto;max-width:100%;height:auto;margin:0 auto}
+.lsheet .ls-side .ls-sidel{align-self:center}
