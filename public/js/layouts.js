@@ -476,6 +476,8 @@ export function render(v) {
         <section class="card">
           <h2><span class="n">3</span>Panels and print</h2>
           <label class="chk" style="margin:0 0 10px;font-weight:600"><input type="checkbox" id="lDieOn"> Die-cut sheet <span class="hint" style="font-weight:500">(printed on a press or flexo, then die cut on the Marumatsu)</span></label>
+          <p class="hint" id="lDieBoxOnly" hidden style="margin:-6px 0 10px">Die-cut job: showing just the die-cut box. Tick <b>Die-cut sheet</b> to show the printed sheet again.</p>
+          <div class="btn-row" id="lDieHideRow" hidden style="margin:-4px 0 10px"><button type="button" class="btn small" id="lDieHide" title="Take the printed sheet off and show just the die-cut box (its panels, the print measured from its scores)">Hide printed sheet</button></div>
           <div id="lDieBox" class="die-box" hidden>
             <div class="row">
               <div class="field"><label>Die blank width (in)</label><input type="text" inputmode="decimal" data-die="dieW" placeholder="e.g. 33 7/8"></div>
@@ -552,6 +554,12 @@ export function render(v) {
     catch (err) { alert(err.message || 'Could not read that file.'); }
   };
   $('#lDieImgDel').onclick = () => { L.dieImg = ''; paintDie(); update(); };
+  // die-cut: take the printed sheet off, keep just the die-cut box (the die blank as one piece if it has no panels yet)
+  $('#lDieHide').onclick = () => {
+    const g = dieGeom(); if (!g.ok) { flashMsg('Fill in the die blank size first.'); return; }
+    if (!(nums(L.boxWidthPanels).length && nums(L.boxLengthPanels).length)) { L.boxWidthPanels = fx(g.dW); L.boxLengthPanels = fx(g.dL); L.boxPrintPanels = []; }
+    setDieCut(false); L.dieBox = 'yes'; paintDie(); paintPP(); paintPlates(); update();
+  };
   $('#lBoxFill').onclick = () => { if (fillBoxPanels()) { paintDie(); update(); } };
   $('#lDieErase').onclick = () => { eraseMode = !eraseMode; paintDie(); if (eraseMode) flashMsg('Drag a box over picture 2 to erase that part of the die drawing.'); };
   // the die drawing may have the box the other way round (tuck on the left): turn the panel order around to match it
@@ -875,6 +883,7 @@ function fill() {
 function paintDie() {
   const on = dieOn();
   $('#lDieOn').checked = on; $('#lDieBox').hidden = !on; $('#lPanelBox').hidden = on;
+  $('#lDieHideRow').hidden = !on; $('#lDieBoxOnly').hidden = on || L.dieBox !== 'yes';
   $$('[data-die]', view).forEach((el) => { if (document.activeElement !== el) el.value = L[el.dataset.die] ?? ''; });
   const g = dieGeom();
   $('#lDieInfo').textContent = (L.dieImg ? 'Die drawing added. ' : '') + (g.ok ? `Trim: ${fmtIn(g.trimL)} each end, ${fmtIn(g.trimW)} top and bottom.` : '');
