@@ -647,7 +647,9 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-side{display:flex;gap:8px;align-items:flex-start}
 .lsheet .ls-side .ls-sidel{flex:1 1 0;min-width:0}
 .lsheet .ls-side .ls-boxes{flex:0 0 300px;grid-template-columns:1fr;margin-top:24px}
-.lsheet .ls-side.nat .ls-sidel .ls-svg{width:auto;max-width:100%;height:auto;margin:0 auto}
-.lsheet .ls-side .ls-sidel{align-self:center}
+.lsheet .ls-side.nat .ls-sidel .ls-svg{width:auto;max-width:100%;height:auto}
+.lsheet .ls-side{align-items:stretch}
+.lsheet .ls-side .ls-sidel{display:flex;flex-direction:column}
+.lsheet .ls-side .ls-sidel>.ls-svg{margin:auto} /* the title stays at the top, the box sits in the middle of the space */
 /* a die-cut picture shown alone has its own size (so printing can fit its height to the page); centred */
 .lsheet .ls-svg[width]{width:auto;max-width:100%;height:auto;margin:0 auto}
