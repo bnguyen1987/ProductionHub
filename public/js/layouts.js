@@ -1525,22 +1525,17 @@ async function readLayout(input) {
         if (!h) p.plen = '';
       });
       // the drawing shows only the blank: estimate the box's own panels from the style (picture 2)
-      if (DIE_STYLES.some((x) => x[0] === r.die_style) && nums(L.boxWidthPanels).length <= 1 && nums(L.boxLengthPanels).length <= 1) {
-        L.dieStyle = r.die_style; fillBoxPanels(true);
-        // match the die drawing's way round: the part the AI saw at the left end / top edge goes first
-        const turnTo = (pk, nk, want) => {
-          const nm = String(L[nk] || '').split('|'), w = String(want || '').trim().toLowerCase(); if (!w || nm.length < 2) return;
-          const hit = (x) => x.toLowerCase().includes(w) || w.includes(x.toLowerCase());
-          if (!hit(nm[0]) && hit(nm[nm.length - 1])) { L[pk] = String(L[pk]).split(',').map((x) => x.trim()).reverse().join(', '); L[nk] = nm.reverse().join('|'); }
-        };
-        turnTo('boxLengthPanels', 'boxColNames', r.die_left_panel); turnTo('boxWidthPanels', 'boxRowNames', r.die_top_panel);
-      }
+      // no guessing: the box style is noted, but panel sizes come only from the die drawing's own marks
+      if (DIE_STYLES.some((x) => x[0] === r.die_style)) L.dieStyle = r.die_style;
       // panel sizes read off the die drawing's own marks beat the style's estimate (when they add up to the die blank)
       const dg3 = dieGeom(), real = (arr2, die) => { const v = (Array.isArray(arr2) ? arr2 : []).map(Number).filter((x) => x > 0); return v.length >= 2 && die > 0 && Math.abs(v.reduce((a2, b2) => a2 + b2, 0) - die) <= 0.3 ? v : null; };
       const pl = real(r.die_panels_length_in, dg3.dL), pw = real(r.die_panels_width_in, dg3.dW);
-      if (pl) { L.boxLengthPanels = pl.map(fx).join(', '); if (String(L.boxColNames || '').split('|').length !== pl.length) L.boxColNames = ''; }
-      if (pw) { L.boxWidthPanels = pw.map(fx).join(', '); if (String(L.boxRowNames || '').split('|').length !== pw.length) L.boxRowNames = ''; }
-      if (pl && pw) L.boxEst = '';
+      // every panel size known for sure: show just the die-cut box (its own panels, the print measured from its scores);
+      // the printed sheet comes back by ticking Die-cut sheet. Otherwise stay on the sheet with the die blank as one piece.
+      if (pl && pw) {
+        L.boxLengthPanels = pl.map(fx).join(', '); L.boxWidthPanels = pw.map(fx).join(', '); L.boxColNames = ''; L.boxRowNames = ''; L.boxEst = ''; L.boxPrintPanels = [];
+        setDieCut(false); L.dieBox = 'yes'; L.glueTab = 'off'; L.slots = 'off'; L.flapEnds = '';
+      }
       else if (DIE_STYLES.some((x) => x[0] === r.die_style)) L.dieStyle = r.die_style;
     }
     // a plate the AI found but could not place: put it in the middle (of the die blank, or of its panel) so it is not lost
@@ -1563,7 +1558,7 @@ async function readLayout(input) {
     const done = (logos) => `<div class="alert ${miss.length || low ? 'warn' : 'ok'}">Read the layout.${miss.length ? ` Could not find: ${miss.join(', ')}. Fill those in below.` : ' Check every number against the old sheet.'}${bmcMsg}${logos}${r.unclear ? ` <br><b>Hard to read:</b> ${esc(r.unclear)}` : ''}</div>`;
     msg.innerHTML = done(plates.some((p, k) => r.plates[k] && r.plates[k].source) ? ' <br><span class="spinner"></span> Cutting the logos out of the layout…' : '');
     const got = await cutLogos(files, arr(r.plates));
-    if (dieOn() && r.die_drawing && Array.isArray(r.die_drawing.box)) { // the die line drawing, behind each blank
+    if ((dieOn() || L.dieBox === 'yes') && r.die_drawing && Array.isArray(r.die_drawing.box)) { // the die line drawing, behind each blank
       try {
         const b = r.die_drawing.box.map(Number);
         if (b.length === 4 && b.every(isFinite) && b[2] > b[0] && b[3] > b[1]) {
@@ -1593,7 +1588,8 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   const b3 = box3dSvg(d, opt.print); // 3D view of the box, its own box under the drawing
   const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
-  const blank = dieOn(d) ? (d.sheetW || d.sheetL ? `${sh(d.sheetW) || '?'} x ${sh(d.sheetL) || '?'}` : '') : d.blankW || d.blankL ? `${sh(d.blankW) || '?'} x ${sh(d.blankL) || '?'}` : '';
+  const dcH = dieOn(d) || d.dieBox === 'yes'; // a die-cut job (sheet, or just its die-cut box): die # and sheet size in the header
+  const blank = dcH ? (d.sheetW || d.sheetL ? `${sh(d.sheetW) || '?'} x ${sh(d.sheetL) || '?'}` : '') : d.blankW || d.blankL ? `${sh(d.blankW) || '?'} x ${sh(d.blankL) || '?'}` : '';
   const notes = d.notes.split('\n').map((x) => x.trim()).filter(Boolean);
   // close-ups: plate logos (once each) + pictures added for the detail box, at most 3
   const seen = new Set(), pics = [];
@@ -1637,11 +1633,11 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   return `<div class="lsheet${opt.print ? ' ls-print' : ''}">${inkDefs(d)}
     <div class="ls-top"><div class="ls-title">PRINT LAYOUT SHEET</div><div class="ls-co">GoldenWest Packaging Group&nbsp; | &nbsp;Ontario, CA${head2 ? `<br>${head2}` : ''}</div></div>
     <div class="ls-grid">
-      ${cell('CUSTOMER', d.customer, 'customer', 2)}${cell('SHIP TO', d.shipTo, 'shipTo', 3)}${dieOn(d) ? cell('PLATE # / DIE #', [d.plateNo, d.dieNo].map((x) => String(x || '').trim() || '–').join(' / '), 'plateNo') : cell('PLATE #', d.plateNo, 'plateNo')}${cell('STYLE', d.style, 'style')}${cell('VIEW', d.view, 'view')}
-      ${cell('SIZE (L X W X D)', d.size, 'size', 2)}${cell('BOARD / FLUTE', d.board, 'board')}${cell(dieOn(d) ? 'SHEET SIZE' : 'BLANK SIZE', blank, dieOn(d) ? '' : 'blank', 2)}${(() => { const u = inksUsed(d); if (!u.length) return cell('PRINT', d.print, 'print', 2);
+      ${cell('CUSTOMER', d.customer, 'customer', 2)}${cell('SHIP TO', d.shipTo, 'shipTo', 3)}${dcH ? cell('PLATE # / DIE #', [d.plateNo, d.dieNo].map((x) => String(x || '').trim() || '–').join(' / '), 'plateNo') : cell('PLATE #', d.plateNo, 'plateNo')}${cell('STYLE', d.style, 'style')}${cell('VIEW', d.view, 'view')}
+      ${cell('SIZE (L X W X D)', d.size, 'size', 2)}${cell('BOARD / FLUTE', d.board, 'board')}${cell(dcH ? 'SHEET SIZE' : 'BLANK SIZE', blank, dcH ? '' : 'blank', 2)}${(() => { const u = inksUsed(d); if (!u.length) return cell('PRINT', d.print, 'print', 2);
         return `<div class="ls-cell" data-edit="print" style="grid-column:span 2" title="From the ink picked on each print"><span>PRINT</span><b>${u.length} color - ${u.map(([n, h]) => `<i class="ls-inkdot" style="background:${h}"></i>${esc(n)}`).join(', ')}</b></div>`; })()}${cell('ROUTING', d.routing, 'routing')}
     </div>
-    <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
+    <div class="ls-h">BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : d.dieBox === 'yes' ? `${esc(d.view)} view - die-cut box, panel sizes from the die drawing · not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
     ${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}
     <div class="ls-boxes${b3 ? ' has-3d' : ''}"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
       <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol>${!opt.print && d.box3d === 'off' && !dieOn(d) ? '<div class="ls-picshow"><button type="button" class="linklike" data-b3="on">Show 3D view</button></div>' : ''}</div>
