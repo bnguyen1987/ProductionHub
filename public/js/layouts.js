@@ -2003,11 +2003,15 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     if (lines.length > maxL) { lines = lines.slice(0, maxL); lines[maxL - 1] += '…'; }
     // a logo with no Length typed takes its own shape: the box grows taller as the plate gets wider
     const ir = p.img ? ratioOf(p.img) : 0;
-    const h = p.img && !setH && ir ? Math.max(12, Math.min(hMax, (side ? bw / ir : bw * ir) + 4))
+    // a logo in a very tall panel (drawn squeezed up and down) would come out tiny: let its box grow toward its true shape,
+    // up to the panel's height. It only ever grows (a normal panel keeps the box exactly as before).
+    const wIn0 = pin(p.width), trueH = p.img && setH && wIn0 > 0 && plIn > 0 ? Math.min(r.h * 0.7, bw * (plIn / wIn0)) : 0; /* leaves room for the up / down distances */
+    const h = trueH > setH + 2 ? trueH
+      : p.img && !setH && ir ? Math.max(12, Math.min(hMax, (side ? bw / ir : bw * ir) + 4))
       : p.img || setH ? base
       : side ? Math.max(base, Math.min(hMax, Math.max(1, ...lines.map((l) => l.length)) * fs * 0.58 + 10))
         : Math.max(base, Math.min(hMax, lines.length * lh + 8));
-    const y = m - h / 2;
+    const y = trueH > setH + 2 ? Math.max(r.y + 3, Math.min(r.y + r.h - h - 3, m - h / 2)) : m - h / 2; // a grown logo stays inside its panel
     // the copy / logo is laid out upright in a box the turned way round (vw × vh), centred on the plate, then turned
     const vw = side ? h : bw, vh = side ? bw : h, vxa = cx - vw / 2, vxb = cx + vw / 2, vya = m - vh / 2;
     const y1 = m - ((lines.length - 1) * lh) / 2 + fs * 0.35;
