@@ -1680,6 +1680,8 @@ async function readLayout(input) {
 function sheetHtml(d, selIdx = -1, opt = {}) {
   if (!opt.H && !opt.print) opt = { ...opt, H: 350 }; // on screen the layout drawing gets the most room
   const b3 = box3dSvg(d, opt.print); // 3D view of the box, its own box under the drawing
+  // a die-cut box shown alone that is not much wider than tall leaves the right of the page empty: the notes / detail go there
+  const dgS = dieGeom(d), side = dieOn(d) && d.dieHideSheet === 'yes' && dgS.dW > 0 && dgS.dL / dgS.dW <= 1.5;
   const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
   const dcH = dieOn(d) || d.dieBox === 'yes'; // a die-cut job (sheet, or just its die-cut box): die # and sheet size in the header
@@ -1732,7 +1734,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
         return `<div class="ls-cell" data-edit="print" style="grid-column:span 2" title="From the ink picked on each print"><span>PRINT</span><b>${u.length} color - ${u.map(([n, h]) => `<i class="ls-inkdot" style="background:${h}"></i>${esc(n)}`).join(', ')}</b></div>`; })()}${cell('ROUTING', d.routing, 'routing')}
     </div>
     <div class="ls-h">${corrBadge(d)}BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) && d.dieHideSheet === 'yes' ? `${esc(d.view)} view - die-cut box, not to scale. Dimensions in inches.` : dieOn(d) && d.dieHideBox === 'yes' ? `${esc(d.view)} view - printed sheet, to scale. Dimensions in inches.` : dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : d.dieBox === 'yes' ? `${esc(d.view)} view - die-cut box, panel sizes from the die drawing · not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
-    ${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}
+    ${side ? '<div class="ls-side"><div class="ls-sidel">' : ''}${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}${side ? '</div>' : ''}
     <div class="ls-boxes${b3 ? ' has-3d' : ''}"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
       <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol>${!opt.print && d.box3d === 'off' && !dieOn(d) ? '<div class="ls-picshow"><button type="button" class="linklike" data-b3="on">Show 3D view</button></div>' : ''}</div>
       <div class="ls-box ls-detail"><div class="ls-bh">PRINT DETAIL (ZOOMED IN)</div>
@@ -1741,7 +1743,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
         ${!opt.print && hiddenSz ? `<div class="ls-picshow"><button type="button" class="linklike" data-szshow="1">Show ${hiddenSz} hidden size${hiddenSz > 1 ? 's' : ''}</button></div>` : ''}
         ${!opt.print && d.detailLogos !== false && hiddenLogos.size ? `<div class="ls-picshow"><button type="button" class="linklike" data-picshow="1">Show ${hiddenLogos.size} hidden logo${hiddenLogos.size > 1 ? 's' : ''}</button></div>` : ''}
         <div class="ls-dtexts">${dtexts.map((o) => `<div class="ls-dtext" data-edit="dtext:${o.k}">${esc(o.x).replace(/\n/g, '<br>')}</div>`).join('')}${allT.length < 4 ? '<div class="ls-dtext ls-dnew" data-edit="dtext:new"><span class="ls-add">+ add text box</span></div>' : ''}</div></div>
-    ${b3}</div>
+    ${b3}</div>${side ? '</div>' : ''}
   </div>`;
 }
 
@@ -1876,7 +1878,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   const totL = lp.length ? sum(lp) : (isFinite(bl) && bl > 0 ? bl : 100);
   // a die-cut sheet is drawn to scale (same inches across and down), so the die drawing keeps its true shape
   if (DC) { const solo = d.dieHideBox === 'yes', k = dieScale(totL, totW, drawH || 270, solo); x1 = x0 + totL * k; H = totW * k; vbW = Math.ceil(x1 + 48); }
-  else if (d.toScale) { const k = Math.min(wAvail / totL, ((drawH || 270) * (d.solo ? 1.6 : 1.15)) / totW); x1 = x0 + totL * k; H = totW * k; }
+  else if (d.toScale) { const k = Math.min(wAvail / totL, ((drawH || 270) * (d.solo ? 1.6 : 1.15)) / totW); x1 = x0 + totL * k; H = totW * k; if (d.solo) vbW = Math.ceil(x1 + 118); }
   const X = (i) => x0 + (Math.max(0, Math.min(totL, i)) / totL) * (x1 - x0);
   const wts = d.toScale ? rows.slice() : rows.map((r) => Math.max(r, totW * 0.17));
   const ws = sum(wts);
@@ -2242,7 +2244,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   }
 
   const mk = (id, c) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="${c}"/></marker>`;
-  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + (d.estNote ? 44 : 36)}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}</defs>${o.join('')}</svg>`;
+  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + (d.estNote ? 44 : 36)}"${d.solo ? ` width="${vbW}" height="${yb + (d.estNote ? 44 : 36)}"` : ''} xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}</defs>${o.join('')}</svg>`;
 }
 
 // maxRight: the label must end left of this x (keeps it off the blue top/bottom number beside the plate)
@@ -2369,18 +2371,17 @@ function printSheet() {
   };
   let o = { H: 270 }, k = KW;
   const m0 = measure(o);
-  if (m0.h < AVAIL) {
-    // spare height: first make the notes / detail boxes at least ~250 px (room for a readable print detail), then grow the drawing, then the boxes again
-    let extra = AVAIL - m0.h;
-    const box = Math.min(extra, Math.max(0, 170 - m0.boxes));
-    extra -= box;
-    const add = Math.min(extra, 380); // the layout drawing gets most of the spare room
-    extra -= add;
-    o = { H: 270 + add, boxesH: box + extra > 4 ? m0.boxes + box + extra : 0 };
+  // the drawing's height setting does not map 1:1 to its printed height (a to-scale die-cut box grows faster, a wide box
+  // stops growing once it fills the width), so find the tallest setting that still fits, leaving the boxes ~170 px
+  const boxNeed = Math.max(0, 170 - m0.boxes), fits = (H) => measure({ H }).h <= AVAIL - boxNeed;
+  if (fits(150)) {
+    let lo = 150, hi = 1100;
+    for (let i = 0; i < 10; i++) { const mid = Math.round((lo + hi) / 2); if (fits(mid)) lo = mid; else hi = mid; }
+    const m1 = measure({ H: lo }), extra = AVAIL - m1.h;
+    o = { H: lo, boxesH: extra > 4 ? m1.boxes + extra : 0 }; // what is left goes to the notes / detail boxes
   } else {
-    // too tall: make the drawing shorter first (its height is exaggerated anyway), then shrink only what is left over
-    const H = Math.max(150, 270 - (m0.h - AVAIL));
-    o = { H };
+    // too tall even with a short drawing: shrink what is left over
+    o = { H: 150 };
     const m1 = measure(o);
     if (m1.h > AVAIL) k = Math.min(KW, (AVAIL / m1.h) * KW);
   }
