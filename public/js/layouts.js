@@ -2129,7 +2129,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     const ir = p.img ? ratioOf(p.img) : 0;
     // a logo in a very tall panel (drawn squeezed up and down) would come out tiny: let its box grow toward its true shape,
     // up to the panel's height. It only ever grows (a normal panel keeps the box exactly as before).
-    const wIn0 = pin(p.width), trueH = p.img && setH && wIn0 > 0 && plIn > 0 ? Math.min(r.h * 0.7, bw * (plIn / wIn0)) : 0; /* leaves room for the up / down distances */
+    const trueH = 0; /* logos are drawn at their actual size on the box (Print Detail shows the art) */
     const h = trueH > setH + 2 ? trueH
       : p.img && !setH && ir ? Math.max(12, Math.min(hMax, (side ? bw / ir : bw * ir) + 4))
       : p.img || setH ? base
