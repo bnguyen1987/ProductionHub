@@ -1311,7 +1311,8 @@ function startResize(e) {
     if (kind === 'w') p.width = f(Math.max(1, Math.round((w0 + (b.x - a.x) / pxIn) * 16) / 16));
     else {
       const share = Math.max(0.1, Math.min(0.98, (h0 + 2 * (b.y - a.y)) / rh));
-      if (rowIn > 0) { p.plen = f(Math.max(0.5, Math.round(share * rowIn * 16) / 16)); p.hgt = 0; } else p.hgt = Math.round(share * 100) / 100;
+      if (p.img && pin(p.width) > 0 && pin(p.plen) > 0) { p.plen = f(Math.max(0.25, Math.round(((h0 + 2 * (b.y - a.y)) / pxIn) * 16) / 16)); p.hgt = 0; } // a logo is drawn in its true shape
+      else if (rowIn > 0) { p.plen = f(Math.max(0.5, Math.round(share * rowIn * 16) / 16)); p.hgt = 0; } else p.hgt = Math.round(share * 100) / 100;
     }
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; $('#lSheet').innerHTML = sheetHtml(L, sel); }); // at most one redraw per screen frame
   };
@@ -2003,7 +2004,11 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     if (lines.length > maxL) { lines = lines.slice(0, maxL); lines[maxL - 1] += '…'; }
     // a logo with no Length typed takes its own shape: the box grows taller as the plate gets wider
     const ir = p.img ? ratioOf(p.img) : 0;
-    const h = p.img && !setH && ir ? Math.max(12, Math.min(hMax, (side ? bw / ir : bw * ir) + 4))
+    // a logo with its Length typed is drawn in its true shape (the sheet's height is stretched for reading, the logo is not),
+    // so it is never squashed; the box is capped at the panel's height
+    const wIn0 = pin(p.width), trueH = p.img && setH && wIn0 > 0 && plIn > 0 ? bw * (plIn / wIn0) : 0;
+    const h = trueH ? Math.max(8, Math.min(r.h * 0.98, trueH))
+      : p.img && !setH && ir ? Math.max(12, Math.min(hMax, (side ? bw / ir : bw * ir) + 4))
       : p.img || setH ? base
       : side ? Math.max(base, Math.min(hMax, Math.max(1, ...lines.map((l) => l.length)) * fs * 0.58 + 10))
         : Math.max(base, Math.min(hMax, lines.length * lh + 8));
@@ -2012,7 +2017,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     const vw = side ? h : bw, vh = side ? bw : h, vxa = cx - vw / 2, vxb = cx + vw / 2, vya = m - vh / 2;
     const y1 = m - ((lines.length - 1) * lh) / 2 + fs * 0.35;
     const txt = p.img
-      ? `<image href="${p.img}" x="${(vxa + 2).toFixed(1)}" y="${(vya + 2).toFixed(1)}" width="${Math.max(1, vw - 4).toFixed(1)}" height="${Math.max(1, vh - 4).toFixed(1)}" preserveAspectRatio="${fillLogo(p) && fitsShape(ir, vw, vh) ? 'none' : 'xMidYMid meet'}" style="mix-blend-mode:multiply"/>`
+      ? `<image href="${p.img}" x="${(vxa + 2).toFixed(1)}" y="${(vya + 2).toFixed(1)}" width="${Math.max(1, vw - 4).toFixed(1)}" height="${Math.max(1, vh - 4).toFixed(1)}" preserveAspectRatio="${fillLogo(p) && !(trueH > r.h * 0.98) && fitsShape(ir, vw, vh) ? 'none' : 'xMidYMid meet'}" style="mix-blend-mode:multiply"/>`
       : lines.map((ln, k) => t(p.ta === 'left' ? vxa + 4 : p.ta === 'right' ? vxb - 4 : cx, y1 + k * lh, ln, { size: fs, weight: 600, anchor: p.ta === 'left' ? 'start' : p.ta === 'right' ? 'end' : 'middle' })).join('');
     if (p.kind === 'hole') o.push(`<g class="ls-plate" data-pi="${p.i}">${holeSvg(p, xa, y, bw, h)}</g>`); else
     o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><rect class="ls-pbox" x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" fill-opacity="${p.hl ? 1 : 0}" stroke="#8a96a3" stroke-width=".8" stroke-dasharray="3 3"/><g${rot(cx)}>${txt}</g></g>`);
