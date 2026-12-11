@@ -3352,6 +3352,33 @@ function buildTrucks(scene, anims) {
       for (const dz of [-0.45, 0.45]) ext.add(mesh(cylG(0.24, 0.3, 14), smat(0xc8302e, { metalness: 0.3 }), bx, 1.05, bz + dz).rotateX(Math.PI / 2));
       for (const [ox, oz] of [[-0.5, -1.3], [0.5, -1.3], [-0.5, 1.3], [0.5, 1.3]]) ext.add(mesh(boxG(0.05, 1.6, 0.05), smat(0x5d636b, { metalness: 0.6 }), bx + ox, -0.27 + 0.8, bz + oz));
       for (const y of [0.4, 1.3]) for (const s2 of [-1, 1]) { ext.add(mesh(boxG(1.0, 0.04, 0.04), smat(0x5d636b), bx, y, bz + s2 * 1.3, false)); ext.add(mesh(boxG(0.04, 0.04, 2.6), smat(0x5d636b), bx + s2 * 0.5, y, bz, false)); } }
+    // truck entrance: guard shack and a gate arm that lifts for each truck
+    { const gx = ROAD_X - 9, gz = YARD.far, shack = new THREE.Group(); shack.position.set(gx, -0.27, gz + 4.2); ext.add(shack);
+      shack.add(mesh(boxG(2.4, 0.2, 2.0), smat(0xc9c5bc, { map: concreteTex() }), 0, 0.1, 0));
+      shack.add(mesh(boxG(2.0, 2.4, 1.6), smat(0xe9ebee, { roughness: 0.5 }), 0, 1.4, 0));
+      for (const [w, d, x, z, ry] of [[1.6, 0.04, 0, -0.81, 0], [1.2, 0.04, -1.01, 0, Math.PI / 2], [1.2, 0.04, 1.01, 0, Math.PI / 2]]) { const gl = mesh(boxG(w, 1.0, d), smat(0x23303d, { roughness: 0.05, metalness: 0.5, userData: { keep: true } }), x, 1.75, z, false); gl.rotation.y = ry; shack.add(gl); }
+      shack.add(mesh(boxG(2.4, 0.15, 2.0), smat(0x1d2a4f), 0, 2.67, 0));
+      shack.add(mesh(boxG(0.5, 0.3, 0.02), smat(0xf2c200), 0, 2.2, -0.82, false));
+      const guard = person(ext, { skin: SKINS[0], hat: 0x1c1e21, vest: 0x1d2a4f, bald: true, office: true }); guard.g.position.set(gx + 0.3, -0.27 + 0.2, gz + 4.2); guard.g.rotation.y = Math.PI / 2;
+      ext.add(mesh(boxG(0.4, 1.1, 0.4), smat(0xf2c200), gx - 0.6, -0.27 + 0.55, gz + 2.7));                 // gate operator post
+      const arm = new THREE.Group(); arm.position.set(gx - 0.6, 0.9, gz + 2.7); ext.add(arm);
+      for (let k = 0; k < 6; k++) arm.add(mesh(boxG(0.12, 0.12, 0.92), smat(k % 2 ? 0xffffff : 0xc8302e), 0, 0, -0.46 - k * 0.92, false));
+      let lift = 0;
+      anims.push((t, dt) => { let near = false; for (const tg of TRK) if (tg.visible && Math.abs(tg.position.z - gz) < 4 && Math.abs(tg.position.x - gx) < 16) near = true;
+        lift += Math.max(-dt * 1.2, Math.min(dt * 1.2, (near ? 1 : 0) - lift)); arm.rotation.x = lift * 1.45; guard.up.rotation.y = near ? -0.6 : Math.sin(t * 0.3) * 0.3; }); }
+    // speed bumps across the parking aisle, fire-lane red curb and lettering by the entrance
+    for (const x of [PX0 + 2 * SPOT, PX0 + 7 * SPOT]) { ext.add(mesh(boxG(0.6, 0.1, 5.4), smat(0x2a2d31, { roughness: 0.8 }), x, -0.23, aisle)); for (let k = 0; k < 5; k++) ext.add(mesh(boxG(0.62, 0.02, 0.5), smat(C.yellow), x, -0.17, aisle - 2.2 + k * 1.1, false)); }
+    { const ft = canvasTex('firelane', 256, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#ffffff'; x.font = 'bold 44px Arial'; x.textAlign = 'center'; x.fillText('FIRE LANE', S / 2, 110); x.font = 'bold 30px Arial'; x.fillText('NO PARKING', S / 2, 160); });
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: ft, transparent: true, alphaTest: 0.3 })); fl.rotation.x = -Math.PI / 2; fl.rotation.z = Math.PI / 2; fl.position.set(X(1085) + 1.5, -0.255, aisle); ext.add(fl);
+      ext.add(mesh(boxG(ROAD_X - 5.1 - X(1080), 0.04, 0.32), smat(0xc8302e), (X(1080) + ROAD_X - 5.1) / 2, -0.1, Z(-100) - 0.05, false)); }
+    // utility poles with power lines along the far side of the street (crossarm, three insulators, sagging wires)
+    { const wood = smat(0x6b5038, { roughness: 1 }), wireM = smat(0x1c1e21), px = ROAD_X + 10.2, poles = [];
+      for (let z = YARD.far - 20; z < Z(760); z += 22) { ext.add(mesh(cylG(0.17, 10.5, 10), wood, px, -0.27 + 5.25, z)); ext.add(mesh(boxG(2.6, 0.15, 0.15), wood, px, 9.6, z)); for (const dx of [-1.1, 0, 1.1]) ext.add(mesh(cylG(0.05, 0.18, 8), smat(0x8e959e), px + dx, 9.75, z, false)); poles.push(z); }
+      if (poles[2] !== undefined) ext.add(mesh(cylG(0.38, 0.9, 14), smat(0x8e959e, { metalness: 0.4 }), px + 0.45, 8.2, poles[2]));   // pole-top transformer
+      for (let k = 0; k < poles.length - 1; k++) for (const dx of [-1.1, 0, 1.1]) {
+        const a0 = poles[k], L = poles[k + 1] - a0, n = 5;
+        for (let j = 0; j < n; j++) { const u0 = j / n, u1 = (j + 1) / n, y0 = 9.82 - Math.sin(u0 * Math.PI) * 0.55, y1 = 9.82 - Math.sin(u1 * Math.PI) * 0.55, seg = L / n;
+          const ln = mesh(cylG(0.02, Math.hypot(seg, y1 - y0), 4), wireM, px + dx, (y0 + y1) / 2, a0 + L * (u0 + u1) / 2, false); ln.rotation.x = Math.PI / 2 + Math.atan2(y1 - y0, seg); ext.add(ln); } } }
     // storm drains in the yard
     for (const x of [X(200), X(400), X(600)]) ext.add(mesh(boxG(1.0, 0.02, 0.7), smat(0x2a2d31, { metalness: 0.6 }), x, -0.265, YARD.far - 2));
     bake(ext); }
