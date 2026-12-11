@@ -61,8 +61,10 @@ function boxG(w, h, d) { // plain box (cheap: for small parts)
   return gcache.get(key);
 }
 const mcache = new Map();
+// cache key for material options: textures by id (JSON.stringify of a texture would encode its whole image)
+const matKey = (o) => Object.keys(o).map((k) => { const v = o[k]; return k + ':' + (v && v.isTexture ? 'tex:' + v.uuid : v && typeof v === 'object' ? JSON.stringify(v) : String(v)); }).join('|');
 function smat(color, extra = {}) { // shared (scenery) material
-  const key = color + JSON.stringify(extra);
+  const key = color + matKey(extra);
   if (!mcache.has(key)) mcache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0.04, ...(KRAFT.has(color) && !extra.map ? { map: boardTex(), roughness: 0.9 } : {}), ...extra }));
   return mcache.get(key);
 }
@@ -235,26 +237,32 @@ function bake(root, extraMats) {
   const buckets = new Map(), victims = [];
   root.traverse((o) => {
     if (!o.isMesh || o === root || dynUp(o) || o.children.some(dynDown)) return;
-    const m = o.material;
-    if (Array.isArray(m)) return;
-    const plain = (o.userData.merged && m.vertexColors) || (!m.map && !m.transparent && !m.userData.keep && !(m.emissiveIntensity > 0 && m.emissive && m.emissive.getHex())); // an already-merged part merges again
-    const key = plain ? 'plain' : m.uuid;
-    if (!buckets.has(key)) buckets.set(key, { mat: m, plain, parts: [] });
-    buckets.get(key).parts.push(o); victims.push(o);
+    const add = (m, range) => {
+      const plain = (o.userData.merged && m.vertexColors) || (!m.map && !m.transparent && !m.userData.keep && !(m.emissiveIntensity > 0 && m.emissive && m.emissive.getHex())); // an already-merged part merges again
+      const key = plain ? 'plain' : m.uuid;
+      if (!buckets.has(key)) buckets.set(key, { mat: m, plain, parts: [] });
+      buckets.get(key).parts.push({ o, m, range });
+    };
+    if (Array.isArray(o.material)) { // multi-material box (sheet stacks: side + top): merge each face group with its material
+      if (!o.geometry.groups.length) return;
+      o.geometry.groups.forEach((gr) => add(o.material[gr.materialIndex], gr));
+      o.userData.multi = true;
+    } else add(o.material, null);
+    victims.push(o);
   });
   const rel = new THREE.Matrix4();
   for (const { mat, plain, parts } of buckets.values()) {
-    if (parts.length < 2 && !plain) { continue; }
+    if (parts.length < 2 && !plain && !parts[0].o.userData.multi) { continue; }
     const pos = [], nor = [], uvs = [], col = [];
-    for (const o of parts) {
+    for (const { o, m, range } of parts) {
       let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       rel.multiplyMatrices(inv, o.matrixWorld); g.applyMatrix4(rel);
-      const n = g.attributes.position.count;
-      pos.push(g.attributes.position.array); nor.push(g.attributes.normal.array);
-      uvs.push(g.attributes.uv ? g.attributes.uv.array : new Float32Array(n * 2));
+      const s0 = range ? range.start : 0, n = range ? Math.min(range.count, g.attributes.position.count - s0) : g.attributes.position.count;
+      const sl = (attr, k) => attr ? attr.array.slice(s0 * k, (s0 + n) * k) : new Float32Array(n * k);
+      pos.push(sl(g.attributes.position, 3)); nor.push(sl(g.attributes.normal, 3)); uvs.push(sl(g.attributes.uv, 2));
       if (plain) {
-        if (g.attributes.color) col.push(g.attributes.color.array); // already baked (e.g. a person)
-        else { const c = o.material.color, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } col.push(a); }
+        if (g.attributes.color && g.attributes.color.itemSize === 3) col.push(sl(g.attributes.color, 3)); // already baked (e.g. a person)
+        else { const c = m.color, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } col.push(a); }
       }
       g.dispose();
     }
@@ -266,11 +274,11 @@ function bake(root, extraMats) {
     let material = mat;
     if (plain) { geo.setAttribute('color', new THREE.BufferAttribute(cat(col), 3)); material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.08, map: grimeTex(), roughnessMap: grimeTex() }); if (extraMats) extraMats.push(material); }
     const merged = new THREE.Mesh(geo, material);
-    merged.castShadow = parts.some((p) => p.castShadow); merged.receiveShadow = true; merged.userData.merged = true;
+    merged.castShadow = parts.some((p) => p.o.castShadow); merged.receiveShadow = true; merged.userData.merged = true;
     root.add(merged);
-    parts.forEach((o) => { o.userData.gone = true; });
+    parts.forEach((p) => { p.o.userData.gone = (p.o.userData.gone || 0) + 1; });
   }
-  victims.forEach((o) => { if (o.userData.gone && o.parent) o.parent.remove(o); });
+  victims.forEach((o) => { if (o.userData.gone && (!o.userData.multi || o.userData.gone >= o.geometry.groups.length) && o.parent) o.parent.remove(o); });
 }
 
 const stripMats = new Map();
@@ -401,12 +409,13 @@ export function destroy() {
   three.renderer.dispose();
   three.renderer.domElement.remove();
   three = null;
-  texCache.forEach((t) => t.dispose()); texCache.clear(); mcache.clear(); stripMats.clear(); stripeTex = null; beltTex = null; hmiTex = null; hazTex = null;
+  texCache.forEach((t) => t.dispose()); texCache.clear(); mcache.clear(); stripMats.clear(); stripeTex = null; beltTex = null; hmiTex = null; hazTex = null; carPlateMat = null; cpCache.clear();
 }
 const gcacheHas = (g) => { for (const v of gcache.values()) if (v === g) return true; return false; };
 
 // High quality (ambient occlusion, big shadow map) by default on computers; phones and tablets start on Fast
 const HQ_KEY = 'gwprod_floor_hq';
+const three_pending = [];
 function highQuality() {
   try { const v = localStorage.getItem(HQ_KEY); if (v) return v === '1'; } catch {}
   return matchMedia('(pointer: fine)').matches && innerWidth > 900;
@@ -420,6 +429,7 @@ function build(wrap, focusId) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, hq ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false; // updated by the frame loop: moving shadows refresh every 2nd (High) or 3rd (Fast) frame
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.98;
@@ -427,9 +437,6 @@ function build(wrap, focusId) {
   renderer.domElement.classList.add('floor-canvas');
 
   const scene = new THREE.Scene();
-  { const c = document.createElement('canvas'); c.width = 2; c.height = 256; const x = c.getContext('2d'); const gr = x.createLinearGradient(0, 0, 0, 256);
-    gr.addColorStop(0, '#7fa7d9'); gr.addColorStop(0.55, '#bcd3ec'); gr.addColorStop(1, '#dfe6ee'); x.fillStyle = gr; x.fillRect(0, 0, 2, 256);
-    const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace; scene.background = sky; }
   { // studio backdrop for the model: soft light-grey gradient (replaces the sky)
     const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'); const gr = x.createRadialGradient(256, 200, 40, 256, 256, 420);
     gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.65, '#f3f3f2'); gr.addColorStop(1, '#e4e4e2'); x.fillStyle = gr; x.fillRect(0, 0, 512, 512);
@@ -472,10 +479,11 @@ function build(wrap, focusId) {
   buildTrucks(outside, anims);
   buildLandscape(outside, anims);
   const drill = drillController(anims, scene);
+  { const tId = setTimeout(() => { if (three && three.scene === scene && !NAV.grid) buildNav(scene); }, 5000); three_pending.push(() => clearTimeout(tId)); } // map the walkways in the background so the drill buttons respond instantly
 
   // the reflection map lights everything a little; keep painted parts mostly lit by the sun (colors stay rich), metal reflects fully
   scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if ('envMapIntensity' in m) m.envMapIntensity = m.metalness > 0.5 ? 1 : m.transparent ? 0.9 : 0.35; }); });
-  three = { renderer, scene, camera, controls, raf: 0, ro: null, cleanup: [], machines };
+  three = { renderer, scene, camera, controls, raf: 0, ro: null, cleanup: three_pending.splice(0), machines, view: { w: wrap.clientWidth, h: wrap.clientHeight, dirty: true } };
   // drill buttons
   const banner = $('#flBanner'), btext = $('#flBannerText');
   const setDrill = (mode) => {
@@ -502,9 +510,14 @@ function build(wrap, focusId) {
   $('#flLabels').onclick = (e) => { labelsOn = !labelsOn; e.currentTarget.setAttribute('aria-pressed', String(labelsOn)); chipsEl.style.display = labelsOn ? '' : 'none'; };
   const kpiEl = $('#flKpis'), clockEl = $('#flClock'), vtmp = new THREE.Vector3();
   let hudT = 0;
+  const camKey = new Float32Array(17);
   three.hud = (tt) => {
-    const W = wrap.clientWidth, H = wrap.clientHeight;
-    if (labelsOn) {
+    const W = three.view.w, H = three.view.h;
+    // labels only need placing again when the camera or the canvas size changed
+    const e = camera.matrixWorld.elements; let moved = three.view.dirty || camKey[16] !== (labelsOn ? 1 : 0);
+    for (let i = 0; i < 16; i++) if (Math.abs(camKey[i] - e[i]) > 1e-5) { moved = true; camKey[i] = e[i]; }
+    camKey[16] = labelsOn ? 1 : 0; three.view.dirty = false;
+    if (labelsOn && moved) {
       const compact = zoomNow() < 1.7, placed = [];
       chipsEl.classList.toggle('compact', compact);
       // nearest labels first; a label that would overlap one already placed waits until you zoom in
@@ -524,9 +537,10 @@ function build(wrap, focusId) {
     const ms = [...machines.values()].filter((m) => !['Compressor', 'Baler', 'Wrapper'].includes(m.id));
     const running = ms.filter((m) => STATUS(m) === 'run').length, onSite = PEOPLE.filter((p) => p.g.visible).length;
     const docked = [...DOCKS.values()].filter((d) => d.open > 0.5).length;
-    kpiEl.innerHTML = [['Machines running', `${running}<small>/${ms.length}</small>`, running === ms.length ? 'ok' : running ? 'warn' : 'bad'],
+    const kHtml = [['Machines running', `${running}<small>/${ms.length}</small>`, running === ms.length ? 'ok' : running ? 'warn' : 'bad'],
       ['People on site', String(onSite), ''], ['Forklifts active', EMERG.mode ? '0<small>/3</small>' : '3<small>/3</small>', ''], ['Trailers at doors', `${docked}<small>/12</small>`, '']]
       .map(([k, v, c]) => `<div class="fl-kpi ${c}"><span>${k}</span><b>${v}</b></div>`).join('');
+    if (kHtml !== kpiEl._h) { kpiEl._h = kHtml; kpiEl.innerHTML = kHtml; }
     clockEl.textContent = new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (EMERG.mode ? ' · DRILL IN PROGRESS' : ' · All systems normal');
     clockEl.classList.toggle('alert', !!EMERG.mode);
   };
@@ -603,11 +617,12 @@ function build(wrap, focusId) {
   three.intro = !focusId;
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
-  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
+  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
   // name tags keep about the same size on screen at any zoom
   const tags = [];
   scene.traverse((o) => { if (o.isSprite) { o.userData.base = o.scale.clone(); tags.push(o); } });
   let fitDist = 200, tagZoom = -1;
+  const view = three.view; // canvas size (read once per resize, not every frame)
   const zoomNow = () => fitDist / Math.max(1, camera.position.distanceTo(controls.target));
   const sizeTags = () => {
     const z = Math.round(zoomNow() * 200) / 200;
@@ -671,6 +686,7 @@ function build(wrap, focusId) {
   }
   function size() {
     const w = wrap.clientWidth, h = wrap.clientHeight;
+    view.w = w; view.h = h; view.dirty = true;
     renderer.setSize(w, h, false);
     if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     camera.aspect = w / Math.max(1, h);
@@ -694,14 +710,23 @@ function build(wrap, focusId) {
     const r = el.getBoundingClientRect();
     ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
-    const hit = ray.intersectObjects(pickables, false)[0];
-    return hit ? machines.get(hit.object.userData.mid) : null;
+    if (!boxes) { boxes = []; for (const m of machines.values()) { const b = new THREE.Box3(); m.group.traverse((o) => { if (o.isMesh && o.visible && o !== m.halo) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); } }); boxes.push({ m, b }); } }
+    // nearest box the ray enters, then confirm on that machine's own parts (keeps clicks between machines from picking one)
+    const cand = [];
+    for (const { m, b } of boxes) if (ray.ray.intersectBox(b, hitP)) cand.push({ m, d: hitP.distanceTo(ray.ray.origin) });
+    cand.sort((a, b) => a.d - b.d);
+    for (const { m } of cand.slice(0, 3)) { const parts = byMachine.get(m.id) || []; const hit = ray.intersectObjects(parts, false)[0]; if (hit) return m; }
+    return null;
   }
+  let boxes = null; const hitP = new THREE.Vector3(), byMachine = new Map();
+  for (const o of pickables) { if (!byMachine.has(o.userData.mid)) byMachine.set(o.userData.mid, []); byMachine.get(o.userData.mid).push(o); }
+  let moveEv = null, moveRaf = 0;
   const onMove = (e) => {
-    if (e.pointerType === 'touch') return;
-    const m = pick(e);
-    if (m !== hovered) { hovered = m; el.style.cursor = m ? 'pointer' : ''; }
+    if (e.pointerType === 'touch' || e.buttons) return; // no hover while dragging the view
+    moveEv = e; if (moveRaf) return;
+    moveRaf = requestAnimationFrame(() => { moveRaf = 0; const m = pick(moveEv); if (m !== hovered) { hovered = m; el.style.cursor = m ? 'pointer' : ''; } });
   };
+  three.cleanup.push(() => cancelAnimationFrame(moveRaf));
   const onDown = (e) => { down = { x: e.clientX, y: e.clientY }; };
   const onUp = (e) => {
     if (!down) return;
@@ -789,7 +814,7 @@ function build(wrap, focusId) {
   const tmp = new THREE.Vector3();
   function placeCard() {
     if (!selected || card.classList.contains('hidden')) return;
-    const W = wrap.clientWidth, H = wrap.clientHeight;
+    const W = view.w, H = view.h;
     if (W < 640) { card.classList.add('sheet'); card.style.left = ''; card.style.top = ''; return; }
     card.classList.remove('sheet');
     tmp.copy(selected.anchor).project(camera);
@@ -808,6 +833,21 @@ function build(wrap, focusId) {
   const clock = new THREE.Clock();
   let t = 0;
   const glowCol = new THREE.Color(0x3a63ff), hoverCol = new THREE.Color(0x24357a), none = new THREE.Color(0);
+  // keep it smooth on slower PCs: if frames take too long, draw fewer pixels (and back up again when there's room)
+  let frameN = 0, aT = performance.now(), aN = 0;
+  const prMax = renderer.getPixelRatio(), prMin = Math.min(prMax, 0.75);
+  const adapt = () => {
+    aN++; const now = performance.now(), el2 = now - aT;
+    if (el2 < 2000) return;
+    const fps = (aN * 1000) / el2; aT = now; aN = 0;
+    if (document.hidden) return;
+    let pr = renderer.getPixelRatio();
+    if (fps < 22 && pr <= prMin && composer) { // still too slow at the lowest resolution: drop the ambient-occlusion pass
+      composer.passes.forEach((p) => p.dispose && p.dispose()); composer.dispose(); composer = null; three.composer = null; three.fps = fps; return; }
+    if (fps < 28 && pr > prMin) pr = Math.max(prMin, pr - 0.25); else if (fps > 55 && pr < prMax) pr = Math.min(prMax, pr + 0.25); else return;
+    renderer.setPixelRatio(pr); size(); three.fps = fps;
+  };
+  three.adaptInfo = () => ({ pr: renderer.getPixelRatio(), prMax, fps: three.fps });
   function frame() {
     three.raf = requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05);
@@ -827,7 +867,9 @@ function build(wrap, focusId) {
     for (const w of SHELL) { const c = camera.position; w.visible = w.name === 'n' ? c.z > Z(78) : w.name === 's' ? c.z < Z(698) : w.name === 'w' ? c.x > X(35) : c.x < X(1078); } // cut-away: hide the walls between you and the plant
     controls.update();
     sizeTags();
+    if (++frameN % (hq ? 2 : 3) === 0 || frameN < 4) renderer.shadowMap.needsUpdate = true;
     if (composer) composer.render(); else renderer.render(scene, camera);
+    adapt();
     placeCard();
     if (three.hud) three.hud(t);
   }
@@ -1668,7 +1710,7 @@ const warnTex = () => canvasTex('warnlbl', 128, (x, S) => {
 });
 function detailBoxes(ctx, list) {
   const seam = smat(0x3a3e45, { roughness: 0.7 }), ventM = smat(0x2b2f35, { roughness: 0.6 }), bolt = smat(0x9aa1aa, { metalness: 0.8, roughness: 0.35 });
-  const lbl = new THREE.MeshStandardMaterial({ map: warnTex(), roughness: 0.5 });
+  const lbl = smat(0xffffff, { map: warnTex(), roughness: 0.5 });
   list.forEach(({ o, w, h, d, parent }, i) => {
     if (o.rotation.x || o.rotation.y || o.rotation.z || o.parent !== parent) return;
     const { x, y, z } = o.position, y0 = y - h / 2;
@@ -1716,8 +1758,8 @@ function buildMachines(scene, anims, machines, pickables) {
     const ctx = {
       g: group, anims: mAnims, id, name, th: THEME, ink: 0,
       brand: (name.match(/EMBA|McKinley|Marumatsu|Isowa|Shanghai|Jumbo/i) || [''])[0],
-      m(color, extra) { const k = color + JSON.stringify(extra || {}); if (!mm.has(k)) { const m = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.12, map: enamelTex(), roughnessMap: enamelRough(), ...(KRAFT.has(color) ? { map: boardTex(), roughness: 0.9, roughnessMap: null } : {}), ...(extra || {}) }); mm.set(k, m); mats.push(m); } return mm.get(k); },
-      box(w, h, d, color, x, y, z, r = 0.14, parent = group) { const o = KRAFT.has(color) ? mesh(boxG(w, h, d), stackMats(), x, y + h / 2, z) : mesh(rbox(w, h, d, r), this.m(color), x, y + h / 2, z); parent.add(o); if (h >= 0.9 && Math.max(w, d) >= 1.0 && !KRAFT.has(color)) bigBoxes.push({ o, w, h, d, parent, color }); return o; },
+      m(color, extra) { const k = color + matKey(extra || {}); if (!mm.has(k)) { const m = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.12, ...(KRAFT.has(color) ? { map: boardTex(), roughness: 0.9 } : {}), ...(extra || {}) }); mm.set(k, m); mats.push(m); } return mm.get(k); },
+      box(w, h, d, color, x, y, z, r = 0.14, parent = group) { const o = KRAFT.has(color) ? mesh(stackBox(w, h, d), stackMats(), x, y + h / 2, z) : mesh(rbox(w, h, d, r), this.m(color), x, y + h / 2, z); parent.add(o); if (h >= 0.9 && Math.max(w, d) >= 1.0 && !KRAFT.has(color)) bigBoxes.push({ o, w, h, d, parent, color }); return o; },
       cyl(rad, h, color, x, y, z, seg = 14, parent = group) { const o = mesh(cylG(rad, h, seg), this.m(color), x, y, z); parent.add(o); return o; },
       // plain box (bottom at y): small parts
       pb(w, h, d, color, x, y, z, parent = group) { const o = mesh(boxG(w, h, d), this.m(color), x, y + h / 2, z); o.castShadow = h > 0.35 || w > 0.8 || d > 0.8; parent.add(o); return o; },
@@ -2517,7 +2559,7 @@ function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = f
   const g = new THREE.Group(); scene.add(g);
   const n = personN++;
   const pants = smat(n % 3 ? 0x27324a : 0x3d4350, { roughness: 0.95 }), vestM = smat(vest, { roughness: 0.7 }), skinM = smat(skin, { roughness: 0.6 }), hatM = smat(hat, { roughness: 0.3, metalness: 0.05 });
-  const shirt = smat(SHIRTS[n % SHIRTS.length], { roughness: 0.9 }), boot = smat(0x3b2a1e, { roughness: 0.75 }), refl = smat(0xdfe4ea, { roughness: 0.2, metalness: 0.6, emissive: 0x303030 });
+  const shirt = smat(SHIRTS[n % SHIRTS.length], { roughness: 0.9 }), boot = smat(0x3b2a1e, { roughness: 0.75 }), refl = smat(0xe6eaef, { roughness: 0.3, metalness: 0.5 });
   const glove = smat(n % 2 ? 0x8a6a3a : 0x3a3f46, { roughness: 0.9 }), hair = smat([0x1d1712, 0x3b2a1e, 0x5a4632, 0x121212][n % 4], { roughness: 1 });
   const leg = (s) => { const p = D(new THREE.Group()); p.position.set(0, 1.0, s * 0.11); g.add(p);
     p.add(mesh(capG(0.09, 0.3), pants, 0, -0.24, 0));                                         // thigh
@@ -2547,7 +2589,7 @@ function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = f
   for (const z of [-0.135, 0.135]) { const e = mesh(new THREE.SphereGeometry(0.035, 8, 6), skinM, -0.005, 1.1, z, false); e.scale.set(0.7, 1.2, 0.5); up.add(e); } // ears
   for (const z of [-0.055, 0.055]) { up.add(mesh(new THREE.SphereGeometry(0.022, 8, 6), smat(0xf6f6f2), 0.148, 1.13, z, false)); up.add(mesh(new THREE.SphereGeometry(0.012, 6, 5), smat(0x1a1a1a), 0.166, 1.13, z, false)); up.add(mesh(boxG(0.02, 0.012, 0.05), hair, 0.155, 1.168, z, false)); } // eyes, brows
   up.add(mesh(boxG(0.01, 0.012, 0.07), smat(0x9a5a50), 0.15, 1.035, 0, false));             // mouth
-  if (!office) up.add(mesh(rbox(0.03, 0.045, 0.26, 0.015, true), smat(0xc9dce8, { roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.6 }), 0.178, 1.13, 0, false)); // safety glasses
+  if (!office) up.add(mesh(rbox(0.03, 0.045, 0.26, 0.015, true), smat(0x9fb4c2, { roughness: 0.08, metalness: 0.6 }), 0.178, 1.13, 0, false)); // safety glasses
   if (!bald) {
     up.add(mesh(new THREE.SphereGeometry(0.16, 16, 10, -Math.PI * 0.6, Math.PI * 1.2, 0, Math.PI * 0.62), hair, -0.012, 1.1, 0, false)); // hair at the back and sides, below the hat
     up.add(mesh(hatG(), hatM, 0.01, 1.19, 0));                                                // hard hat shell + brim
@@ -2761,7 +2803,15 @@ const stackTex = () => canvasTex('stack', 256, (x, S, r) => {
   for (let i = 0; i < S; i += 4) { x.fillStyle = `rgba(110,80,45,${0.18 + r() * 0.15})`; x.fillRect(0, i, S, 1); }
   for (let i = 0; i < 30; i++) { x.fillStyle = 'rgba(90,60,30,0.12)'; x.fillRect(0, r() * S, S, 2); }
 });
-const stackMats = () => { const side = smat(C.kraft, { map: stackTex(), roughness: 0.95 }), top = smat(C.kraft, { map: boardTex(), roughness: 0.9 }); return [side, side, top, top, side, side]; };
+const stackMats = () => { const side = smat(C.kraft, { map: stackTex(), roughness: 0.95 }), top = smat(C.kraft, { map: boardTex(), roughness: 0.9 }); return [side, top]; };
+// box for a sheet stack with just two draw groups: the four sides (sheet edges) and top + bottom (board face)
+function stackBox(w, h, d) {
+  const k = `sbox${w}|${h}|${d}`; if (gcache.has(k)) return gcache.get(k);
+  const g = new THREE.BoxGeometry(w, h, d), ix = g.index.array, sides = [], tops = [];
+  for (const gr of g.groups) { const dst = gr.materialIndex === 2 || gr.materialIndex === 3 ? tops : sides; for (let i = gr.start; i < gr.start + gr.count; i++) dst.push(ix[i]); }
+  g.setIndex([...sides, ...tops]); g.clearGroups(); g.addGroup(0, sides.length, 0); g.addGroup(sides.length, tops.length, 1);
+  gcache.set(k, g); return g;
+}
 function forklift(scene) {
   const g = new THREE.Group(); scene.add(g);
   const amber = paint(C.amber), dark = smat(0x2a2d31, { roughness: 0.6 }), steel = smat(0x8e959e, { roughness: 0.4, metalness: 0.7, userData: { keep: true } });
@@ -2834,7 +2884,7 @@ function forklift(scene) {
   for (const z of [0.35, -0.35]) { car.add(mesh(boxG(0.07, 0.5, 0.14), steel, 0.04, 0.25, z)); car.add(mesh(boxG(1.5, 0.06, 0.14), steel, 0.78, 0.03, z)); }
   const load = D(new THREE.Group()); load.position.set(0.85, 0.1, 0); car.add(load);
   pallet(load, 0, 0, 0);
-  const lb = new THREE.Mesh(boxG(1.4, 1.1, 1.3), stackMats()); lb.position.set(0, 0.2 + 0.55, 0); lb.castShadow = true; load.add(lb);
+  const lb = new THREE.Mesh(stackBox(1.4, 1.1, 1.3), stackMats()); lb.position.set(0, 0.2 + 0.55, 0); lb.castShadow = true; load.add(lb);
   for (const xx of [-0.35, 0.35]) load.add(mesh(boxG(0.04, 1.12, 1.32), smat(0x2b3f73), xx, 0.75, 0, false)); // straps
   bake(load); bake(car);
   const wheels = g.children.filter((c) => c.userData.wheel);
@@ -2877,7 +2927,7 @@ function palletObj(parent, h = 1.1) {
   const strap = smat(0x2b3f73, { roughness: 0.5 }), cb = smat(0xcfb58a, { roughness: 0.9 });
   const n = palletN++, bundled = n % 3 !== 0;
   let load;
-  if (!bundled) { load = new THREE.Mesh(boxG(1.4, h, 1.3), stackMats()); load.castShadow = true; load.receiveShadow = true; }
+  if (!bundled) { load = new THREE.Mesh(stackBox(1.4, h, 1.3), stackMats()); load.castShadow = true; load.receiveShadow = true; }
   else { // finished goods: layers of tied bundles of folded boxes, each layer turned the other way, slightly uneven
     load = new THREE.Group(); const r = rng(n * 977 + 13), mats = stackMats(), tie = smat(0xf2f2ee, { roughness: 0.6 });
     const nl = Math.max(2, Math.round(h / 0.2)), lh = h / nl;
@@ -2885,7 +2935,7 @@ function palletObj(parent, h = 1.1) {
       const turn = l % 2, cols = turn ? 3 : 2, rows = turn ? 2 : 3, bw = 1.4 / cols, bd = 1.3 / rows;
       for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
         const bx = -0.7 + bw * (i + 0.5) + (r() - 0.5) * 0.04, bz = -0.65 + bd * (j + 0.5) + (r() - 0.5) * 0.04, by = -h / 2 + lh * (l + 0.5);
-        const bm = new THREE.Mesh(boxG(bw - 0.02, lh - 0.012, bd - 0.02), mats); bm.position.set(bx, by, bz); bm.rotation.y = (r() - 0.5) * 0.03; bm.castShadow = l === nl - 1; bm.receiveShadow = true; load.add(bm);
+        const bm = new THREE.Mesh(stackBox(bw - 0.02, lh - 0.012, bd - 0.02), mats); bm.position.set(bx, by, bz); bm.rotation.y = (r() - 0.5) * 0.03; bm.castShadow = l === nl - 1; bm.receiveShadow = true; load.add(bm);
         for (const t of [-0.25, 0.25]) load.add(mesh(boxG(turn ? 0.025 : bw - 0.0, lh - 0.006, turn ? bd - 0.0 : 0.025), tie, bx + (turn ? t * bw : 0), by, bz + (turn ? 0 : t * bd), false)); // poly ties
       }
     }
@@ -3289,6 +3339,7 @@ function carWheel(r, w, style, mats) {
   return g;
 }
 // body shapes (x forward; lengths in units ≈ meters)
+let carPlateMat = null;
 const CAR_TYPES = {
   sedan: { L: 4.6, W: 0.9, yb: 0.36, nose: 0.78, hood: 0.9, belt: [0.94, 1.0], deck: 0.95, tail: 0.88, ws: 0.95, roofF: 0.02, roofR: -0.9, rw: -1.6, roof: 1.44, r: 0.34, tw: 0.23 },
   suv: { L: 4.75, W: 0.93, yb: 0.48, nose: 0.98, hood: 1.08, belt: [1.12, 1.16], deck: 1.15, tail: 1.1, ws: 1.05, roofF: 0.1, roofR: -2.0, rw: -2.22, roof: 1.78, r: 0.39, tw: 0.26, rails: true },
@@ -3355,8 +3406,8 @@ function car(scene, color, moving = false, kind) {
   g.add(mesh(rbox(0.06, 0.11, W * 1.2, 0.03, true), trim, hl - 0.06, T.yb + 0.06, 0, false));                           // lower intake
   g.add(mesh(boxG(0.02, 0.12, 0.38), smat(0xf4f5f2, { roughness: 0.4 }), hl + 0.0, T.yb + 0.22, 0, false));          // front plate
   g.add(mesh(rbox(0.1, 0.14, W * 1.7, 0.04, true), kind === 'sedan' || kind === 'hatch' ? body : plast, -hl + 0.06, T.yb + 0.04, 0, false)); // rear bumper
-  const pl = canvasTex('plate', 128, (x, S) => { x.fillStyle = '#f5f6f2'; x.fillRect(0, 0, S, S); x.fillStyle = '#b3121b'; x.font = 'italic 18px serif'; x.textAlign = 'center'; x.fillText('California', S / 2, 26); x.fillStyle = '#1b2a6b'; x.font = 'bold 40px Arial'; x.fillText('8GWP' + (color % 997), S / 2, 82); });
-  const rp = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), new THREE.MeshStandardMaterial({ map: pl, roughness: 0.4 })); rp.position.set(-hl - 0.012, T.tail - 0.33, 0); rp.rotation.y = -Math.PI / 2; g.add(rp);
+  const pl = carPlateMat || (carPlateMat = new THREE.MeshStandardMaterial({ roughness: 0.4, map: canvasTex('plate', 128, (x, S) => { x.fillStyle = '#f5f6f2'; x.fillRect(0, 0, S, S); x.fillStyle = '#b3121b'; x.font = 'italic 18px serif'; x.textAlign = 'center'; x.fillText('California', S / 2, 26); x.fillStyle = '#1b2a6b'; x.font = 'bold 40px Arial'; x.fillText('8GWP' + (color % 997), S / 2, 82); }) }));
+  const rp = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), pl); rp.position.set(-hl - 0.012, T.tail - 0.33, 0); rp.rotation.y = -Math.PI / 2; g.add(rp);
   g.add(mesh(boxG(0.04, 0.03, 0.3), tailM, T.roofR - 0.03, T.roof - 0.02, 0, false));                                        // 3rd brake light
   g.add(mesh(cylG(0.04, 0.12, 10), chrome, -hl + 0.02, T.yb + 0.02, -W * 0.55, false).rotateZ(Math.PI / 2));            // exhaust tip
   g.add(mesh(rbox(0.14, 0.06, 0.05, 0.02, true), body, T.roofR + 0.25, T.roof + 0.05, 0, false));                       // shark-fin antenna
