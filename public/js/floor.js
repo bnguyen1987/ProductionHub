@@ -4171,7 +4171,7 @@ function buildTrucks(scene, anims) {
       if (hold > 0) { hold -= dt; return; }
       let g = segs[si];
       if (si === 0 && SHIFT.off && !SHIFT.gap) { tk.g.visible = false; return; }          // plant closed: no deliveries or pickups until the next shift
-      if (si === 0) tk.g.visible = true;
+      if (si === 0) tk.g.visible = false;                                                  // waiting to come in: off the map until it is moving
       if (g.lock) {
         if (g.lock === 'get') { if (yardLock.owner && yardLock.owner !== a) return; yardLock.owner = a; }
         else if (yardLock.owner === a) yardLock.owner = null;
