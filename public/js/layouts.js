@@ -1718,7 +1718,7 @@ async function readLayout(input) {
 
 // ---- the sheet ----
 function sheetHtml(d, selIdx = -1, opt = {}) {
-  if (!opt.H && !opt.print) opt = { ...opt, H: 350 }; // on screen the layout drawing gets the most room
+  if (!opt.H && !opt.print) opt = { ...opt, H: 460 }; // on screen the layout drawing gets the most room
   const b3 = box3dSvg(d, opt.print); // 3D view of the box, its own box under the drawing
   // a die-cut box shown alone that is not much wider than tall leaves the right of the page empty: the notes / detail go there
   // a die-cut box without its printed sheet: the drawing on the left, the notes / detail stacked on the right
@@ -2419,8 +2419,8 @@ function printSheet() {
   let o = { H: 270 }, k = KW;
   const m0 = measure(o);
   // the drawing's height setting does not map 1:1 to its printed height (a to-scale die-cut box grows faster, a wide box
-  // stops growing once it fills the width), so find the tallest setting that still fits, leaving the boxes ~170 px
-  const boxNeed = Math.max(0, 170 - m0.boxes), fits = (H) => measure({ H }).h <= AVAIL - boxNeed;
+  // stops growing once it fills the width), so find the tallest setting that still fits, leaving the boxes ~115 px
+  const boxNeed = Math.max(0, 115 - m0.boxes), fits = (H) => measure({ H }).h <= AVAIL - boxNeed;
   if (fits(150)) {
     let lo = 150, hi = 1100;
     for (let i = 0; i < 10; i++) { const mid = Math.round((lo + hi) / 2); if (fits(mid)) lo = mid; else hi = mid; }
