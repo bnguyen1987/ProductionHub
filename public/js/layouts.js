@@ -580,6 +580,8 @@ export function render(v) {
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('drag'); if (e.dataTransfer.files.length) readLayout([...e.dataTransfer.files]); });
   inp.addEventListener('change', () => { if (inp.files.length) readLayout([...inp.files]); inp.value = ''; });
   view.addEventListener('input', onInput);
+  view.addEventListener('focusin', (e) => { const k = e.target.dataset && e.target.dataset.l; if (k === 'lengthPanels' || k === 'widthPanels') panelSnap = placeSnap(); });
+  view.addEventListener('focusout', (e) => { const k = e.target.dataset && e.target.dataset.l; if (k === 'lengthPanels' || k === 'widthPanels') panelSnap = null; });
   view.addEventListener('change', onInput);
   const mid = () => { const lp = nums(L.lengthPanels), tl = lp.length ? sum(lp) : pin(L.blankL); return isFinite(tl) && tl > 0 ? fx(Math.max(0, tl / 2 - 3)) : '10'; };
   const addItem = (it) => { L.plates.push(it); sel = L.plates.length - 1; undo = null; paintPlates(); update(); };
@@ -953,7 +955,7 @@ function onInput(e) {
     if (k === 'boxWidthPanels' || k === 'boxLengthPanels') L.boxEst = ''; // typed by hand: no longer an estimate
     syncDiePanels(); paintDie(); update(); return;
   }
-  if (t.dataset.l) { L[t.dataset.l] = t.value; if (t.dataset.l === 'widthPanels') paintPP(); update(); return; }
+  if (t.dataset.l) { const k = t.dataset.l; if (k === 'lengthPanels' || k === 'widthPanels') { keepPlace(() => { L[k] = t.value; }); if (L.plates.length) paintPlates(); } else L[k] = t.value; if (k === 'widthPanels') paintPP(); update(); return; }
   const row = t.closest('[data-plate]');
   if (row) {
     const p = L.plates[+row.dataset.plate];
@@ -1036,6 +1038,7 @@ function placementWarnings() {
     if (!sp) return;
     const [a, b] = sp, who = `${itemName(p)} on P${p.panel}`;
     if (hasW(p) && !(isFinite(pin(p.width)) && pin(p.width) > 0)) out.push({ i, msg: `${who} has no width. Fill in Width so the distances are right.` });
+    else if (isEst(p)) out.push({ i, msg: `${who}: the layout sheet didn't give its ${p._estAt && !p._estAt.width ? 'position' : 'size or position'}, so its measurements (marked ≈) are a guess. Type the real Start / Width or drag it into place.` });
     if (a < -tol || b > g.totL + tol) out.push({ i, msg: `${who} runs off the end of the blank.` });
     if (g.tab && g.flap.has(p.panel - 1) && a < g.lp[0] - tol) out.push({ i, msg: `${who} is beside the ${jointName(L).toLowerCase()} tab, where there is no flap.` });
     else if (g.tab && a < g.lp[0] - tol && p.kind !== 'text') out.push({ i, msg: `${who} sits on the ${jointName(L).toLowerCase()} tab.` });
@@ -1311,6 +1314,31 @@ async function cutLogos(files, aiPlates) {
 // ---- edit text right on the sheet ----
 const LABELS = { customer: 'Customer', shipTo: 'Ship to', fileNo: 'File #', plateNo: 'Plate #', design: 'Design no.', ident: 'Ident', style: 'Style', size: 'Size (L × W × D)', board: 'Board / flute',
   blank: 'Blank size (width x length)',  print: 'Print / ink', routing: 'Routing', view: 'View', origDate: 'Original date', revDate: 'Revision date', sales: 'Sales', designer: 'Designer', approved: 'Approved by' };
+// Changing a panel size must not move the print off its measurements: each item keeps its distance from the score on its
+// left (length panels) and its distance from the top score of its row (width panels), in inches.
+function placeSnap() {
+  const g0 = geom();
+  return { nL: g0.lp.length, nRows: g0.rows.length, items: L.plates.map((p) => {
+    const st = pin(p.start), k = isFinite(st) ? g0.scores.findIndex((x, j) => j < g0.scores.length - 1 && st >= x - 1e-6 && st < g0.scores[j + 1] - 1e-6) : -1;
+    const row = g0.rows[p.panel - 1];
+    return { p, start: p.start, dy: p.dy, est: p._estAt ? p._estAt.start : undefined, k, off: k >= 0 ? st - g0.scores[k] : null, cIn: row > 0 ? (0.5 + (+p.dy || 0)) * row : null };
+  }) };
+}
+// put every item back at its measurements from the snapshot (panel count changed while typing: back where it was)
+function applySnap(snap) {
+  const g1 = geom(), sameL = snap.nL === g1.lp.length && g1.lp.length > 0, sameW = snap.nRows === g1.rows.length;
+  snap.items.forEach((o) => {
+    const p = o.p; if (!L.plates.includes(p)) return;
+    p.start = sameL && o.k >= 0 && g1.scores[o.k] !== undefined ? f(Math.round((g1.scores[o.k] + o.off) * 16) / 16) : o.start;
+    if (p._estAt && o.est === o.start) p._estAt.start = p.start; // still an estimate: keep it marked
+    const row = g1.rows[p.panel - 1];
+    p.dy = sameW && o.cIn != null && row > 0 && (+o.dy || 0) !== 0 ? Math.round(Math.max(-0.5, Math.min(0.5, o.cIn / row - 0.5)) * 10000) / 10000 : o.dy;
+  });
+}
+let panelSnap = null; // taken when a panel-size box gets focus, so every keystroke works from the sizes before the edit
+function keepPlace(change) { const snap = panelSnap || placeSnap(); change(); applySnap(snap); }
+// an item whose position / size came from a guess (the layout sheet did not give it) and has not been changed since
+const isEst = (p) => !!(p && p._estAt && p.start === p._estAt.start && String(p.width || '') === String(p._estAt.width || ''));
 const panelList = (k) => String(L[k === 'lp' ? 'lengthPanels' : 'widthPanels'] || '').split(/[,;|]+/).map((x) => x.trim()).filter(Boolean);
 function editValue(key) {
   if (key === 'blank') return L.blankW || L.blankL ? `${show(L.blankW)} x ${show(L.blankL)}` : '';
@@ -1336,7 +1364,7 @@ function setValue(key, v) {
     const arr = panelList(k), n = inOf(v);
     if (!(n > 0) || !arr.length) return;
     arr[+i] = fx(Math.round(n * 16) / 16);
-    L[k === 'lp' ? 'lengthPanels' : 'widthPanels'] = arr.join(', ');
+    keepPlace(() => { L[k === 'lp' ? 'lengthPanels' : 'widthPanels'] = arr.join(', '); });
     return;
   }
   if (k === 'notes' || k === 'changes') {
@@ -1543,9 +1571,12 @@ async function readLayout(input) {
     const plates = arr(r.plates).map((p, k) => {
       const lpN = parseInt(p.length_panel, 10), seg = lpN >= 1 && lpN <= lp.length ? lp[lpN - 1] : 0;
       const wIn = isFinite(+p.width_in) && +p.width_in > 0 ? +p.width_in : seg ? Math.min(seg * 0.6, 12) : 0;
+      const wGiven = isFinite(+p.width_in) && +p.width_in > 0, posGiven = (p.offset_in !== null && p.offset_in !== undefined && isFinite(+p.offset_in)) || (p.start_in !== null && p.start_in !== undefined && isFinite(+p.start_in));
+      const st0 = startOf(p, wIn || 10), w0 = wIn ? fx(wIn) : '';
       return {
-        panel: Math.max(1, parseInt(p.panel, 10) || 1), start: startOf(p, wIn || 10),
-        width: wIn ? fx(wIn) : '', plen: isFinite(+p.height_in) && +p.height_in > 0 ? fx(+p.height_in) : '', text: str(p.text), ...turnOf(p), kind: 'plate', _ai: k, ink: inkCode(p.ink),
+        ...(!wGiven || !posGiven ? { _estAt: { start: st0, width: w0 } } : {}),
+        panel: Math.max(1, parseInt(p.panel, 10) || 1), start: st0,
+        width: w0, plen: isFinite(+p.height_in) && +p.height_in > 0 ? fx(+p.height_in) : '', text: str(p.text), ...turnOf(p), kind: 'plate', _ai: k, ink: inkCode(p.ink),
         _dx: p.die_x_in !== null && isFinite(+p.die_x_in) ? +p.die_x_in : null, _dy: p.die_y_in !== null && isFinite(+p.die_y_in) ? +p.die_y_in : null,
       };
     });
@@ -2240,11 +2271,11 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       }
       // start past the previous plate's Length dimension when there is room, else at the plate edge itself
       const xs = X(a) + (fromPlate && p.xa - (X(a) + prevDim) >= 8 ? prevDim : 0);
-      if (gap > 0.01 && !hidSide(p, 'left')) gapMark(o, xs, p.xa, y, q(gap), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, p.vdim ? p.xa - 12 : null, placed, botY);
+      if (gap > 0.01 && !hidSide(p, 'left')) gapMark(o, xs, p.xa, y, (isEst(p) ? '≈' : '') + q(gap), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, p.vdim ? p.xa - 12 : null, placed, botY);
       prevEnd = Math.max(prevEnd ?? -Infinity, p.e); prevDim = p.dimR || 0; prev = p;
       // gap to the next score, when that score comes before the next plate
       const next = row.slice(k + 1).find((n) => n.s >= p.e - 1e-6), scR = scores.find((s) => s >= p.e - 1e-6) ?? totL;
-      if ((!next || scR <= next.s + 1e-6) && scR - p.e > 0.01 && p.kind !== 'hole' && !hidSide(p, 'right')) { /* a hand hole is measured from the left only */ gapMark(o, X(scR) - p.xb >= 8 ? p.xb : X(scR) - (p.xb - (p.dimR || 0)) >= 4 ? p.xb - (p.dimR || 0) : Math.min(X(p.e), X(scR) - 2), X(scR), y, q(scR - p.e), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, null, placed, botY); prevEnd = scR; prevDim = 0; }
+      if ((!next || scR <= next.s + 1e-6) && scR - p.e > 0.01 && p.kind !== 'hole' && !hidSide(p, 'right')) { /* a hand hole is measured from the left only */ gapMark(o, X(scR) - p.xb >= 8 ? p.xb : X(scR) - (p.xb - (p.dimR || 0)) >= 4 ? p.xb - (p.dimR || 0) : Math.min(X(p.e), X(scR) - 2), X(scR), y, (isEst(p) ? '≈' : '') + q(scR - p.e), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, null, placed, botY); prevEnd = scR; prevDim = 0; }
     });
   }
 
