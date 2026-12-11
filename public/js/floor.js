@@ -1098,6 +1098,9 @@ function buildPlant(scene, anims) {
   for (const py of [105, 123, 141]) F.picnic(X(726), Z(py), 2.4);
   F.counter(X(726), Z(81.1) + 0.45, 0, 3.2, true); // light-blue cabinet + microwave against the north wall, under the clock
   F.waterCooler(X(708), Z(97));
+  // on the plant-floor side of the office block's west wall: two vending machines, and two water dispensers past the opening
+  F.vending(X(890) - 0.72, Z(186), -Math.PI / 2, 0); F.vending(X(890) - 0.72, Z(200), -Math.PI / 2, 1);
+  F.waterCooler(X(890) - 0.42, Z(236), -Math.PI / 2); F.waterCooler(X(890) - 0.42, Z(243), -Math.PI / 2);
   // offices: a full workstation each (desk, two screens, chair, phone, papers, PC, bin) with a filing cabinet and a plant;
   // the desk faces north (screens at the back edge)
   const desks = [[1048, 168], [1048, 222], [868, 102], [918, 275], [975, 275], [918, 348], [1000, 345], [1045, 345]];
@@ -1150,7 +1153,6 @@ function buildPlant(scene, anims) {
   F.workstation(X(538), Z(98), 11, true);
   // reception desk in the hall: tall counter with a screen, waiting chairs, plants
   F.plant(X(1010), Z(160), 3);
-  for (let i = 0; i < 3; i++) F.chair(X(965) + i * 0.8, Z(205), Math.PI, 0x5b6b8a);
   // curved front room: conference table, 8 office chairs, TV on the wall
   F.workstation(X(1024.4), Z(122), 16, false, { rot: Math.PI / 2, w: 3.6, L: 'left', Llen: 1.9, person: true }); // L desk: long side against the partition, return along the south end; faces west
   F.workstation(X(984), Z(145), 17, false, { rot: Math.PI, person: true }); // person on the north side, faces south
@@ -1177,10 +1179,69 @@ function buildPlant(scene, anims) {
     for (let i = 0; i < n; i++) g.add(mesh(rbox(w, 0.3 * (i + 1), dz, 0.04), smat(i % 2 ? 0xd5dbe5 : 0xe3e7ee), (X(sx0) + X(sx1)) / 2, 0.15 * (i + 1), Z(sz0) - dz * (i + 0.5)));
     g.add(mesh(rbox(0.12, 0.12, Z(sz0) - Z(sz1), 0.04), smat(C.frame), X(OF(297, 0)[0]), 3.0, (Z(sz0) + Z(sz1)) / 2)); }
   // restrooms: a stall with a door and toilet, a sink on a vanity with a mirror
-  for (const [ax, ay] of [[347, 638], [470, 638], [347, 726], [470, 726]]) { const [a, b] = OF(ax, ay); F.restroom(X(a), Z(b)); }
+  // four single-person restrooms: tiled floor, toilet (tank on the back wall), grab bars, sink vanity with mirror,
+  // paper towel dispenser, hand dryer, trash can, and a MEN / WOMEN sign by each door
+  { const por = smat(0xf6f7f8, { roughness: 0.15, metalness: 0.05 }), chrome = smat(0xd9dee6, { roughness: 0.15, metalness: 0.9 }), dark = smat(0x2a2d31);
+    const tile = canvasTex('rrtile', 128, (x, S) => { x.fillStyle = '#d9dcdf'; x.fillRect(0, 0, S, S); x.strokeStyle = '#b7bbc0'; x.lineWidth = 2; for (let i = 0; i <= S; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.moveTo(0, i); x.lineTo(S, i); x.stroke(); } });
+    const room = (px0, px1, py0, py1, toilet, sink, sign, sx, sy) => {
+      const x0 = X(px0) + 0.15, x1 = X(px1) - 0.15, z0 = Z(py0) + 0.15, z1 = Z(py1) - 0.15;
+      const fl = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(x1 - x0, z1 - z0), 0.8), smat(0xffffff, { map: tile, roughness: 0.3 })); fl.rotation.x = -Math.PI / 2; fl.position.set((x0 + x1) / 2, 0.014, (z0 + z1) / 2); fl.receiveShadow = true; g.add(fl);
+      // toilet on the toilet wall ('e' or 'w'), centred on it; the toilet faces into the room
+      const tw = toilet === 'e' ? 1 : -1, tx = tw > 0 ? x1 : x0, tz = (z0 + z1) / 2, q = new THREE.Group(); q.position.set(tx, 0, tz); q.rotation.y = tw > 0 ? -Math.PI / 2 : Math.PI / 2; g.add(q); // local +z = into the room
+      q.add(mesh(rbox(0.5, 0.42, 0.2, 0.05, true), por, 0, 0.62, 0.12));                    // tank
+      q.add(mesh(rbox(0.52, 0.05, 0.22, 0.02, true), por, 0, 0.85, 0.12, false));           // tank lid
+      q.add(mesh(cylG(0.13, 0.36, 14), por, 0, 0.18, 0.4));                                 // pedestal
+      const bowl = mesh(new THREE.SphereGeometry(0.22, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), por, 0, 0.38, 0.45); bowl.rotation.x = Math.PI; bowl.scale.set(0.9, 0.7, 1.15); q.add(bowl);
+      const seat = mesh(new THREE.TorusGeometry(0.17, 0.035, 8, 20), por, 0, 0.42, 0.45, false); seat.rotation.x = Math.PI / 2; seat.scale.set(0.95, 1.2, 1); q.add(seat);
+      const lid = mesh(rbox(0.38, 0.03, 0.45, 0.12, true), por, 0, 0.62, 0.25, false); lid.rotation.x = -1.35; q.add(lid); // lid up
+      q.add(mesh(boxG(0.04, 0.04, 0.9), chrome, 0.55, 0.85, 0.45, false));                   // grab bar on the side wall would be ideal; bar beside the toilet
+      q.add(mesh(boxG(0.7, 0.04, 0.04), chrome, 0, 0.95, 0.03, false));                      // grab bar behind
+      q.add(mesh(cylG(0.08, 0.12, 12), chrome, -0.45, 0.7, 0.25, false).rotateZ(Math.PI / 2)); // toilet paper
+      // sink vanity on the sink wall ('n' or 's'), towards the door end; mirror above, towels and dryer beside
+      const sw = sink === 's' ? 1 : -1, vz = sw > 0 ? z1 : z0, vx = sx, v = new THREE.Group(); v.position.set(vx, 0, vz); v.rotation.y = sw > 0 ? Math.PI : 0; g.add(v); // local +z = into the room
+      v.add(mesh(rbox(0.9, 0.82, 0.5, 0.03, true), smat(0x6b7a8f, { roughness: 0.5 }), 0, 0.41, 0.25));
+      v.add(mesh(rbox(0.95, 0.05, 0.55, 0.02, true), smat(0xd8d2c6, { roughness: 0.2 }), 0, 0.84, 0.27));
+      const basin = mesh(new THREE.SphereGeometry(0.18, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), por, 0, 0.87, 0.28, false); basin.rotation.x = Math.PI; basin.scale.set(1, 0.4, 0.8); v.add(basin);
+      v.add(mesh(cylG(0.02, 0.18, 8), chrome, 0, 0.95, 0.08, false)); v.add(mesh(boxG(0.03, 0.03, 0.14), chrome, 0, 1.03, 0.14, false)); // faucet
+      v.add(mesh(boxG(0.75, 0.65, 0.02), smat(0xbfd3e0, { metalness: 0.9, roughness: 0.05 }), 0, 1.5, 0.02, false));      // mirror
+      v.add(mesh(boxG(0.3, 0.38, 0.12), smat(0xf2f2f0), 0.75, 1.35, 0.07, false));                                         // paper towel dispenser
+      v.add(mesh(rbox(0.25, 0.3, 0.15, 0.04, true), chrome, -0.75, 1.15, 0.08, false));                                     // hand dryer
+      v.add(mesh(cylG(0.17, 0.5, 14), dark, 0.8, 0.25, 0.25));                                                               // trash can
+      v.add(mesh(boxG(0.12, 0.2, 0.08), smat(0xf2f2f0), -0.3, 1.15, 0.04, false));                                          // soap
+      // sign by the door
+      const st = canvasTex('rr' + sign, 64, (x, S) => { x.fillStyle = sign === 'W' ? '#7a2a6b' : '#1f4f9c'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.beginPath(); x.arc(S / 2, 16, 7, 0, 7); x.fill();
+        if (sign === 'W') { x.beginPath(); x.moveTo(S / 2, 24); x.lineTo(S / 2 + 12, 46); x.lineTo(S / 2 - 12, 46); x.fill(); } else x.fillRect(S / 2 - 8, 25, 16, 21);
+        x.fillRect(S / 2 - 6, 46, 4, 12); x.fillRect(S / 2 + 2, 46, 4, 12); });
+      const sp = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshStandardMaterial({ map: st })); sp.position.set(X(sy[0]), 1.6, Z(sy[1])); sp.rotation.y = sy[2]; g.add(sp);
+    };
+    // drawing px: west rooms x 909–948, east rooms x 948–1002; north row y 193–222, south row y 222–252
+    room(908.9, 947.7, 192.9, 222.3, 'e', 'n', 'M', X(920), [907.2, 214, -Math.PI / 2]);
+    room(947.7, 1001.8, 192.9, 222.3, 'w', 's', 'W', X(980), [1003.5, 205, Math.PI / 2]);
+    room(908.9, 947.7, 222.3, 252.1, 'e', 's', 'W', X(920), [907.2, 229, -Math.PI / 2]);
+    room(947.7, 993.4, 222.3, 252.1, 'w', 'n', 'M', X(972), [1003.5, 236, Math.PI / 2]);
+  }
   // lunch room fridge moved into the furniture above
-  // die cutting materials: rolls of rule and rubber
-  for (let i = 0; i < 4; i++) { const r = mesh(cylG(0.55, 1.8, 12), smat(i % 2 ? C.frame : C.red), X(1045 + (i % 2) * 18), 0.55, Z(462 + Math.floor(i / 2) * 28)); r.rotation.z = Math.PI / 2; g.add(r); }
+  // cage south of the Design room: steel shelving units loaded with supplies (boxes, bins, coils of steel rule, rubber, cans)
+  { const steel = smat(0x9aa1aa, { metalness: 0.6, roughness: 0.4 }), deck = smat(0xb9bec6, { metalness: 0.5, roughness: 0.45 });
+    const binC = [0x1f6fd1, 0xc0392b, 0xf0a020, 0x2b8a3e, 0x5d636b];
+    const unit = (x, z, rot, k) => {
+      const q = new THREE.Group(); q.position.set(x, 0, z); q.rotation.y = rot; g.add(q); const L = 2.4, Dd = 0.9, H = 2.2;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) q.add(mesh(boxG(0.05, H, 0.05), steel, sx * (L / 2 - 0.03), H / 2, sz * (Dd / 2 - 0.03)));
+      for (let lv = 0; lv < 5; lv++) { const y = 0.12 + lv * 0.5; q.add(mesh(boxG(L, 0.03, Dd), deck, 0, y, 0));
+        if (lv === 4) continue;
+        let px = -L / 2 + 0.1, j = 0;
+        while (px < L / 2 - 0.35) { const t = (j + lv * 3 + k * 5) % 6, sp = 0.02;
+          if (t === 0 || t === 3) { const w = 0.5 + (j % 2) * 0.15, h = 0.28 + ((j + lv) % 3) * 0.05; q.add(mesh(boxG(w, h, 0.6), smat(t ? C.kraft2 : C.kraft), px + w / 2, y + 0.015 + h / 2, 0.02)); px += w + sp; } // cartons
+          else if (t === 1) { for (let b = 0; b < 2; b++) { q.add(mesh(boxG(0.3, 0.22, 0.5), smat(binC[(j + lv + b) % 5], { roughness: 0.5 }), px + 0.15 + b * 0.32, y + 0.125, 0.05)); } px += 0.66; } // parts bins
+          else if (t === 2) { const c = mesh(new THREE.TorusGeometry(0.18, 0.06, 8, 18), smat(0xc7ccd3, { metalness: 0.8, roughness: 0.3 }), px + 0.25, y + 0.08, 0); c.rotation.x = Math.PI / 2; q.add(c); q.add(mesh(cylG(0.08, 0.1, 10), smat(0x5d636b), px + 0.25, y + 0.07, 0, false)); px += 0.52; } // coil of steel rule
+          else if (t === 4) { const r = mesh(cylG(0.13, 0.7, 14), smat(j % 2 ? 0xd8452e : 0x2a2d31, { roughness: 0.8 }), px + 0.17, y + 0.15, 0); r.rotation.x = Math.PI / 2; q.add(r); px += 0.36; } // roll of die rubber
+          else { for (let c2 = 0; c2 < 4; c2++) q.add(mesh(cylG(0.035, 0.2, 8), smat([0xf2c200, 0x1f6fd1, 0xc0392b, 0xffffff][c2]), px + 0.05 + c2 * 0.08, y + 0.115, 0.15 - (c2 % 2) * 0.1, false)); px += 0.38; } // spray cans
+          j++; }
+      }
+      q.add(mesh(boxG(0.35, 0.18, 0.01), smat(0xffffff, { map: rackLabelTex(20 + k) }), 0, 2.05, Dd / 2 + 0.01, false));
+    };
+    unit(X(1075.5) - 0.5, Z(470), -Math.PI / 2, 0); unit(X(1075.5) - 0.5, Z(497), -Math.PI / 2, 1); unit(X(1050), Z(451.5) + 0.5, 0, 2);
+  }
 
   // silos / tanks (top-left circles)
   [[55, 92], [86, 92]].forEach(([a, b]) => { g.add(mesh(cylG(1.25, 3.4, 20), smat(C.body2), X(a), 1.7, Z(b))); g.add(mesh(cylG(1.3, 0.2, 20), smat(C.line), X(a), 3.45, Z(b))); });
@@ -1765,7 +1826,7 @@ function furnishKit(g, anims, scene) {
         B(q, 0.35, 0.5, 0.35, M.black, 0, 1.06, -0.1); Cy(q, 0.09, 0.2, smat(0x3b2a1e, { roughness: 0.1 }), 0, 1.12, 0.05, 12); } // coffee maker + pot
     },
     fridge(x, z, rot) { const q = grp(x, z, rot); B(q, 1.0, 2.4, 0.95, smat(0xdfe3e8, { roughness: 0.2, metalness: 0.6 }), 0, 0, 0); B(q, 1.0, 0.02, 0.02, M.black, 0, 1.55, 0.48, false); for (const y of [1.0, 1.85]) B(q, 0.04, 0.5, 0.05, M.chrome, 0.4, y, 0.5, false); },
-    waterCooler(x, z) { const q = grp(x, z, 0); B(q, 0.45, 1.05, 0.45, M.white, 0, 0, 0); Cy(q, 0.18, 0.55, smat(0x6fa8dc, { transparent: true, opacity: 0.6, roughness: 0.05 }), 0, 1.05, 0, 16); B(q, 0.06, 0.06, 0.04, smat(0x1f6fd1), -0.08, 0.8, 0.24, false); B(q, 0.06, 0.06, 0.04, M.red, 0.08, 0.8, 0.24, false); },
+    waterCooler(x, z, rot = 0) { const q = grp(x, z, rot); B(q, 0.45, 1.05, 0.45, M.white, 0, 0, 0); Cy(q, 0.18, 0.55, smat(0x6fa8dc, { transparent: true, opacity: 0.6, roughness: 0.05 }), 0, 1.05, 0, 16); B(q, 0.06, 0.06, 0.04, smat(0x1f6fd1), -0.08, 0.8, 0.24, false); B(q, 0.06, 0.06, 0.04, M.red, 0.08, 0.8, 0.24, false); },
     reception(x, z) {
       const q = grp(x, z, 0); B(q, 3.4, 1.4, 0.3, M.white, 0, 0, 0.35); B(q, 3.6, 0.06, 0.55, smat(0x2f5597, { roughness: 0.3 }), 0, 1.4, 0.3);
       B(q, 3.2, 0.06, 0.9, M.lam, 0, 1.0, -0.2); B(q, 3.4, 0.25, 0.04, smat(0xd8d2c6), 0, 0.5, 0.52, false);
