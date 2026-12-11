@@ -4092,13 +4092,11 @@ function buildTrucks(scene, anims) {
       ext.add(mesh(cylG(0.25, 0.9, 16), red, hx, -0.27 + 0.45, hz)); ext.add(mesh(new THREE.SphereGeometry(0.27, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), red, hx, 0.63 - 0.27 + 0.02, hz));
       for (const r of [0, Math.PI / 2, Math.PI]) { const n = mesh(cylG(0.09, 0.2, 10), red, hx + Math.cos(r) * 0.3, 0.6 - 0.27, hz + Math.sin(r) * 0.3); n.rotation.z = Math.PI / 2; n.rotation.y = -r; ext.add(n); } }
     for (const [k, col] of [[0, 0x2a2d31], [1, 0x1f5fbf]]) ext.add(mesh(cylG(0.4, 1.1, 16), smat(col, { roughness: 0.6 }), X(1090) + k * 1.0, -0.27 + 0.55, Z(70)));
-    // chain-link fence along the north edge of the lot
+    // north edge of the lot: the neighbour's building wall (fence material kept for the yard gate)
     { const ft = canvasTex('fence', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#a7adb5'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, 0); x.lineTo(S, S); x.moveTo(S, 0); x.lineTo(0, S); x.stroke(); }, true);
       const fm = new THREE.MeshStandardMaterial({ map: ft, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 });
       const fx0 = X(-110), fx1 = ROAD_X - 5.5, fz = Z(-250) + 0.6, fh = 2.6;
-      { const fg = worldUV(new THREE.PlaneGeometry(fx1 - fx0, fh), 0.5); const fence = new THREE.Mesh(fg, fm); fence.position.set((fx0 + fx1) / 2, -0.27 + fh / 2, fz); ext.add(fence); }
-      for (let x = fx0; x <= fx1; x += 3) ext.add(mesh(cylG(0.05, fh + 0.1, 8), pole, x, -0.27 + fh / 2, fz));
-      ext.add(mesh(boxG(fx1 - fx0, 0.06, 0.06), pole, (fx0 + fx1) / 2, -0.27 + fh, fz));
+      /* (the long fence is gone: the neighbour's building wall is the edge of the lot) */
       // chain-link fence and rolling gate carrying on from the end of the dock-yard wall to the north fence (truck yard | parking lot).
       // The gate rolls back along the wall to open whenever a truck or car comes up to it, then rolls shut.
       const wx = X(737), zw = Z(-100), zg = nRow + 2.4, GL = zw - zg, frm = smat(0x9aa1aa, { metalness: 0.7, roughness: 0.35 });
@@ -4162,7 +4160,7 @@ function buildTrucks(scene, anims) {
     }
     // next-door building across the lot (as on the aerial map): a big tilt-up warehouse whose long wall faces our lot just past
     // the fence; it is cut off at the edge of the model like the rest of the diorama. White roof with skylights and roof units.
-    { const nz0 = Z(-250) - 2.6, nz1 = YARD.far - 46 + 0.4, nx0 = X(-118), nx1 = ROAD_X - 7, h = 6.2, zc = (nz0 + nz1) / 2, xc = (nx0 + nx1) / 2;
+    { const nz0 = Z(-250) + 0.6, nz1 = YARD.far - 46 + 0.4, nx0 = X(-118), nx1 = ROAD_X - 7, h = 6.2, zc = (nz0 + nz1) / 2, xc = (nx0 + nx1) / 2;
       const wallM = smat(0xe2ddd2, { map: concreteTex(), roughness: 0.85 }), roofM = smat(0xf1f1ee, { roughness: 0.7 });
       ext.add(mesh(boxG(nx1 - nx0, h, nz0 - nz1), wallM, xc, -0.27 + h / 2, zc));
       ext.add(mesh(boxG(nx1 - nx0 + 0.25, 0.08, nz0 - nz1 + 0.1), roofM, xc, -0.27 + h + 0.04, zc, false));                       // roof membrane
@@ -4174,7 +4172,6 @@ function buildTrucks(scene, anims) {
       for (let x = nx0 + 20; x < nx0 + 40; x += 3.2) ext.add(mesh(boxG(2.2, 1.0, 0.04), smat(0x2a3540, { roughness: 0.1, metalness: 0.4 }), x, -0.27 + 2.6, nz0 + 0.03, false)); // office windows
       for (let x = nx0 + 6; x < nx1 - 4; x += 9) for (let z = nz1 + 4; z < nz0 - 2; z += 7) ext.add(mesh(boxG(1.6, 0.25, 1.0), smat(0xdfe8f0, { roughness: 0.2, metalness: 0.2 }), x, -0.27 + h + 0.2, z, false)); // skylights
       for (let k = 0; k < 6; k++) { const x = nx0 + 14 + k * 18, z = zc + (k % 2 ? 3 : -3); ext.add(mesh(boxG(2.4, 1.2, 1.8), smat(0xb9bec6, { metalness: 0.4, roughness: 0.5 }), x, -0.27 + h + 0.7, z)); ext.add(mesh(cylG(0.45, 0.1, 14), smat(0x5d636b), x + 0.5, -0.27 + h + 1.35, z, false)); } // roof units with fans
-      for (let x = nx0 + 3; x < nx1 - 2; x += 2.9) { ext.add(mesh(boxG(0.12, 0.02, 4.0), smat(0xf4f4f0), x, -0.255, nz0 + 2.0 + 0.3, false)); } // their parking stalls along the wall
     }
     // oil stains and asphalt patches in the parking spots and the yard
     { const st = canvasTex('oil', 128, (x, S) => { x.clearRect(0, 0, S, S); const gr = x.createRadialGradient(S / 2, S / 2, 4, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(20,20,22,0.55)'); gr.addColorStop(0.6, 'rgba(20,20,22,0.25)'); gr.addColorStop(1, 'rgba(20,20,22,0)'); x.fillStyle = gr; x.beginPath(); x.ellipse(S / 2, S / 2, S / 2, S / 2.6, 0.4, 0, Math.PI * 2); x.fill(); });
