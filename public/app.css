@@ -351,6 +351,8 @@ details.fold[open]{padding-bottom:16px}
 .floor-kv dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 .floor-card-notes{margin:10px 0 0;font-size:12.5px;line-height:1.45;color:#3c4660}
 .floor-card-empty{margin:0;font-size:13.5px;color:#3c4660}
+.floor-card-live { margin: 6px 0 8px; padding: 8px 10px; border-radius: 8px; background: #fdecea; color: #8a1c14; font-size: 13px; line-height: 1.35; }
+.floor-card-live small { color: #8a4a44; }
 .floor-card-link{display:inline-block;margin-top:12px;font-weight:700;font-size:13.5px;color:#2b45d6;text-decoration:none}
 .floor-card.sheet{left:10px!important;right:10px;bottom:10px;top:auto!important;width:auto;max-height:52%}
 @media (max-width:640px){.floor-wrap{min-height:520px;height:calc(100dvh - 210px)} .floor-hint{font-size:11.5px}}

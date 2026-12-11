@@ -517,7 +517,7 @@ function build(wrap, focusId) {
   };
   $('#flFire').onclick = () => setDrill('fire'); $('#flLock').onclick = () => setDrill('lock'); $('#flEnd').onclick = () => setDrill(null);
   // ---- presentation overlay: machine status labels, live counts, clock ----
-  const STATUS = (m) => (EMERG.mode || SHIFT.off || OFF.has(m.id) ? 'stop' : 'run'); // simulated: the Isowa and the Mini FFG are switched off
+  const STATUS = (m) => (EMERG.mode || SHIFT.off || OFF.has(m.id) || LIVE.get(m.id)?.st === 'stop' ? 'stop' : LIVE.get(m.id)?.st === 'maint' ? 'maint' : 'run'); // simulated: the Isowa and the Mini FFG are switched off
   const SLBL = { run: 'Running', maint: 'Maintenance', stop: 'Stopped' };
   const chipsEl = $('#flChips'), chips = [];
   for (const m of machines.values()) {
@@ -640,7 +640,7 @@ function build(wrap, focusId) {
   three.intro = !focusId;
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
-  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.SHIFT = SHIFT; three.OFFICE = OFFICE; three.VEHICLES = VEHICLES; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
+  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.SHIFT = SHIFT; three.OFFICE = OFFICE; three.VEHICLES = VEHICLES; three.LIVE = LIVE; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
   // name tags keep about the same size on screen at any zoom
   const tags = [];
   scene.traverse((o) => { if (o.isSprite) { o.userData.base = o.scale.clone(); tags.push(o); } });
@@ -801,6 +801,19 @@ function build(wrap, focusId) {
 
   let saved = {};
   api('/api/specs').then((d) => { saved = d.machines || {}; if (selected) fillCard(selected); }).catch(() => {});
+  // machine status from the latest Shift Handoff (Down / Idle → Stopped, Issue → Maintenance); checked again every 5 minutes
+  const loadLive = () => api('/api/handoff?limit=1').then((d) => {
+    LIVE.clear(); const e = (d.entries || [])[0]; if (!e) return;
+    if (Date.now() - Date.parse(e.savedAt || e.date) > 36 * 3600e3) return;                 // older than a day and a half: ignore it
+    const nm = (v) => String(v || '').toLowerCase().replace(/[″”“]/g, '"').replace(/\s+/g, ' ').trim();
+    for (const mm of e.machines || []) { const want = nm(mm.machine), all = [...machines.values()];
+      const m = all.find((x) => nm(x.name) === want) || all.find((x) => { const a = nm(x.name).split(' '), b = want.split(' '); return a[0] === b[0] && b.slice(1).some((w) => w.length > 3 && a.includes(w)); });
+      if (!m) continue;
+      const st = mm.status === 'Down' || mm.status === 'Idle' ? 'stop' : mm.status === 'Issue' ? 'maint' : null;
+      if (st) LIVE.set(m.id, { st, status: mm.status, note: mm.note, shift: e.shift, sup: e.supervisor, date: e.date }); }
+    if (selected) fillCard(selected);
+  }).catch(() => {});
+  loadLive(); { const iv = setInterval(loadLive, 5 * 60e3); three.cleanup.push(() => clearInterval(iv)); }
 
   const card = $('#flCard');
   function select(m) {
@@ -818,6 +831,7 @@ function build(wrap, focusId) {
       <button class="floor-card-x" type="button" aria-label="Close">×</button>
       <div class="floor-card-kicker">#${esc(m.id)} · ${esc(spec ? spec.type : m.type)}</div>
       <h3>${esc(spec ? spec.name : m.name)}</h3>
+      ${LIVE.has(m.id) ? `<p class="floor-card-live" data-no-i18n><b>${esc(LIVE.get(m.id).status)}</b>${LIVE.get(m.id).note ? ' · ' + esc(LIVE.get(m.id).note) : ''}<br><small>Shift Handoff ${esc(LIVE.get(m.id).date || '')} ${esc(LIVE.get(m.id).shift || '')} · ${esc(LIVE.get(m.id).sup || '')}</small></p>` : ''}
       ${rows.length ? `<dl class="floor-kv">${rows.map(([k, v, added]) => `<dt${added ? ' data-no-i18n' : ''}>${esc(k)}</dt><dd${added ? ' data-no-i18n' : ''}>${esc(v)}</dd>`).join('')}</dl>`
         : '<p class="floor-card-empty">No specs on file yet. Tap Edit to add them.</p>'}
       ${spec && spec.notes ? `<p class="floor-card-notes">${esc(spec.notes)}</p>` : ''}
@@ -1989,7 +2003,7 @@ function buildMachines(scene, anims, machines, pickables) {
     const group = new THREE.Group(); scene.add(group);
     const mats = [];
     const mm = new Map();
-    const mAnims = { push: (f) => anims.push((t, dt) => { if (!EMERG.mode && !SHIFT.off && !OFF.has(id)) f(t, dt); }) }; // machines stop during a drill (and stay still when switched off)
+    const mAnims = { push: (f) => anims.push((t, dt) => { if (!EMERG.mode && !SHIFT.off && !OFF.has(id) && LIVE.get(id)?.st !== 'stop') f(t, dt); }) }; // machines stop during a drill (and stay still when switched off)
     const ctx = {
       g: group, anims: mAnims, id, name, th: THEME, ink: 0,
       brand: (name.match(/EMBA|McKinley|Marumatsu|Isowa|Shanghai|Jumbo/i) || [''])[0],
@@ -2065,7 +2079,7 @@ function buildMachines(scene, anims, machines, pickables) {
         const r = mesh(cylG(0.16, 0.28, 10), this.m(0x8c2a2b), x, y + 0.92, z, false); parent.add(r);
         const ph = Math.random() * 6;
         const off = OFF.has(this.id); if (off) { r.material = new THREE.MeshStandardMaterial({ color: 0xd0312d, emissive: 0xff2a2a, emissiveIntensity: 0.9 }); }
-        anims.push((t) => { lm.emissiveIntensity = EMERG.mode || SHIFT.off || off ? 0.05 : 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); }); // dark when stopped for a drill; red light on when switched off
+        anims.push((t) => { lm.emissiveIntensity = EMERG.mode || SHIFT.off || off || LIVE.get(this.id)?.st === 'stop' ? 0.05 : 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); }); // dark when stopped for a drill; red light on when switched off
       },
     };
     const bigBoxes = [];
@@ -3220,6 +3234,7 @@ function forklift(scene) {
 // door openings (drawing px on the wall line; last value = which way the door swings)
 // machines switched off (no motion, status Stopped): the Isowa and the Juer Mini FFG
 const OFF = new Set(['130', '149', '111']);
+const LIVE = new Map(); // machine id → { st: 'stop' | 'maint', status, note, shift, sup } from the latest Shift Handoff entry
 const CABS = []; // file cabinets waiting to be pushed against a wall
 const WALLS_EXTRA = []; // partitions (drawing px segments)
 const DOORS = [[1078, 530, 1], [845, 133, 1], [922, 127, 1], [909, 205, -1], [909, 238, -1], [1018, 302, -1], [980, 412, -1]];
