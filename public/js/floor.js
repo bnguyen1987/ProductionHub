@@ -931,8 +931,11 @@ function buildPlant(scene, anims) {
     { // top layer is cut open where the truck well sinks into it
       const ps = new THREE.Shape([new THREE.Vector2(B0x - 0.3, B0z - 0.3), new THREE.Vector2(B1x + 0.3, B0z - 0.3), new THREE.Vector2(B1x + 0.3, B1z + 0.3), new THREE.Vector2(B0x - 0.3, B1z + 0.3)]);
       ps.holes.push(new THREE.Path([new THREE.Vector2(WELL.x0, YARD.wall - WELL.flat - WELL.ramp), new THREE.Vector2(WELL.x1, YARD.wall - WELL.flat - WELL.ramp), new THREE.Vector2(WELL.x1, YARD.wall), new THREE.Vector2(WELL.x0, YARD.wall)]));
-      const pg = new THREE.ExtrudeGeometry(ps, { depth: Hb * 0.55, bevelEnabled: false }); pg.rotateX(Math.PI / 2); pg.translate(0, -0.32, 0);
-      g.add(mesh(pg, base, 0, 0, 0, false)); }
+      // a dark ground slab (asphalt / soil) holds the hole, so any seam around the truck well reads as ground, not orange
+      const pg = new THREE.ExtrudeGeometry(ps, { depth: 1.0, bevelEnabled: false }); pg.rotateX(Math.PI / 2); pg.translate(0, -0.32, 0);
+      g.add(mesh(pg, smat(0x4a4d52, { roughness: 0.95 }), 0, 0, 0, false));
+      { const hz0 = YARD.wall - WELL.flat - WELL.ramp, hp = new THREE.Mesh(new THREE.PlaneGeometry(WELL.x1 - WELL.x0, YARD.wall - hz0), smat(0x3a3d42, { roughness: 1 })); hp.rotation.x = -Math.PI / 2; hp.position.set((WELL.x0 + WELL.x1) / 2, -1.31, (hz0 + YARD.wall) / 2); g.add(hp); } // backing under the truck well (no see-through seams)
+      g.add(mesh(boxG(B1x - B0x + 0.6, Hb * 0.55 - 1.0, B1z - B0z + 0.6), base, (B0x + B1x) / 2, -1.32 - (Hb * 0.55 - 1.0) / 2, (B0z + B1z) / 2, false)); } // orange base under it
     g.add(mesh(boxG(B1x - B0x + 0.62, 0.06, B1z - B0z + 0.62), smat(0x9a4a0e), (B0x + B1x) / 2, -0.32 - Hb * 0.55, (B0z + B1z) / 2, false)); // seam between the layers
     g.add(mesh(boxG(B1x - B0x + 0.6, Hb * 0.45, B1z - B0z + 0.6), base2, (B0x + B1x) / 2, -0.32 - Hb * 0.55 - Hb * 0.225, (B0z + B1z) / 2, false));
     { const sh = canvasTex('plshadow', 128, (x, S) => { const gr = x.createRadialGradient(S / 2, S / 2, S * 0.3, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(40,40,40,0.35)'); gr.addColorStop(1, 'rgba(40,40,40,0)'); x.fillStyle = gr; x.fillRect(0, 0, S, S); });
