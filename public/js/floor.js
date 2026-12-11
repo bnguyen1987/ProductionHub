@@ -463,7 +463,7 @@ function build(wrap, focusId) {
   controls.enableDamping = true; controls.dampingFactor = 0.08;
   controls.minPolarAngle = 0.15; controls.maxPolarAngle = 1.3;
   controls.screenSpacePanning = true;
-  controls.zoomToCursor = true;
+  controls.zoomToCursor = false; // the mouse wheel is handled below (steady steps toward the cursor, kept on the plant)
 
   const anims = [];          // (t, dt) => void
   const machines = new Map(); // id -> record
@@ -679,7 +679,7 @@ function build(wrap, focusId) {
     }
     camera.position.copy(dir).multiplyScalar(dist).add(controls.target); camera.lookAt(controls.target);
     fitDist = dist;
-    controls.minDistance = dist * 0.12; controls.maxDistance = dist * 2.2;
+    controls.minDistance = dist * 0.06; controls.maxDistance = dist * 2.2;
     scene.fog.near = dist * 3; scene.fog.far = dist * 8;
     size();
     controls.update();
@@ -706,6 +706,41 @@ function build(wrap, focusId) {
   const ptr = new THREE.Vector2();
   let hovered = null, selected = null, down = null;
   const el = renderer.domElement;
+  // ---------- mouse-wheel zoom: each notch moves a fixed share of the way, toward the point under the cursor ----------
+  // (the built-in zoom jumped on mice that send large wheel steps and could fly the view away from the plant)
+  const BOUNDS = { x0: X(35) - 40, x1: ROAD_X + 20, z0: Z(-252) - 25, z1: Z(698) + 30 };
+  let zoomGoal = 0, zoomAt = null;
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), zRay = new THREE.Raycaster(), zP = new THREE.Vector2();
+  const onWheel = (e) => {
+    e.preventDefault(); e.stopPropagation(); // OrbitControls never sees the wheel
+    tw = null;
+    let dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 600 : 1);
+    dy = Math.max(-150, Math.min(150, dy));                 // one big spike can't jump the whole range
+    const cur = camera.position.distanceTo(controls.target);
+    const base = zoomGoal || cur;
+    zoomGoal = Math.max(controls.minDistance, Math.min(controls.maxDistance, base * Math.exp(dy * 0.0016)));
+    const r = el.getBoundingClientRect(); zP.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    zRay.setFromCamera(zP, camera);
+    const hit = new THREE.Vector3();
+    zoomAt = dy < 0 && zRay.ray.intersectPlane(ground, hit) && hit.distanceTo(camera.position) < cur * 3 ? hit : null; // zoom in toward the floor under the cursor (not the sky); zoom out straight back
+    if (zoomAt) { zoomAt.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, zoomAt.x)); zoomAt.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, zoomAt.z)); }
+  };
+  wrap.addEventListener('wheel', onWheel, { passive: false, capture: true });
+  three.cleanup.push(() => wrap.removeEventListener('wheel', onWheel, { capture: true }));
+  const off = new THREE.Vector3();
+  function wheelStep(dt) {
+    if (!zoomGoal) return;
+    const cur = camera.position.distanceTo(controls.target);
+    const k = Math.pow(zoomGoal / cur, Math.min(1, dt * 14));  // ease toward the goal
+    if (zoomAt) { controls.target.sub(zoomAt).multiplyScalar(k).add(zoomAt); }
+    off.subVectors(camera.position, controls.target).multiplyScalar(zoomAt ? k : k); camera.position.copy(controls.target).add(off);
+    if (Math.abs(zoomGoal / cur - 1) < 0.002) zoomGoal = 0;
+  }
+  // the point the camera orbits stays over the plant and yard, so panning or zooming can't lose the model
+  function keepOnPlant() {
+    const t = controls.target, cx = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, t.x)), cz = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, t.z)), cy = Math.max(-2, Math.min(8, t.y));
+    if (cx !== t.x || cz !== t.z || cy !== t.y) { off.set(cx - t.x, cy - t.y, cz - t.z); t.add(off); camera.position.add(off); }
+  }
   function pick(e) {
     const r = el.getBoundingClientRect();
     ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -865,11 +900,13 @@ function build(wrap, focusId) {
     }
     if (three.tween) three.tween();
     for (const w of SHELL) { const c = camera.position; w.visible = w.name === 'n' ? c.z > Z(78) : w.name === 's' ? c.z < Z(698) : w.name === 'w' ? c.x > X(35) : c.x < X(1078); } // cut-away: hide the walls between you and the plant
+    wheelStep(dt);
     controls.update();
+    keepOnPlant();
     sizeTags();
     if (++frameN % (hq ? 2 : 3) === 0 || frameN < 4) renderer.shadowMap.needsUpdate = true;
+    adapt(); // (before drawing: a resize clears the canvas, so never resize between drawing and showing a frame)
     if (composer) composer.render(); else renderer.render(scene, camera);
-    adapt();
     placeCard();
     if (three.hud) three.hud(t);
   }
@@ -1409,15 +1446,6 @@ function buildPlant(scene, anims) {
     band(S2, X(35), Z(698), X(1078), Z(698), 2.15);
     band(E, X(1078), Z(78), X(1078), Z(698), 2.45);
     for (const grp of SHELL) bake(grp); }
-  // ===== floor safety markings: crosswalks over the main aisle, forklift arrows, STOP at the intersection =====
-  { const white = smat(0xf4f4f0, { roughness: 0.7 });
-    for (const py of [300, 470]) for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.28, 0.012, 1.8), white, X(760) - 1.4 + k * 0.56, 0.01, Z(py), false)); // zebra crossings over the main aisle
-    const arrowT = canvasTex('arrow', 128, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#f4f4f0'; x.beginPath(); x.moveTo(S / 2, 8); x.lineTo(S - 20, 60); x.lineTo(S / 2 + 16, 60); x.lineTo(S / 2 + 16, S - 8); x.lineTo(S / 2 - 16, S - 8); x.lineTo(S / 2 - 16, 60); x.lineTo(20, 60); x.closePath(); x.fill(); });
-    const arM = new THREE.MeshStandardMaterial({ map: arrowT, transparent: true, alphaTest: 0.4 });
-    for (const [px, py, r] of [[745, 268, 0], [775, 268, Math.PI], [745, 540, 0], [775, 540, Math.PI], [520, 205, -Math.PI / 2], [520, 185, Math.PI / 2]]) { const a = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.6), arM); a.rotation.x = -Math.PI / 2; a.rotation.z = r; a.position.set(X(px), 0.011, Z(py)); g.add(a); }
-    const stopT = canvasTex('stop', 256, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#f4f4f0'; x.font = 'bold 110px Arial'; x.textAlign = 'center'; x.fillText('STOP', S / 2, S / 2 + 40); x.fillRect(10, S - 30, S - 20, 14); });
-    for (const [px, py, r] of [[620, 175, 0], [760, 262, Math.PI], [440, 210, Math.PI]]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), new THREE.MeshStandardMaterial({ map: stopT, transparent: true, alphaTest: 0.4 })); st.rotation.x = -Math.PI / 2; st.rotation.z = r; st.position.set(X(px), 0.012, Z(py)); g.add(st); }
-  }
   // column grid tags and convex safety mirrors at the blind corners
   COLS.forEach(([a, b], i) => {
     const tag = canvasTex('col' + i, 64, (x, S) => { x.fillStyle = '#1d2a4f'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.font = 'bold 26px Arial'; x.textAlign = 'center'; x.fillText(String.fromCharCode(65 + (i % 5)) + (Math.floor(i / 5) + 1), S / 2, 42); });
@@ -1449,9 +1477,8 @@ function buildPlant(scene, anims) {
     // three lanes running east–west south of the dock, kept clear of the drive-in door's path (flatbeds come in there)
     [232, 256, 280].forEach((ly, li) => {
       const zL = Z(ly);
-      for (const sz of [-1, 1]) g.add(mesh(boxG(6.6, 0.012, 0.1), smat(0xffffff), X(598), 0.008, zL + sz * 1.15, false)); // lane lines
       const lbl = canvasTex('lane' + li, 128, (c, S) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, S, S); c.fillStyle = '#1d2a4f'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.fillText('LANE', S / 2, 50); c.font = 'bold 54px Arial'; c.fillText(String(li + 1), S / 2, 108); });
-      const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), smat(0xffffff, { map: lbl })); sg.rotation.x = -Math.PI / 2; sg.rotation.z = -Math.PI / 2; sg.position.set(X(598) - 3.7, 0.012, zL); g.add(sg);
+      const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), smat(0xffffff, { map: lbl })); sg.rotation.x = -Math.PI / 2; sg.rotation.z = -Math.PI / 2; sg.position.set(X(598) - 3.7, 0.012, zL); void sg; // (floor label removed with the floor markings)
       [578, 598, 618].forEach((px, k) => {
         if ((li + k) % 4 === 3) return; // an empty spot in the lane
         const x = X(px), z = zL, tiers = (li + k) % 2 ? 2 : 1;
@@ -1809,13 +1836,15 @@ function buildMachines(scene, anims, machines, pickables) {
         p.position.set(x, y, z + side * 0.02); if (side < 0) p.rotation.y = Math.PI; parent.add(p);
       },
       // painted floor line rectangle (yellow) around a machine
-      outline(x0, x1, z0, z1, parent = group) {
+      outline() { /* floor markings removed */ },
+      outlineOld(x0, x1, z0, z1, parent = group) {
         const t = 0.14, y = 0.004, col = C.yellow;
         const ln = (w, d, x, z) => { const o = this.pb(w, 0.012, d, col, x, y, z, parent); o.castShadow = false; };
         ln(x1 - x0, t, (x0 + x1) / 2, z0); ln(x1 - x0, t, (x0 + x1) / 2, z1); ln(t, z1 - z0, x0, (z0 + z1) / 2); ln(t, z1 - z0, x1, (z0 + z1) / 2);
       },
       // yellow / black striped floor patch (feed ends: keep clear)
-      hazard(w, d, x, z, parent = group) {
+      hazard() { /* floor markings removed */ },
+      hazardOld(w, d, x, z, parent = group) {
         const g = new THREE.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2);
         const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 0.9, uv.getY(i) * d / 0.9);
         const o = new THREE.Mesh(g, smat(0xffffff, { map: hazard() })); o.position.set(x, 0.006, z); o.receiveShadow = true; parent.add(o);
@@ -3752,13 +3781,6 @@ function buildTrucks(scene, anims) {
       const om = new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false });
       for (let i = 0; i < 26; i++) { const o = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), om); o.rotation.x = -Math.PI / 2; o.rotation.z = i; o.position.set(i < 18 ? PX0 + ((i * 7) % NS + 0.5) * SPOT : X(200 + i * 30), -0.262, i < 18 ? (i % 2 ? rowA : rowB) + 0.4 : YARD.far - 1); ext.add(o); }
       for (const [px, pz, w, d] of [[X(900), aisle, 4, 2.2], [X(300), YARD.far + 3, 6, 3], [X(1100), YARD.far, 3, 5]]) { const p = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(w, d), 10), smat(0x6e737b, { map: asphaltTex(), roughness: 0.9 })); p.rotation.x = -Math.PI / 2; p.position.set(px, -0.264, pz); ext.add(p); } }
-    // solar carport over the north parking row (common on California plants): steel columns, tilted panel canopy
-    { const x0 = NPX0 - 0.3, x1 = NPX0 + NNS * SPOT + 0.3, zc = nRow, steel = smat(0xe6e8eb, { metalness: 0.5, roughness: 0.4 });
-      const panelT = canvasTex('solar', 128, (x, S) => { x.fillStyle = '#1b2a44'; x.fillRect(0, 0, S, S); x.strokeStyle = '#9aa7bd'; x.lineWidth = 1.5; for (let i = 0; i <= S; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.stroke(); } for (let i = 0; i <= S; i += 21) { x.beginPath(); x.moveTo(0, i); x.lineTo(S, i); x.stroke(); } x.fillStyle = 'rgba(255,255,255,0.06)'; x.fillRect(0, 0, S, S / 2); });
-      panelT.repeat.set(Math.round((x1 - x0) / 3), 2);
-      for (let x = x0 + 1; x < x1; x += 6) { ext.add(mesh(boxG(0.3, 4.3, 0.3), steel, x, -0.27 + 2.15, zc - 1.2)); ext.add(mesh(boxG(0.25, 0.25, 6.4), steel, x, 4.0, zc - 0.2).rotateX(-0.1)); ext.add(mesh(cylG(0.4, 0.35, 12), smat(0xcfcbc3), x, -0.27 + 0.18, zc - 1.2)); }
-      const pn = mesh(boxG(x1 - x0, 0.1, 6.6), smat(0xffffff, { map: panelT, roughness: 0.25, metalness: 0.5, userData: { keep: true } }), (x0 + x1) / 2, 4.25, zc - 0.2); pn.rotation.x = -0.1; ext.add(pn);
-      ext.add(mesh(boxG(x1 - x0, 0.25, 0.2), steel, (x0 + x1) / 2, 3.95, zc - 3.4)); ext.add(mesh(boxG(x1 - x0, 0.25, 0.2), steel, (x0 + x1) / 2, 4.6, zc + 3.0)); }
     // EV chargers at the two spaces nearest the entrance
     for (let k = 0; k < 2; k++) { const x = PX0 + (NS - 1.5 - k) * SPOT + SPOT * 0.45, z = rowA + 2.5;
       ext.add(mesh(boxG(0.45, 1.5, 0.35), smat(0xf2f2f0, { roughness: 0.4 }), x, -0.27 + 0.75, z)); ext.add(mesh(boxG(0.3, 0.3, 0.02), smat(0x22c55e, { emissive: 0x22c55e, emissiveIntensity: 0.6 }), x, 1.1, z - 0.18, false));
@@ -3793,20 +3815,6 @@ function buildTrucks(scene, anims) {
       for (const dz of [-0.45, 0.45]) ext.add(mesh(cylG(0.24, 0.3, 14), smat(0xc8302e, { metalness: 0.3 }), bx, 1.05, bz + dz).rotateX(Math.PI / 2));
       for (const [ox, oz] of [[-0.5, -1.3], [0.5, -1.3], [-0.5, 1.3], [0.5, 1.3]]) ext.add(mesh(boxG(0.05, 1.6, 0.05), smat(0x5d636b, { metalness: 0.6 }), bx + ox, -0.27 + 0.8, bz + oz));
       for (const y of [0.4, 1.3]) for (const s2 of [-1, 1]) { ext.add(mesh(boxG(1.0, 0.04, 0.04), smat(0x5d636b), bx, y, bz + s2 * 1.3, false)); ext.add(mesh(boxG(0.04, 0.04, 2.6), smat(0x5d636b), bx + s2 * 0.5, y, bz, false)); } }
-    // truck entrance: guard shack and a gate arm that lifts for each truck
-    { const gx = ROAD_X - 9, gz = YARD.far, shack = new THREE.Group(); shack.position.set(gx, -0.27, gz + 4.2); ext.add(shack);
-      shack.add(mesh(boxG(2.4, 0.2, 2.0), smat(0xc9c5bc, { map: concreteTex() }), 0, 0.1, 0));
-      shack.add(mesh(boxG(2.0, 2.4, 1.6), smat(0xe9ebee, { roughness: 0.5 }), 0, 1.4, 0));
-      for (const [w, d, x, z, ry] of [[1.6, 0.04, 0, -0.81, 0], [1.2, 0.04, -1.01, 0, Math.PI / 2], [1.2, 0.04, 1.01, 0, Math.PI / 2]]) { const gl = mesh(boxG(w, 1.0, d), smat(0x23303d, { roughness: 0.05, metalness: 0.5, userData: { keep: true } }), x, 1.75, z, false); gl.rotation.y = ry; shack.add(gl); }
-      shack.add(mesh(boxG(2.4, 0.15, 2.0), smat(0x1d2a4f), 0, 2.67, 0));
-      shack.add(mesh(boxG(0.5, 0.3, 0.02), smat(0xf2c200), 0, 2.2, -0.82, false));
-      const guard = person(ext, { skin: SKINS[0], hat: 0x1c1e21, vest: 0x1d2a4f, bald: true, office: true }); guard.g.position.set(gx + 0.3, -0.27 + 0.2, gz + 4.2); guard.g.rotation.y = Math.PI / 2;
-      ext.add(mesh(boxG(0.4, 1.1, 0.4), smat(0xf2c200), gx - 0.6, -0.27 + 0.55, gz + 2.7));                 // gate operator post
-      const arm = new THREE.Group(); arm.position.set(gx - 0.6, 0.9, gz + 2.7); ext.add(arm);
-      for (let k = 0; k < 6; k++) arm.add(mesh(boxG(0.12, 0.12, 0.92), smat(k % 2 ? 0xffffff : 0xc8302e), 0, 0, -0.46 - k * 0.92, false));
-      let lift = 0;
-      anims.push((t, dt) => { let near = false; for (const tg of TRK) if (tg.visible && Math.abs(tg.position.z - gz) < 4 && Math.abs(tg.position.x - gx) < 16) near = true;
-        lift += Math.max(-dt * 1.2, Math.min(dt * 1.2, (near ? 1 : 0) - lift)); arm.rotation.x = lift * 1.45; guard.up.rotation.y = near ? -0.6 : Math.sin(t * 0.3) * 0.3; }); }
     // speed bumps across the parking aisle, fire-lane red curb and lettering by the entrance
     for (const x of [PX0 + 2 * SPOT, PX0 + 7 * SPOT]) { ext.add(mesh(boxG(0.6, 0.1, 5.4), smat(0x2a2d31, { roughness: 0.8 }), x, -0.23, aisle)); for (let k = 0; k < 5; k++) ext.add(mesh(boxG(0.62, 0.02, 0.5), smat(C.yellow), x, -0.17, aisle - 2.2 + k * 1.1, false)); }
     { const ft = canvasTex('firelane', 256, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#ffffff'; x.font = 'bold 44px Arial'; x.textAlign = 'center'; x.fillText('FIRE LANE', S / 2, 110); x.font = 'bold 30px Arial'; x.fillText('NO PARKING', S / 2, 160); });
