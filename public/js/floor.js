@@ -494,7 +494,7 @@ function build(wrap, focusId) {
   };
   $('#flFire').onclick = () => setDrill('fire'); $('#flLock').onclick = () => setDrill('lock'); $('#flEnd').onclick = () => setDrill(null);
   // ---- presentation overlay: machine status labels, live counts, clock ----
-  const STATUS = (m) => (EMERG.mode ? 'stop' : m.id === '130' ? 'maint' : 'run'); // simulated: the Isowa is locked out for maintenance
+  const STATUS = (m) => (EMERG.mode || OFF.has(m.id) ? 'stop' : 'run'); // simulated: the Isowa and the Mini FFG are switched off
   const SLBL = { run: 'Running', maint: 'Maintenance', stop: 'Stopped' };
   const chipsEl = $('#flChips'), chips = [];
   for (const m of machines.values()) {
@@ -1012,7 +1012,29 @@ function buildPlant(scene, anims) {
     const sides = [[x1, y1, x2, y1], [x2, y1, x2, y2], [x2, y2, x1, y2], [x1, y2, x1, y1]];
     sides.forEach((s, i) => { if (!open.includes(i)) wall(...s, h, 0.3, 0xf3f5f9); });
   };
-  room(745, 92, 845, 150, 2.4, [0]);
+  // maintenance: a chain-link fence cage (posts, top and bottom rails, mesh) instead of solid walls, gate on the east side
+  { const meshT = canvasTex('chainlink', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = 'rgba(70,76,84,0.95)'; x.lineWidth = 2; for (let i = -S; i <= S; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + S, S); x.moveTo(i + S, 0); x.lineTo(i, S); x.stroke(); } });
+    meshT.wrapS = meshT.wrapT = THREE.RepeatWrapping;
+    const post = smat(0x8e959e, { metalness: 0.6, roughness: 0.4 }), H = 2.4;
+    const run = (x1, y1, x2, y2) => {
+      WALLS.push([x1, y1, x2, y2, 0.1]);
+      const a = V(x1, y1), b = V(x2, y2), len = a.distanceTo(b), ang = -Math.atan2(b.z - a.z, b.x - a.x);
+      const q = new THREE.Group(); q.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2); q.rotation.y = ang; g.add(q);
+      const n = Math.max(1, Math.round(len / 2.4));
+      for (let i = 0; i <= n; i++) q.add(mesh(cylG(0.05, H, 10), post, -len / 2 + (i * len) / n, H / 2, 0));
+      for (const y of [0.08, H - 0.04, H / 2]) { const rl = mesh(cylG(0.03, len, 8), post, 0, y, 0, false); rl.rotation.z = Math.PI / 2; q.add(rl); }
+      const t = meshT.clone(); t.needsUpdate = true; t.repeat.set(len / 0.6, (H - 0.1) / 0.6);
+      const pm = new THREE.Mesh(new THREE.PlaneGeometry(len, H - 0.1), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 }));
+      pm.position.y = (H - 0.1) / 2 + 0.05; q.add(pm);
+    };
+    run(845, 150, 745, 150); run(745, 150, 745, 92);
+    run(845, 92, 845, 127); run(845, 139, 845, 150);                       // gap for the gate at the door
+    { const a = V(845, 127), q = new THREE.Group(); q.position.set(a.x, 0, a.z); q.rotation.y = -0.9; g.add(q); // gate standing open
+      q.add(mesh(boxG(0.05, H - 0.1, 0.05), post, 0, H / 2, 0)); q.add(mesh(boxG(0.05, H - 0.1, 0.05), post, 0, H / 2, 1.15));
+      for (const y of [0.1, H - 0.1]) q.add(mesh(boxG(0.04, 0.04, 1.15), post, 0, y, 0.575, false));
+      const t = meshT.clone(); t.needsUpdate = true; t.repeat.set(1.15 / 0.6, H / 0.6);
+      const gm = new THREE.Mesh(new THREE.PlaneGeometry(1.15, H - 0.2), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide })); gm.rotation.y = Math.PI / 2; gm.position.set(0, H / 2, 0.575); q.add(gm); }
+  }
   // ---- front office, from the office floor plan ----
   // OF(): office-plan coordinates → plant drawing px. Lined up on the double EXIT door and the curved front room;
   // the stairwell lands right beside Maintenance, as on the plant drawing.
@@ -1071,9 +1093,9 @@ function buildPlant(scene, anims) {
   F.partsShelf(X(800), Z(97), 0); F.partsShelf(X(765), Z(97), 0);
   F.drillPress(X(752), Z(118)); F.welder(X(838), Z(96));
   // break area by maintenance: tables with chairs, vending machines, microwave counter, water cooler
-  for (const py of [100, 118, 136]) F.lunchTable(X(726), Z(py), 2.4, 1.1, 2);
-  F.vending(X(704), Z(95), Math.PI / 2, 0); F.vending(X(704), Z(104), Math.PI / 2, 1);
-  F.counter(X(704), Z(132), Math.PI / 2, 3.2, true); F.waterCooler(X(742), Z(146));
+  for (const py of [105, 123, 141]) F.picnic(X(726), Z(py), 2.4);
+  F.counter(X(726), Z(81.1) + 0.45, 0, 3.2, true); // light-blue cabinet + microwave against the north wall, under the clock
+  F.waterCooler(X(708), Z(97));
   // offices: a full workstation each (desk, two screens, chair, phone, papers, PC, bin) with a filing cabinet and a plant;
   // the desk faces north (screens at the back edge)
   const desks = [[1048, 168], [1048, 222], [868, 102], [918, 275], [975, 275], [918, 348], [1000, 345], [1045, 345]];
@@ -1150,22 +1172,29 @@ function buildPlant(scene, anims) {
     rackG.add(mesh(boxG(0.07, 0.08, 0.2), smat([0xffffff, 0xfff3a0, 0xd6ecff][i % 3]), die.position.x, die.position.y + h / 2 - 0.08, die.position.z + d / 2 - 0.2, false)); // die number tag
   }
   }
-  // printing plate racks: rolling frames with plates hanging on bars (polymer on clear carrier sheets)
-  const plateMats = [0, 1, 2, 3].map((k) => smat(0xffffff, { map: plateTex(k), roughness: 0.4, metalness: 0.05 }));
+  // ink racks: steel shelving units of 45 lb (5-gal) ink buckets, three levels, buckets grouped by color with lid labels
+  const inkCols = [0x1f4fbf, 0xd0312d, 0x23262d, 0x1f8f4e, 0xf0a020, 0x6c3fb5, 0x00a3c4, 0x8a5a2b, 0xe14f8f];
+  const pail = smat(0xf1f3f7, { roughness: 0.55 }), shelfM = smat(0x9aa1aa, { metalness: 0.5, roughness: 0.4 }), lblM = smat(0xfafaf6);
   const plateRack = (x1, y1, x2, y2) => {
     const r = new THREE.Group(); r.position.set((X(x1) + X(x2)) / 2, 0, (Z(y1) + Z(y2)) / 2); g.add(r);
-    const L = X(x2) - X(x1), Dd = Z(y2) - Z(y1);
-    r.add(mesh(boxG(L, 0.12, Dd), smat(0x3a404b), 0, 0.2, 0));                            // base frame
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { r.add(mesh(boxG(0.1, 2.6, 0.1), rackBlue, sx * (L / 2 - 0.05), 1.4, sz * (Dd / 2 - 0.05))); r.add(mesh(cylG(0.1, 0.12, 10), smat(0x1b1d20), sx * (L / 2 - 0.2), 0.1, sz * (Dd / 2 - 0.2), false).rotateX(Math.PI / 2)); }
-    for (const sz of [-1, 1]) r.add(mesh(boxG(L, 0.1, 0.1), rackBlue, 0, 2.65, sz * (Dd / 2 - 0.05)));
-    const n = Math.round(L / 0.3);
-    for (let i = 0; i < n; i++) {
-      const x = -L / 2 + 0.2 + i * (L - 0.4) / (n - 1);
-      r.add(mesh(boxG(0.04, 0.04, Dd), wire, x, 2.62, 0, false));                          // hanging bar
-      if ((i * 5) % 9 === 4) continue;                                                       // empty bar
-      const h = 1.6 + ((i * 7) % 4) * 0.12;
-      r.add(mesh(boxG(0.025, h, Dd * 0.8), plateMats[i % 4], x, 2.58 - h, 0, false));
-    }
+    let L = X(x2) - X(x1), Dd = Z(y2) - Z(y1); if (Dd > L) { r.rotation.y = Math.PI / 2; [L, Dd] = [Dd, L]; }
+    Dd = Math.min(Dd, 1.1);
+    const posts = Math.max(2, Math.round(L / 2.4) + 1);
+    for (let i = 0; i < posts; i++) for (const sz of [-1, 1]) r.add(mesh(boxG(0.08, 2.2, 0.08), rackBlue, -L / 2 + 0.04 + i * (L - 0.08) / (posts - 1), 1.1, sz * (Dd / 2 - 0.04)));
+    const per = Math.floor((L - 0.2) / 0.36), lv = [0.12, 0.85, 1.58];
+    lv.forEach((y, li) => {
+      r.add(mesh(boxG(L, 0.05, Dd), shelfM, 0, y, 0));                                                    // wire deck
+      for (const sz of [-1, 1]) r.add(mesh(boxG(L, 0.1, 0.06), beamOr, 0, y + 0.02, sz * (Dd / 2 - 0.04))); // step beams
+      for (let k = 0; k < per; k++) for (const rz of [-0.22, 0.22]) {
+        if ((k * 7 + li * 3 + (rz > 0 ? 1 : 0)) % 9 === 4) continue;                                     // a few empty spots
+        const x = -L / 2 + 0.28 + k * 0.36, c = inkCols[(Math.floor(k / 3) + li * 2 + Math.round(x1 / 50)) % inkCols.length];
+        const b = mesh(new THREE.CylinderGeometry(0.15, 0.135, 0.38, 14), pail, x, y + 0.22, rz); r.add(b);     // bucket (tapered)
+        r.add(mesh(cylG(0.158, 0.035, 14), smat(c, { roughness: 0.5 }), x, y + 0.42, rz, false));         // colored lid
+        r.add(mesh(boxG(0.16, 0.12, 0.005), lblM, x, y + 0.24, rz + 0.145, false));                       // label
+        r.add(mesh(boxG(0.16, 0.035, 0.006), smat(c), x, y + 0.3, rz + 0.147, false));                    // color band on the label
+      }
+    });
+    r.add(mesh(boxG(0.5, 0.25, 0.02), smat(0xffffff, { map: rackLabelTex(Math.round(x1 / 40)) }), 0, 2.05, Dd / 2 + 0.01, false)); // rack sign
   };
   plateRack(305, 213, 355, 245); plateRack(375, 213, 425, 245); plateRack(452, 213, 500, 245); plateRack(508, 213, 556, 245); plateRack(538, 574, 655, 588);
 
@@ -1306,21 +1335,8 @@ function buildPlant(scene, anims) {
     const ph = px * 0.01;
     anims.push((t) => { head.rotation.y = face + Math.sin(t * 0.25 + ph) * 0.6; head.rotation.z = -0.35; });
   }
-  // ink room corner: steel shelving of 5-gal ink pails (by color), two ink totes in cages, spill pallet with drums
+  // ink room corner (sign on the wall)
   { const ix = X(90), iz = Z(235);
-    const sh = new THREE.Group(); sh.position.set(ix - 1.2, 0, iz); g.add(sh);
-    for (const sx of [-1.5, 1.5]) for (const sz of [-0.45, 0.45]) sh.add(mesh(boxG(0.07, 2.4, 0.07), smat(0x1f4f9c, { metalness: 0.4 }), sx, 1.2, sz));
-    const inkC = [0x1f4fbf, 0xd0312d, 0x23262d, 0x1f8f4e, 0xf0a020, 0x6c3fb5, 0x00a3c4, 0x8a5a2b];
-    for (let lv = 0; lv < 4; lv++) { sh.add(mesh(boxG(3.1, 0.04, 0.95), smat(0x9aa1aa, { metalness: 0.5 }), 0, 0.12 + lv * 0.6, 0));
-      for (let k = 0; k < 5; k++) { const c = inkC[(k + lv * 3) % inkC.length]; sh.add(mesh(cylG(0.2, 0.42, 14), smat(0xf1f3f7), -1.2 + k * 0.6, 0.35 + lv * 0.6, 0)); sh.add(mesh(cylG(0.21, 0.04, 14), smat(c), -1.2 + k * 0.6, 0.58 + lv * 0.6, 0, false)); sh.add(mesh(boxG(0.18, 0.14, 0.01), smat(c), -1.2 + k * 0.6, 0.38 + lv * 0.6, 0.205, false)); } }
-    for (const [dx, col] of [[1.6, 0x1f4fbf], [2.9, 0x23262d]]) { // IBC totes: white bottle in a steel cage on a pallet
-      g.add(mesh(boxG(1.15, 0.15, 1.15), smat(0x5d636b), ix + dx, 0.07, iz)); g.add(mesh(boxG(1.0, 1.0, 1.0), smat(0xf2f2f0, { transparent: true, opacity: 0.75, roughness: 0.3 }), ix + dx, 0.65, iz));
-      g.add(mesh(boxG(0.98, 0.55, 0.98), smat(col), ix + dx, 0.45, iz));                                    // ink level inside
-      for (const sx of [-0.52, 0.52]) for (const sz of [-0.52, 0.52]) g.add(mesh(boxG(0.04, 1.1, 0.04), smat(0x9aa1aa, { metalness: 0.6 }), ix + dx + sx, 0.7, iz + sz, false));
-      for (const y of [0.5, 0.85, 1.2]) for (const s2 of [-1, 1]) { g.add(mesh(boxG(1.06, 0.03, 0.03), smat(0x9aa1aa, { metalness: 0.6 }), ix + dx, y, iz + s2 * 0.52, false)); g.add(mesh(boxG(0.03, 0.03, 1.06), smat(0x9aa1aa, { metalness: 0.6 }), ix + dx + s2 * 0.52, y, iz, false)); }
-      g.add(mesh(cylG(0.08, 0.1, 10), smat(0x1c1e21), ix + dx, 1.22, iz, false)); }
-    g.add(mesh(boxG(1.4, 0.3, 1.4), smat(0xf2c200, { roughness: 0.5 }), ix + 0.5, 0.15, iz + 1.9));          // spill containment pallet
-    for (const [dx, dz] of [[-0.33, -0.33], [0.33, -0.33], [-0.33, 0.33], [0.33, 0.33]]) g.add(mesh(cylG(0.28, 0.9, 16), smat(0x2f5597, { metalness: 0.3, roughness: 0.4 }), ix + 0.5 + dx, 0.75, iz + 1.9 + dz));
     const lbl = canvasTex('inkroom', 128, (x, S) => { x.fillStyle = '#fff'; x.fillRect(0, 0, S, S); x.fillStyle = '#c8302e'; x.fillRect(0, 0, S, 36); x.fillStyle = '#fff'; x.font = 'bold 22px Arial'; x.textAlign = 'center'; x.fillText('INK', S / 2, 26); x.fillStyle = '#111'; x.font = 'bold 15px Arial'; ['STORAGE', 'NO SMOKING', 'SDS ON FILE'].forEach((t, i) => x.fillText(t, S / 2, 62 + i * 24)); });
     const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshStandardMaterial({ map: lbl })); sg.position.set(ix - 1.2, 2.7, iz - 0.5); sg.rotation.y = Math.PI; g.add(sg); }
   // gas unit heaters hung high on the walls (louvered fronts, gas pipe and flue)
@@ -1349,14 +1365,25 @@ function buildPlant(scene, anims) {
     g.add(mesh(boxG(1.6, 0.08, 0.8), smat(0x5d636b, { metalness: 0.5 }), cx, 0.35, cz)); for (const sx of [-0.7, 0.7]) for (const sz of [-0.3, 0.3]) { g.add(mesh(boxG(0.06, 0.3, 0.06), smat(0x5d636b), cx + sx, 0.2, cz + sz)); g.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), smat(0x1c1e21), cx + sx, 0.07, cz + sz)); }
     for (const sz of [-0.25, 0.25]) g.add(mesh(boxG(1.6, 0.6, 0.05), smat(0x5d636b, { metalness: 0.5 }), cx, 0.7, cz + sz));
     g.add(mesh(boxG(1.5, 1.2, 0.06), smat(0xffffff, { map: dieTex(1), roughness: 0.8 }), cx, 1.0, cz)); }
-  // employee lockers by the break area (two banks, vents, handles, a few name tags)
-  // (along the south wall, out of the way of the drive-in door)
-  for (let k = 0; k < 12; k++) { const x = X(862) + k * 0.62, z = Z(698) - 0.6, col = k < 6 ? 0x5d7ea8 : 0x8a97a8;
-    g.add(mesh(boxG(0.6, 2.1, 0.6), smat(col, { metalness: 0.4, roughness: 0.45 }), x, 1.05, z));
-    for (const y of [1.9, 1.75]) g.add(mesh(boxG(0.3, 0.03, 0.01), smat(0x2a2d31), x, y, z - 0.305, false));
-    g.add(mesh(boxG(0.04, 0.14, 0.04), smat(0xd6dbe1, { metalness: 0.8 }), x + 0.2, 1.1, z - 0.32, false));
-    if (k % 3 !== 1) g.add(mesh(boxG(0.18, 0.06, 0.005), smat(0xffffff), x, 1.45, z - 0.305, false)); }
-  g.add(mesh(boxG(4.5, 0.12, 0.35), smat(0x8a6845), X(862) + 3.4, 0.45, Z(698) - 1.5)); for (const dx of [1.3, 3.4, 5.5]) g.add(mesh(boxG(0.08, 0.45, 0.3), smat(0x5d636b), X(862) + dx, 0.22, Z(698) - 1.5)); // locker-room bench
+  // rotary cutting die rack along the south wall: steel frame with slots, curved plywood rotary dies standing on edge
+  { const x0 = X(862) - 0.3, L = 7.6, zc = Z(698) - 0.75, Dd = 1.1, frame = smat(0x1f4f9c, { roughness: 0.5, metalness: 0.3 });
+    const r = new THREE.Group(); r.position.set(x0 + L / 2, 0, zc); g.add(r);
+    for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) r.add(mesh(boxG(0.1, 2.1, 0.1), frame, sx * (L / 2 - 0.05), 1.05, sz * (Dd / 2 - 0.05)));
+    for (const y of [0.15, 2.05]) for (const sz of [-1, 1]) r.add(mesh(boxG(L, 0.1, 0.08), beamOr, 0, y, sz * (Dd / 2 - 0.05)));
+    r.add(mesh(boxG(L, 0.04, Dd), smat(0x5d636b, { metalness: 0.5 }), 0, 0.2, 0));
+    const ply = smat(0xc9a36a, { map: dieTex(2), roughness: 0.85, side: THREE.DoubleSide }), rub = smat(0xd8452e, { roughness: 0.8 }), rub2 = smat(0xf08a24, { roughness: 0.8 });
+    for (let k = 0; k < 18; k++) {
+      const x = -L / 2 + 0.3 + k * ((L - 0.6) / 17);
+      r.add(mesh(boxG(0.03, 0.12, Dd), smat(0x8e959e, { metalness: 0.6 }), x - 0.12, 2.0, 0, false));          // slot divider (top)
+      if (k % 7 === 5) continue;                                                                                  // an empty slot
+      const a = 0.62 + (k % 3) * 0.06, rad = 0.95, h = 2 * rad * Math.sin(a);                                  // die height on edge
+      const key = 'rdie' + a.toFixed(2); if (!gcache.has(key)) gcache.set(key, new THREE.CylinderGeometry(rad, rad, Dd * 0.85, 18, 1, true, Math.PI / 2 - a, 2 * a).rotateX(Math.PI / 2));
+      const d = new THREE.Mesh(gcache.get(key), ply); d.position.set(x - rad * Math.cos(a) - 0.04, 0.25 + h / 2, 0); d.castShadow = true; r.add(d); // curved plywood, bowing toward +x
+      for (let j = 0; j < 4; j++) r.add(mesh(boxG(0.07, 0.05, 0.05), j % 2 ? rub : rub2, x + 0.02, 0.45 + j * h * 0.22, -0.25 + j * 0.15, false)); // rubber ejection strips
+      r.add(mesh(boxG(0.06, 0.08, 0.18), smat([0xffffff, 0xfff3a0, 0xd6ecff][k % 3]), x + 0.03, 0.3 + h * 0.85, Dd / 2 - 0.25, false));        // die number tag
+    }
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), smat(0xffffff, { map: canvasTex('rdcrack', 128, (x, S) => { x.fillStyle = '#1d2a4f'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.font = 'bold 22px Arial'; x.textAlign = 'center'; x.fillText('ROTARY DIES', S / 2, S / 2 + 8); }) }));
+    sg.position.set(0, 2.35, -Dd / 2 + 0.02); sg.rotation.y = Math.PI; r.add(sg); }
   // fire sprinkler risers (red pipe, control valve, gauges, alarm bell) and an AED cabinet in the hall
   for (const [a, b] of [[48, 220], [840, 690], [300, 86]]) { const e = mountOn(a, b, false);
     e.add(mesh(cylG(0.16, 3.6, 14), smat(0xc8302e, { roughness: 0.4, metalness: 0.3 }), 0, 1.8, 0.35));
@@ -1639,6 +1666,17 @@ function furnishKit(g, anims, scene) {
       for (let i = 0; i < n; i++) for (const sz of [-1, 1]) K.chair(x - w / 2 + w / (n * 2) + (i * w) / n, z + sz * (d / 2 + 0.4), sz > 0 ? Math.PI / 2 : -Math.PI / 2, [0x2f5597, 0xc0392b][i % 2]);
       B(q, 0.25, 0.02, 0.35, M.paper, -0.4, 1.04, 0.1); Cy(q, 0.05, 0.16, smat(0xc0392b), 0.3, 1.04, -0.2, 10); // napkin + soda can
     },
+    // steel picnic table: perforated top and benches on a welded frame (seat at chair height, top at table height)
+    picnic(x, z, w) {
+      const q = grp(x, z, 0), st = smat(0x7d8a96, { roughness: 0.45, metalness: 0.55 }), fr = smat(0x4d5560, { roughness: 0.4, metalness: 0.6 });
+      for (let k = 0; k < 6; k++) B(q, w, 0.04, 0.15, st, 0, 0.98, -0.42 + k * 0.168);                       // top slats
+      for (const sz of [-1, 1]) for (let k = 0; k < 2; k++) B(q, w, 0.04, 0.14, st, 0, 0.62, sz * (0.72 + k * 0.16)); // bench slats
+      for (const sx of [-w / 2 + 0.3, w / 2 - 0.3]) {
+        for (const sz of [-1, 1]) { const lg = mesh(boxG(0.06, 1.1, 0.06), fr, sx, 0.5, sz * 0.45); lg.rotation.x = sz * 0.42; q.add(lg); } // A-frame legs
+        B(q, 0.07, 0.06, 1.95, fr, sx, 0.55, 0); B(q, 0.07, 0.06, 0.95, fr, sx, 0.94, 0);                        // seat and top cross bars
+      }
+      B(q, 0.25, 0.02, 0.35, M.paper, -0.4, 1.0, 0.1); Cy(q, 0.05, 0.16, smat(0xc0392b), 0.3, 1.0, -0.2, 10);      // napkin + soda can
+    },
     vending(x, z, rot, k) {
       const q = grp(x, z, rot); B(q, 1.3, 2.6, 1.1, smat(k ? 0xb3221f : 0x1f4f9c, { roughness: 0.4, metalness: 0.3 }), 0, 0, 0);
       const front = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 1.9), smat(0xffffff, { map: vendTex(k), emissive: 0xffffff, emissiveMap: vendTex(k), emissiveIntensity: 0.35 })); front.position.set(-0.15, 1.45, 0.56); q.add(front);
@@ -1781,7 +1819,7 @@ function buildMachines(scene, anims, machines, pickables) {
     const group = new THREE.Group(); scene.add(group);
     const mats = [];
     const mm = new Map();
-    const mAnims = { push: (f) => anims.push((t, dt) => { if (!EMERG.mode) f(t, dt); }) }; // machines stop during a drill
+    const mAnims = { push: (f) => anims.push((t, dt) => { if (!EMERG.mode && !OFF.has(id)) f(t, dt); }) }; // machines stop during a drill (and stay still when switched off)
     const ctx = {
       g: group, anims: mAnims, id, name, th: THEME, ink: 0,
       brand: (name.match(/EMBA|McKinley|Marumatsu|Isowa|Shanghai|Jumbo/i) || [''])[0],
@@ -1856,7 +1894,8 @@ function buildMachines(scene, anims, machines, pickables) {
         const b = mesh(cylG(0.16, 0.28, 10), new THREE.MeshStandardMaterial({ color: C.amber, emissive: C.amber, emissiveIntensity: 0.15 }), x, y + 1.5, z, false); parent.add(b);
         const r = mesh(cylG(0.16, 0.28, 10), this.m(0x8c2a2b), x, y + 0.92, z, false); parent.add(r);
         const ph = Math.random() * 6;
-        anims.push((t) => { lm.emissiveIntensity = EMERG.mode ? 0.05 : 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); }); // dark when stopped for a drill
+        const off = OFF.has(this.id); if (off) { r.material = new THREE.MeshStandardMaterial({ color: 0xd0312d, emissive: 0xff2a2a, emissiveIntensity: 0.9 }); }
+        anims.push((t) => { lm.emissiveIntensity = EMERG.mode || off ? 0.05 : 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); }); // dark when stopped for a drill; red light on when switched off
       },
     };
     const bigBoxes = [];
@@ -2198,22 +2237,6 @@ function buildMachines(scene, anims, machines, pickables) {
     lineMachine(c, { x0: 960, x1: 1036, yc: 662, wpx: 42, flow: 1, units: [{ t: 'feeder', len: 2 }, { t: 'die', len: 2.4 }, { t: 'stack', len: 1.6 }] });
     conveyor(c, [[1049, 576], [1049, 668]], 17);
   });
-  // turntable stretch wrapper by the shipping lanes: the load turns while the film carriage climbs and drops, wrap builds up
-  machine('Wrapper', 'Stretch wrapper', 'Stretch wrapper', (c) => {
-    const x = X(705), z = Z(305);
-    c.g.add(mesh(cylG(1.25, 0.15, 32), c.m(0x5d636b, { metalness: 0.5 }), x, 0.075, z));
-    const tt = D(new THREE.Group()); tt.position.set(x, 0.15, z); c.g.add(tt);
-    tt.add(mesh(cylG(1.2, 0.06, 32), c.m(0x2a2d31), 0, 0.03, 0));
-    pallet(tt, 0, 0.06, 0, 2);
-    tt.add(mesh(boxG(1.38, 1.3, 1.26), smat(C.kraft, { map: stackTex(), roughness: 0.9 }), 0, 0.26 + 0.65, 0));
-    const film = D(mesh(boxG(1.44, 1.32, 1.32), smat(0xdfe9f0, { transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false }), 0, 0.26 + 0.66, 0, false)); tt.add(film);
-    c.box(0.35, 3.2, 0.35, 0x2f5597, x + 1.7, 0, z, 0.04);                                          // mast
-    c.box(0.8, 1.1, 0.6, 0xe6e8eb, x + 2.0, 0, z + 0.6, 0.05); c.screen(x + 2.0, 0.6, z + 0.91, 1, c.g, 0.45);   // control box
-    const car = D(new THREE.Group()); car.position.set(x + 1.45, 0.6, z); c.g.add(car);
-    car.add(mesh(boxG(0.5, 0.55, 0.45), c.m(0x2f5597), 0, 0, 0)); car.add(mesh(cylG(0.13, 0.5, 14), c.m(0xe8eef2, { roughness: 0.1 }), -0.32, 0, 0));
-    c.light(x + 1.7, 3.2, z - 0.3);
-    c.anims.push((t, dt) => { tt.rotation.y += dt * 1.6; const u = (t * 0.07) % 1, ph = u < 0.85 ? u / 0.85 : 1; car.position.y = 0.35 + Math.abs(Math.sin(ph * Math.PI * 2)) * 1.0; film.scale.y = Math.max(0.02, Math.min(1, ph * 1.4)); film.position.y = 0.26 + (1.32 * film.scale.y) / 2; film.visible = u < 0.97; });
-  });
   // finished bundles stacking up on a pallet at the end of each outfeed conveyor (a forklift takes it away when full)
   machine('Outfeed', 'Outfeed pallets', 'Outfeed', (c) => {
     for (const [px, py] of [[416, 333], [386, 474], [250, 678]]) {
@@ -2380,7 +2403,7 @@ const EMERG = { mode: null };   // null | 'fire' | 'lock'
 const PEOPLE = [];               // every worker made by person()
 // where each machine's status label sits (drawing px: the middle of the machine itself, not its conveyors)
 const LABEL_AT = { 147: [450, 291], 144: [470, 430], 138: [568, 361], 126: [560, 520], 132: [575, 650], 149: [260, 621], 137: [934, 580], 130: [998, 662],
-  110: [903, 418], 111: [903, 458], 112: [803, 588], 113: [744, 679], 150: [377, 567], 151: [241, 572], 152: [100, 512], 155: [62, 506], Strapper: [261, 361], Wrapper: [705, 305] };
+  110: [903, 418], 111: [903, 458], 112: [803, 588], 113: [744, 679], 150: [377, 567], 151: [241, 572], 152: [100, 512], 155: [62, 506], Strapper: [261, 361] };
 const DOOR_SEGS = [];            // door openings (world x/z of both ends): people can walk through these
 // ---- walkable map for drills: a 0.5-unit grid of the whole site, built from the real geometry ----
 // A cell is blocked if any surface sits between knee and head height there (walls, machines, racks, desks, cars...).
@@ -2762,7 +2785,7 @@ function buildPeople(scene, anims) {
       if (u < 0.5) { p.armL.rotation.z = p.armR.rotation.z = 0.95 + Math.sin(t * 1.5) * 0.15; p.elL.rotation.z = p.elR.rotation.z = 0.7 + Math.sin(t * 2 + 1) * 0.2; p.up.rotation.y = Math.sin(t * 0.8) * 0.2; }
       else { p.armR.rotation.z = 0.8; p.elR.rotation.z = 1.0 + Math.sin(t * 9) * 0.06; p.armL.rotation.z = 0.6; p.elL.rotation.z = 0.9; p.up.rotation.y = 0.25; } }); }
   // break room: a few people eating at the tables (fork to mouth, chatting, looking around)
-  [[726, 100, 1], [726, 118, -1], [722, 136, 1], [732, 136, -1]].forEach(([a, b, side], i) => {
+  [[726, 105, 1], [726, 123, -1], [722, 141, 1], [732, 141, -1]].forEach(([a, b, side], i) => {
     const p = person(scene, { skin: SKINS[(i + 2) % SKINS.length], hat: C.blue, vest: i % 2 ? 0xc6e03a : C.amber, bald: i === 2 });
     crew.push(p.g);
     p.g.position.set(X(a) + (i % 2 ? 0.6 : -0.6), 0.45, Z(b) + side * 0.95); p.g.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -2928,6 +2951,8 @@ function forklift(scene) {
 // Pallet staging areas (the circled spots on the floor). Each slot holds one full pallet.
 // face = the way a forklift points when it picks from the slot.
 // door openings (drawing px on the wall line; last value = which way the door swings)
+// machines switched off (no motion, status Stopped): the Isowa and the Juer Mini FFG
+const OFF = new Set(['130', '149']);
 const DOORS = [[845, 133, 1], [922, 127, 1], [909, 205, -1], [909, 238, -1], [1018, 302, -1], [980, 412, -1]];
 const OPEN_DOORS = [12, 11, 2];
 // truck well: the strip in front of dock doors 12–1 is sunk 1.0 below grade so trailer floors meet the dock; a ramp leads down
