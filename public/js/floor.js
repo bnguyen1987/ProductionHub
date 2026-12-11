@@ -1415,25 +1415,31 @@ function buildPlant(scene, anims) {
     g.add(mesh(boxG(1.6, 0.08, 0.8), smat(0x5d636b, { metalness: 0.5 }), cx, 0.35, cz)); for (const sx of [-0.7, 0.7]) for (const sz of [-0.3, 0.3]) { g.add(mesh(boxG(0.06, 0.3, 0.06), smat(0x5d636b), cx + sx, 0.2, cz + sz)); g.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), smat(0x1c1e21), cx + sx, 0.07, cz + sz)); }
     for (const sz of [-0.25, 0.25]) g.add(mesh(boxG(1.6, 0.6, 0.05), smat(0x5d636b, { metalness: 0.5 }), cx, 0.7, cz + sz));
     g.add(mesh(boxG(1.5, 1.2, 0.06), smat(0xffffff, { map: dieTex(1), roughness: 0.8 }), cx, 1.0, cz)); }
-  // rotary cutting die rack along the south wall: steel frame with slots, curved plywood rotary dies standing on edge
-  { const x0 = X(862) - 0.3, L = 7.6, zc = Z(698) - 0.75, Dd = 1.1, frame = smat(0x1f4f9c, { roughness: 0.5, metalness: 0.3 });
+  // rotary cutting die rack along the south wall: blue upright frames dividing bays, cross bars at every level,
+  // curved plywood rotary dies lying on the bars like half pipes (arch up), two per bay on each level
+  { const x0 = X(862) - 0.3, L = 7.6, zc = Z(698) - 0.75, Dd = 1.1, H = 2.7, bays = 4, levels = 5, frame = smat(0x1f4fbf, { roughness: 0.45, metalness: 0.35 });
     const r = new THREE.Group(); r.position.set(x0 + L / 2, 0, zc); g.add(r);
-    for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) r.add(mesh(boxG(0.1, 2.1, 0.1), frame, sx * (L / 2 - 0.05), 1.05, sz * (Dd / 2 - 0.05)));
-    for (const y of [0.15, 2.05]) for (const sz of [-1, 1]) r.add(mesh(boxG(L, 0.1, 0.08), beamOr, 0, y, sz * (Dd / 2 - 0.05)));
-    r.add(mesh(boxG(L, 0.04, Dd), smat(0x5d636b, { metalness: 0.5 }), 0, 0.2, 0));
+    for (let b = 0; b <= bays; b++) { const x = -L / 2 + (b * L) / bays;
+      for (const sz of [-1, 1]) r.add(mesh(boxG(0.08, H, 0.08), frame, x, H / 2, sz * (Dd / 2 - 0.04)));               // uprights
+      for (const y of [0.08, H - 0.05]) r.add(mesh(boxG(0.06, 0.06, Dd), frame, x, y, 0));                             // frame ties
+      for (let k = 0; k < 3; k++) { const br = mesh(boxG(0.03, Math.hypot(Dd, H / 3), 0.03), frame, x, H / 6 + (k * H) / 3, 0, false); br.rotation.x = (k % 2 ? 1 : -1) * Math.atan2(Dd, H / 3); r.add(br); } } // side bracing
+    for (const sz of [-1, 1]) r.add(mesh(boxG(L, 0.08, 0.08), frame, 0, H - 0.05, sz * (Dd / 2 - 0.04)));              // top beams
     const ply = smat(0xc9a36a, { map: dieTex(2), roughness: 0.85, side: THREE.DoubleSide }), rub = smat(0xd8452e, { roughness: 0.8 }), rub2 = smat(0xf08a24, { roughness: 0.8 });
-    for (let k = 0; k < 18; k++) {
-      const x = -L / 2 + 0.3 + k * ((L - 0.6) / 17);
-      r.add(mesh(boxG(0.03, 0.12, Dd), smat(0x8e959e, { metalness: 0.6 }), x - 0.12, 2.0, 0, false));          // slot divider (top)
-      if (k % 7 === 5) continue;                                                                                  // an empty slot
-      const a = 0.62 + (k % 3) * 0.06, rad = 0.95, h = 2 * rad * Math.sin(a);                                  // die height on edge
-      const key = 'rdie' + a.toFixed(2); if (!gcache.has(key)) gcache.set(key, new THREE.CylinderGeometry(rad, rad, Dd * 0.85, 18, 1, true, Math.PI / 2 - a, 2 * a).rotateX(Math.PI / 2));
-      const d = new THREE.Mesh(gcache.get(key), ply); d.position.set(x - rad * Math.cos(a) - 0.04, 0.25 + h / 2, 0); d.castShadow = true; r.add(d); // curved plywood, bowing toward +x
-      for (let j = 0; j < 4; j++) r.add(mesh(boxG(0.07, 0.05, 0.05), j % 2 ? rub : rub2, x + 0.02, 0.45 + j * h * 0.22, -0.25 + j * 0.15, false)); // rubber ejection strips
-      r.add(mesh(boxG(0.06, 0.08, 0.18), smat([0xffffff, 0xfff3a0, 0xd6ecff][k % 3]), x + 0.03, 0.3 + h * 0.85, Dd / 2 - 0.25, false));        // die number tag
+    const rad = 0.42, dieL = Dd - 0.12;
+    if (!gcache.has('rdarch')) gcache.set('rdarch', new THREE.CylinderGeometry(rad, rad, dieL, 18, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2));
+    for (let lv = 0; lv < levels; lv++) {
+      const y = 0.2 + lv * ((H - 0.45) / levels);
+      for (const sz of [-1, 1]) r.add(mesh(cylG(0.025, L, 6), frame, 0, y, sz * (Dd / 2 - 0.12), false).rotateZ(Math.PI / 2)); // cross bars the dies rest on
+      for (let b = 0; b < bays; b++) for (let k = 0; k < 2; k++) {
+        if ((lv * 5 + b * 3 + k) % 7 === 3) continue;                                                                  // an empty spot
+        const x = -L / 2 + (b * L) / bays + (L / bays) * (0.27 + k * 0.46);
+        const d = new THREE.Mesh(gcache.get('rdarch'), ply); d.position.set(x, y + 0.03, 0); d.castShadow = lv === levels - 1; r.add(d);
+        for (let j = 0; j < 3; j++) { const a = -0.9 + j * 0.9, st = mesh(boxG(0.06, 0.05, dieL * 0.7), (j + lv) % 2 ? rub : rub2, x + Math.sin(a) * (rad + 0.02), y + 0.03 + Math.cos(a) * (rad + 0.02), 0, false); st.rotation.z = -a; r.add(st); } // rubber strips on the die
+        r.add(mesh(boxG(0.16, 0.08, 0.005), smat([0xffffff, 0xfff3a0, 0xd6ecff][(b + lv + k) % 3]), x, y + 0.2, -dieL / 2 - 0.005, false)); // die number tag on the edge
+      }
     }
     const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), smat(0xffffff, { map: canvasTex('rdcrack', 128, (x, S) => { x.fillStyle = '#1d2a4f'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.font = 'bold 22px Arial'; x.textAlign = 'center'; x.fillText('ROTARY DIES', S / 2, S / 2 + 8); }) }));
-    sg.position.set(0, 2.35, -Dd / 2 + 0.02); sg.rotation.y = Math.PI; r.add(sg); }
+    sg.position.set(0, H + 0.25, -Dd / 2 + 0.02); sg.rotation.y = Math.PI; r.add(sg); }
   // fire sprinkler risers (red pipe, control valve, gauges, alarm bell) and an AED cabinet in the hall
   for (const [a, b] of [[48, 220], [840, 690], [300, 86]]) { const e = mountOn(a, b, false);
     e.add(mesh(cylG(0.16, 3.6, 14), smat(0xc8302e, { roughness: 0.4, metalness: 0.3 }), 0, 1.8, 0.35));
