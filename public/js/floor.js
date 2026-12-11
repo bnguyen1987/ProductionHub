@@ -3316,7 +3316,7 @@ const ISLAND = []; // grass island by the lot entrance: [x0, x1, z0, z1], filled
 const doorX = (k) => X(186 + ((12 - k) * (620 - 186)) / 11);
 const TRAILER = 14, CAB = 3.4;
 
-function truck(scene, cabColor, withCab = true, open = !withCab) {
+function truck(scene, cabColor, withCab = true, open = !withCab, flat = false) { // flat: a flatbed trailer (deck, no box)
   const g = new THREE.Group(); scene.add(g);
   // origin = middle of the trailer; the cab points along +x
   const white = smat(0xf3f4f2, { roughness: 0.45, metalness: 0.2, userData: { keep: true } }), dark = smat(0x2b2e33, { roughness: 0.7 }), steel = smat(0x9aa1aa, { roughness: 0.45, metalness: 0.6 });
@@ -3337,7 +3337,19 @@ function truck(scene, cabColor, withCab = true, open = !withCab) {
     return w;
   }; // trailer floor at dock height (level with the plant floor)
   // dry-van trailer: smooth white panels, posts every ~1.1 units, top / bottom rails, rear doors
-  if (!open) g.add(mesh(boxG(L, H, Wt), white, 0, y0 + H / 2, 0));
+  let load = null;
+  if (flat) { // flatbed: hardwood deck on a steel frame, side rails with stake pockets, a load of sheet pallets strapped down
+    g.add(mesh(boxG(L, 0.1, Wt), smat(0x8a6a48, { roughness: 0.85 }), 0, y0 + 0.02, 0));
+    for (let i = 0; i < 14; i++) g.add(mesh(boxG(0.012, 0.005, Wt - 0.1), smat(0x5d4630), -L / 2 + (i + 0.5) * (L / 14), y0 + 0.075, 0, false)); // deck board seams
+    for (const z of [-1, 1]) { g.add(mesh(boxG(L, 0.22, 0.08), steel, 0, y0 - 0.05, z * (Wt / 2 - 0.02))); for (let i = 0; i < 10; i++) g.add(mesh(boxG(0.1, 0.12, 0.1), dark, -L / 2 + 0.6 + i * (L - 1.2) / 9, y0 - 0.06, z * (Wt / 2 + 0.03), false)); }
+    load = new THREE.Group(); g.add(load);
+    const strapM = smat(0xf2c200, { roughness: 0.6 });
+    for (let k = 0; k < Math.floor((L - 0.6) / 1.65); k++) { const px = L / 2 - 1.0 - k * 1.65;
+      for (const pz of [-0.68, 0.68]) { const o = palletObj(load, 1.1, true); o.position.set(px, y0 + 0.07, pz); }
+      load.add(mesh(boxG(0.06, 0.02, Wt + 0.1), strapM, px, y0 + 1.4, 0, false));                                   // ratchet strap over the top
+      for (const z of [-1, 1]) load.add(mesh(boxG(0.06, 1.35, 0.02), strapM, px, y0 + 0.7, z * (Wt / 2 + 0.03), false)); }
+    bake(load); load.userData.dyn = true;
+  } else if (!open) g.add(mesh(boxG(L, H, Wt), white, 0, y0 + H / 2, 0));
   else { // a dropped trailer being loaded: open box (roof, floor, walls, nose), plywood lining, doors swung back, pallets inside
     g.add(mesh(boxG(L, 0.08, Wt), white, 0, y0 + H - 0.04, 0)); g.add(mesh(boxG(L, 0.1, Wt), smat(0x6b5038, { roughness: 0.9 }), 0, y0 + 0.05, 0));
     for (const z of [-1, 1]) { g.add(mesh(boxG(L, H, 0.06), white, 0, y0 + H / 2, z * (Wt / 2 - 0.03))); g.add(mesh(boxG(L - 0.2, 1.2, 0.02), smat(0xb08a62, { roughness: 0.9 }), 0, y0 + 0.7, z * (Wt / 2 - 0.08), false)); }
@@ -3347,24 +3359,24 @@ function truck(scene, cabColor, withCab = true, open = !withCab) {
     for (let k = 0; k < 8; k++) { const px = L / 2 - 0.9 - Math.floor(k / 2) * 1.55, pz = (k % 2 ? 0.66 : -0.66); pallet(g, px, y0 + 0.1, pz, k); g.add(mesh(boxG(1.38, 1.15, 1.25), ld, px, y0 + 0.3 + 0.575, pz)); g.add(mesh(boxG(1.42, 1.2, 1.3), wrapM, px, y0 + 0.3 + 0.6, pz, false)); }
   }
   const nP = Math.round(L / 1.1);
-  for (let i = 0; i <= nP; i++) for (const z of [-1, 1]) g.add(mesh(boxG(0.07, H, 0.03), steel, -L / 2 + (i * L) / nP, y0 + H / 2, z * (Wt / 2 + 0.015), false));
-  for (const y of [y0 + 0.06, y0 + H - 0.06]) for (const z of [-1, 1]) g.add(mesh(boxG(L, 0.12, 0.05), steel, 0, y, z * (Wt / 2 + 0.02), false));
+  if (!flat) for (let i = 0; i <= nP; i++) for (const z of [-1, 1]) g.add(mesh(boxG(0.07, H, 0.03), steel, -L / 2 + (i * L) / nP, y0 + H / 2, z * (Wt / 2 + 0.015), false));
+  if (!flat) for (const y of [y0 + 0.06, y0 + H - 0.06]) for (const z of [-1, 1]) g.add(mesh(boxG(L, 0.12, 0.05), steel, 0, y, z * (Wt / 2 + 0.02), false));
   const vk = (cabColor >>> 2) % 4;                                                                     // a little fleet variety
   const stripe = [C.blue, 0xc8302e, 0x2a2d31, 0x1f8f4e][vk];
-  if (vk === 0) { const nt = canvasTex('fleet', 512, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#1d2a4f'; x.font = 'bold 70px Arial'; x.textAlign = 'center'; x.fillText('GOLDENWEST', S / 2, 90); x.font = '600 34px Arial'; x.fillText('PACKAGING GROUP', S / 2, 135); });
+  if (vk === 0 && !flat) { const nt = canvasTex('fleet', 512, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#1d2a4f'; x.font = 'bold 70px Arial'; x.textAlign = 'center'; x.fillText('GOLDENWEST', S / 2, 90); x.font = '600 34px Arial'; x.fillText('PACKAGING GROUP', S / 2, 135); });
     nt.repeat.set(1, 0.35); nt.offset.set(0, 0.62);
     for (const sd of [-1, 1]) { const np = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.55, L * 0.55 * 0.35), new THREE.MeshStandardMaterial({ map: nt, transparent: true })); np.position.set(0.4, y0 + H * 0.55, sd * (Wt / 2 + 0.035)); if (sd < 0) np.rotation.y = Math.PI; g.add(np); } }
-  if (vk === 2) { g.add(mesh(boxG(0.7, 1.6, 2.0), smat(0xe9ebee, { roughness: 0.4, metalness: 0.3 }), L / 2 + 0.38, y0 + H - 1.0, 0)); for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.02, 0.06, 1.7), smat(0x2a2d31), L / 2 + 0.74, y0 + H - 1.6 + k * 0.2, 0, false)); } // reefer unit
-  g.add(mesh(boxG(L * 0.6, vk === 0 ? 0.1 : 0.32, 0.02), smat(stripe), 0.4, y0 + H * (vk === 0 ? 0.3 : 0.62), Wt / 2 + 0.04, false));  // fleet stripe
-  g.add(mesh(boxG(L * 0.6, vk === 0 ? 0.1 : 0.32, 0.02), smat(stripe), 0.4, y0 + H * (vk === 0 ? 0.3 : 0.62), -Wt / 2 - 0.04, false));
+  if (vk === 2 && !flat) { g.add(mesh(boxG(0.7, 1.6, 2.0), smat(0xe9ebee, { roughness: 0.4, metalness: 0.3 }), L / 2 + 0.38, y0 + H - 1.0, 0)); for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.02, 0.06, 1.7), smat(0x2a2d31), L / 2 + 0.74, y0 + H - 1.6 + k * 0.2, 0, false)); } // reefer unit
+  if (!flat) g.add(mesh(boxG(L * 0.6, vk === 0 ? 0.1 : 0.32, 0.02), smat(stripe), 0.4, y0 + H * (vk === 0 ? 0.3 : 0.62), Wt / 2 + 0.04, false));  // fleet stripe
+  if (!flat) g.add(mesh(boxG(L * 0.6, vk === 0 ? 0.1 : 0.32, 0.02), smat(stripe), 0.4, y0 + H * (vk === 0 ? 0.3 : 0.62), -Wt / 2 - 0.04, false));
   // rear doors: two leaves, hinges and lock rods, tail lights, bumper
   const rx = -L / 2 - 0.02;
-  if (!open) { g.add(mesh(boxG(0.04, H - 0.2, 0.02), dark, rx, y0 + H / 2, 0, false));
+  if (!open && !flat) { g.add(mesh(boxG(0.04, H - 0.2, 0.02), dark, rx, y0 + H / 2, 0, false));
   for (const z of [-0.95, -0.35, 0.35, 0.95]) g.add(mesh(boxG(0.05, H - 0.4, 0.05), chrome, rx - 0.02, y0 + H / 2, z, false)); } // lock rods
-  for (const y of [y0 + 0.5, y0 + H / 2, y0 + H - 0.5]) for (const z of [-1, 1]) g.add(mesh(boxG(0.05, 0.12, 0.3), steel, rx - 0.02, y, z * 1.15, false)); // hinges
+  if (!flat) for (const y of [y0 + 0.5, y0 + H / 2, y0 + H - 0.5]) for (const z of [-1, 1]) g.add(mesh(boxG(0.05, 0.12, 0.3), steel, rx - 0.02, y, z * 1.15, false)); // hinges
   for (const z of [-1, 1]) { g.add(mesh(cylG(0.09, 0.05, 12), redL, rx - 0.05, y0 - 0.1, z * 1.0, false).rotateZ(Math.PI / 2)); }
   g.add(mesh(boxG(0.12, 0.14, Wt * 0.85), steel, rx - 0.15, y0 - 0.45, 0, false)); // ICC bumper
-  for (let i = 0; i < 5; i++) for (const z of [-1, 1]) g.add(mesh(cylG(0.04, 0.03, 8), amberL, -L / 2 + 1 + i * (L - 2) / 4, y0 + H - 0.15, z * (Wt / 2 + 0.04), false).rotateX(Math.PI / 2)); // side markers
+  for (let i = 0; i < 5; i++) for (const z of [-1, 1]) g.add(mesh(cylG(0.04, 0.03, 8), amberL, -L / 2 + 1 + i * (L - 2) / 4, flat ? y0 - 0.05 : y0 + H - 0.15, z * (Wt / 2 + 0.04), false).rotateX(Math.PI / 2)); // side markers
   // floor frame, landing gear, tandem axles with dual wheels, mud flaps
   g.add(mesh(boxG(L, 0.25, 1.1), dark, 0, y0 - 0.12, 0));
   g.add(mesh(boxG(2.6, 0.3, 1.2), dark, -L / 2 + 1.65, y0 - 0.35, 0)); // slider
@@ -3382,7 +3394,7 @@ function truck(scene, cabColor, withCab = true, open = !withCab) {
     const sideT = tapeM(Math.round(L / 1.2));
     for (const z of [-1, 1]) { const tp = new THREE.Mesh(new THREE.PlaneGeometry(L - 0.4, 0.07), sideT); tp.position.set(0, y0 + 0.08, z * (Wt / 2 + 0.05)); if (z < 0) tp.rotation.y = Math.PI; g.add(tp); }
     const rearT = tapeM(3);
-    for (const [w, h, y, z] of [[Wt - 0.2, 0.07, y0 + 0.2, 0], [Wt - 0.2, 0.07, y0 + H - 0.12, 0]]) { const tp = new THREE.Mesh(new THREE.PlaneGeometry(w, h), rearT); tp.position.set(-L / 2 - 0.06, y, z); tp.rotation.y = -Math.PI / 2; g.add(tp); }
+    for (const [w, h, y, z] of flat ? [[Wt - 0.2, 0.07, y0 - 0.1, 0]] : [[Wt - 0.2, 0.07, y0 + 0.2, 0], [Wt - 0.2, 0.07, y0 + H - 0.12, 0]]) { const tp = new THREE.Mesh(new THREE.PlaneGeometry(w, h), rearT); tp.position.set(-L / 2 - 0.06, y, z); tp.rotation.y = -Math.PI / 2; g.add(tp); }
     if (vk !== 3) for (const z of [-1, 1]) { g.add(mesh(rbox(L * 0.42, 0.75, 0.03, 0.01, true), smat(0x9ea4ab, { roughness: 0.5, metalness: 0.3 }), 0.4, y0 - 0.55, z * (Wt / 2 - 0.1), false));
       for (let i = 0; i < 4; i++) bar(g, [0.4 - L * 0.18 + i * L * 0.12, y0 - 0.25, z * (Wt / 2 - 0.12)], [0.4 - L * 0.18 + i * L * 0.12, y0 - 0.1, z * 0.55], 0.04, dark); }
     // landing gear crank handle
@@ -3475,7 +3487,7 @@ function truck(scene, cabColor, withCab = true, open = !withCab) {
   const lm = amberL;
   if (withCab) for (const z of [1, -1]) g.add(mesh(rbox(0.1, 0.06, 0.16, 0.02, true), lm, L / 2 + 0.3 + CAB - 0.3, 1.5, z * 1.13, false)); // fender marker lights
   bake(g);
-  return { g, wheels, lm };
+  return { g, wheels, lm, load };
 }
 
 // ---------- vehicles ----------
@@ -3820,12 +3832,13 @@ function buildTrucks(scene, anims) {
   }
   // two trucks taking turns at the free doors
   const agents = [
-    { doors: [8, 'R', 10], color: C.blue, delay: 0 },   // the two trucks use doors that aren't next to each other
+    { doors: [8, 10], color: C.blue, delay: 0 },   // the trucks use doors that aren't next to each other
     { doors: [3, 4], color: C.red, delay: 30 },
+    { doors: ['R'], color: 0x1f8f4e, delay: 14, flat: true }, // flatbed with pallets of sheets: backs up the ramp, is unloaded, leaves empty
   ];
   // yard traffic control: only one truck moves in the yard / at the road junction at a time
   agents.forEach((a) => {
-    const tk = truck(scene, a.color);
+    const tk = truck(scene, a.color, true, false, !!a.flat);
     const drv = person(tk.g, { skin: SKINS[a.color % SKINS.length], hat: 0x2a2d31, vest: 0xc6e03a }); drv.g.position.set(TRAILER / 2 + 1.0, 0, 1.9); drv.g.rotation.y = Math.PI; drv.g.visible = false; // the driver waits beside the cab while loading
     const clip = mesh(boxG(0.03, 0.4, 0.3), smat(0x6b4f2a), 0.33, 0.25, -0.33); clip.rotation.z = 0.5; drv.up.add(clip);
     tk.g.visible = false; TRK.push(tk.g);
@@ -3864,6 +3877,7 @@ function buildTrucks(scene, anims) {
       ];
       segs.forEach((g) => { if (g.c) g.len = g.c.getLength(); });
       si = 0; s = 0;
+      if (tk.load) tk.load.visible = true; // arrives loaded
     };
     plan();
     anims.push((t, dt) => { if (EMERG.mode) return; // stopped for a drill
@@ -3882,6 +3896,7 @@ function buildTrucks(scene, anims) {
       if (g.wait !== undefined) {
         tk.g.visible = !g.hidden;
         s += dt;
+        if (g.docked && tk.load && s > g.wait * 0.5) tk.load.visible = false; // unloaded by the forklifts: leaves empty
         if (s >= g.wait) { si++; s = 0; if (si >= segs.length) plan(); }
         tk.lm.emissiveIntensity = g.docked ? 0.2 : 0.6 + 0.6 * Math.max(0, Math.sin(t * 6));
         return;
