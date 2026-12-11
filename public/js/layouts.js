@@ -1894,10 +1894,11 @@ function dieTwo(d, selIdx, opt) {
   if (d.dieHideBox === 'yes') // just the printed sheet, the full width
     return `<div class="ls-cap">PRINTED SHEET <i>before die cut</i>${back('box', 'die-cut box')}</div>${drawing(d, selIdx, opt.H || 270, !opt.print)}`;
   const g = geom(d), H0 = opt.H || 270, k = dieScale(g.totL, sum(g.rows), H0);
-  const vb1 = Math.ceil(64 + g.totL * k + 48), vb2 = Math.max(330, 1000 - vb1 - 14);
+  const vb1 = Math.ceil(64 + g.totL * k + 48); let vb2 = Math.max(330, 1000 - vb1 - 14);
   const H1 = sum(g.rows) * k; // picture 2 as tall as the sheet
   const two = drawing(boxView(d), -1, Math.max(180, H1 * 1.25), false, vb2 - 64 - 70, vb2).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
   const n = dieGeom(d).uL * dieGeom(d).uW;
+  { const vw = +((two.match(/viewBox="0 0 (\d+(?:\.\d+)?)/) || [])[1]); if (vw > 0) vb2 = vw; } // the box picture's own width: the two pictures share the row by what they really use
   return `<div class="ls-two">
     <div class="ls-two1" style="flex:${vb1} 1 0"><div class="ls-cap">1 · PRINTED SHEET <i>before die cut</i>${xBtn('hidesheet', 'printed sheet')}</div>${drawing(d, selIdx, H0, !opt.print)}</div>
     <div class="ls-two2" style="flex:${vb2} 1 0"><div class="ls-cap">2 · DIE-CUT BOX <i>after die cut${n > 1 ? ` · 1 of ${n}` : ''}</i>${dimsBtn}${xBtn('hidebox', 'die-cut box')}</div>${two}</div>
@@ -1920,7 +1921,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   const totL = lp.length ? sum(lp) : (isFinite(bl) && bl > 0 ? bl : 100);
   // a die-cut sheet is drawn to scale (same inches across and down), so the die drawing keeps its true shape
   if (DC) { const solo = d.dieHideBox === 'yes', k = dieScale(totL, totW, drawH || 270, solo); x1 = x0 + totL * k; H = totW * k; vbW = Math.ceil(x1 + 48); }
-  else if (d.toScale) { const k = Math.min(wAvail / totL, ((drawH || 270) * (d.solo ? 1.6 : 1.15)) / totW); x1 = x0 + totL * k; H = totW * k; if (d.solo) vbW = Math.ceil(x1 + 118); }
+  else if (d.toScale) { const k = Math.min(wAvail / totL, ((drawH || 270) * (d.solo ? 1.6 : 1.15)) / totW); x1 = x0 + totL * k; H = totW * k; if (d.solo) vbW = Math.ceil(x1 + 118); else if (d.isDieBox) vbW = Math.ceil(x1 + 72); } // die-cut box: no empty space to its right
   const X = (i) => x0 + (Math.max(0, Math.min(totL, i)) / totL) * (x1 - x0);
   const wts = d.toScale ? rows.slice() : rows.map((r) => Math.max(r, totW * 0.17));
   const ws = sum(wts);
