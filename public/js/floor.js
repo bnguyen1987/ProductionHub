@@ -3777,18 +3777,18 @@ function buildTrucks(scene, anims) {
   //  and the exit lane between the island and that column
   const ACC0 = 5, ACC1 = 8, EX = X(1003), lane0 = YARD.far;                                        // accessible: row A spaces 5–7; exit lane x
   const isl = [X(1003) - 3.1 - 15.9, X(1003) - 3.1, aisle - 3.4, lane0 + 3.7];                    // island: x0, x1, z0 (south edge), z1 (north edge)
-  const NOTCH = [isl[0] + 2.9, isl[0] + 2.9 + 2 * SPOT], NZ = isl[2] - 2.3 - 4.5;                   // two spaces cut into the island's north side
+  const NOTCH = [isl[0] + 2.9, isl[0] + 2.9 + 3 * SPOT], NZ = isl[2] - 2.3 - 4.5;                               // three spaces cut into the island's north side
   const COLX = X(1080) - 2.3, COLZ = [aisle - 2.0, aisle - 4.9, aisle - 7.8, aisle - 10.7];        // east column (nose east, to the grass)
   for (let i = 0; i <= ACC1; i++) yard.add(mesh(rbox(0.14, 0.02, 4.6, 0.01), smat(0xffffff), PX0 + i * SPOT, -0.26, rowA, false));
   yard.add(mesh(rbox(ACC1 * SPOT, 0.02, 0.14, 0.01), smat(0xffffff), PX0 + (ACC1 * SPOT) / 2, -0.26, rowA - 2.3, false));
-  for (let k = 0; k <= 2; k++) yard.add(mesh(rbox(0.14, 0.02, 4.6, 0.01), smat(0xffffff), NOTCH[0] + k * SPOT, -0.26, NZ, false));
+  for (let k = 0; k <= 3; k++) yard.add(mesh(rbox(0.14, 0.02, 4.6, 0.01), smat(0xffffff), NOTCH[0] + k * SPOT, -0.26, NZ, false));
   for (let k = 0; k <= COLZ.length; k++) yard.add(mesh(rbox(4.6, 0.02, 0.14, 0.01), smat(0xffffff), COLX, -0.26, COLZ[0] + 1.45 - k * 2.9, false));
   { const cm = smat(0xc9ced8), gm = smat(0xffffff, { roughness: 1, map: grassTex() });
     const bed = (x0, x1, z0, z1) => { yard.add(mesh(rbox(x1 - x0, 0.18, z1 - z0, 0.08), cm, (x0 + x1) / 2, -0.2, (z0 + z1) / 2)); yard.add(mesh(rbox(x1 - x0 - 0.4, 0.2, z1 - z0 - 0.4, 0.06), gm, (x0 + x1) / 2, -0.18, (z0 + z1) / 2)); };
     const zN = NZ + 2.3 + 0.1;                                                                     // island: full depth either side of the notch, shallow behind it
     bed(isl[0], isl[1], zN, isl[2] + 0.0001 > zN ? isl[2] : isl[2]);
     bed(isl[0], NOTCH[0], isl[3], zN); bed(NOTCH[1], isl[1], isl[3], zN);
-    for (const [x, z] of [[isl[0] + 2.2, isl[3] + 2.6], [isl[0] + 5.5, zN + 1.6], [isl[0] + 9.5, zN + 1.4], [isl[1] - 4.5, (isl[3] + isl[2]) / 2], [isl[1] - 1.8, isl[3] + 2.4]]) LOT_TREES.push([x, z]);
+    for (const [x, z] of [[isl[0] + 1.6, isl[3] + 2.6], [isl[0] + 5.5, zN + 1.6], [isl[0] + 9.5, zN + 1.4], [isl[1] - 4.5, zN + 1.4], [isl[1] - 2.0, isl[3] + 2.4]]) LOT_TREES.push([x, z]);
     bed(PX0 + ACC1 * SPOT + 0.2, X(1080), rowA - 2.3, YARD.wall - 0.3);                            // planter by the office entrance
     LOT_TREES.push([PX0 + ACC1 * SPOT + 3.2, rowA - 0.2]);
     bed(X(737) + 0.9, PX0 - 0.1, aisle - 9.5, YARD.wall - 0.3); LOT_TREES.push([X(737) + 2.3, aisle - 7]); LOT_TREES.push([X(737) + 2.3, rowA - 1]); } // planter along the dock-yard wall, all the way to the building
@@ -3870,7 +3870,7 @@ function buildTrucks(scene, anims) {
   const park = (x, z, rot, kind) => { const col = CAR_COLORS[ci++ % CAR_COLORS.length], c = car(parked, col); c.g.position.set(x, -0.27, z); c.g.rotation.y = rot;
     OFFICE.spots.push({ x, z, kind, col, rot, need: 0, arrived: 0, delay: 0 }); };
   for (let i = 0; i < ACC0; i++) if (i > 2) park(PX0 + (i + 0.5) * SPOT, rowA, -Math.PI / 2, 'A');  // row A: nose south, to the building (space 2 is the visitor's)
-  for (let k = 0; k < 2; k++) park(NOTCH[0] + (k + 0.5) * SPOT, NZ, -Math.PI / 2, 'B');            // the two spaces in the island: nose south
+  for (let k = 0; k < 3; k++) park(NOTCH[0] + (k + 0.5) * SPOT, NZ, -Math.PI / 2, 'B');            // the two spaces in the island: nose south
   COLZ.forEach((z, k) => { if (k !== 2) park(COLX, z, 0, 'C'); });                                 // east column: nose east
   bake(parked);
   // north row: the warehouse crew's cars (their own group, so it can be swapped for cars that drive off between shifts)
@@ -4078,7 +4078,7 @@ function buildTrucks(scene, anims) {
     for (let i = 2; i < NNS; i += 6) lightPole(NPX0 + i * SPOT, nRow - 2.9, 1);
     // wheel stops in every parking spot
     for (let i = 0; i < ACC1; i++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, PX0 + (i + 0.5) * SPOT, -0.2, rowA + 1.95));
-    for (let k = 0; k < 2; k++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, NOTCH[0] + (k + 0.5) * SPOT, -0.2, NZ + 1.95));
+    for (let k = 0; k < 3; k++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, NOTCH[0] + (k + 0.5) * SPOT, -0.2, NZ + 1.95));
     for (const z of COLZ) ext.add(mesh(boxG(0.22, 0.14, 1.6), conc, COLX + 1.95, -0.2, z));
     for (let i = 0; i < NNS; i++) if (i !== NTREE) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, NPX0 + (i + 0.5) * SPOT, -0.2, nRow - 1.95));
     // three accessible spaces in row A by the office entrance (blue, with the hatched loading aisle in the middle)
@@ -4178,11 +4178,6 @@ function buildTrucks(scene, anims) {
       const om = new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false });
       for (let i = 0; i < 26; i++) { const o = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), om); o.rotation.x = -Math.PI / 2; o.rotation.z = i; o.position.set(i < 18 ? PX0 + ((i * 7) % NS + 0.5) * SPOT : X(200 + i * 30), -0.262, i < 18 ? (i % 2 ? rowA : rowB) + 0.4 : YARD.far - 1); ext.add(o); }
       /* (asphalt patches removed: they read as black squares from above) */ }
-    // EV chargers at the two spaces nearest the entrance
-    for (let k = 0; k < 2; k++) { const x = PX0 + (k + 0.5) * SPOT + SPOT * 0.45, z = rowA + 2.5;
-      ext.add(mesh(boxG(0.45, 1.5, 0.35), smat(0xf2f2f0, { roughness: 0.4 }), x, -0.27 + 0.75, z)); ext.add(mesh(boxG(0.3, 0.3, 0.02), smat(0x22c55e, { emissive: 0x22c55e, emissiveIntensity: 0.6 }), x, 1.1, z - 0.18, false));
-      const cord = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 6, 14), smat(0x1c1e21)); cord.position.set(x + 0.25, 0.6, z); cord.rotation.y = Math.PI / 2; ext.add(cord);
-      const ev = new THREE.Mesh(new THREE.PlaneGeometry(SPOT - 0.4, 4.2), smat(0x2f8f5b)); ev.rotation.x = -Math.PI / 2; ev.position.set(PX0 + (k + 0.5) * SPOT, -0.258, rowA); ext.add(ev); }
     // California landscaping: Mexican fan palms along the street, agaves and boulders in gravel beds
     { const trunk = smat(0x8a7356, { roughness: 1 }), frond = smat(0x4f7a3a, { roughness: 0.8, side: THREE.DoubleSide });
       const palm = (x, z, h) => { ext.add(mesh(cylG(0.22, h, 10), trunk, x, -0.27 + h / 2, z)); ext.add(mesh(cylG(0.35, 0.6, 10), smat(0x6b5a44), x, -0.27 + h - 0.2, z));
