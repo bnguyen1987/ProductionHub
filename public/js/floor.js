@@ -480,6 +480,28 @@ function build(wrap, focusId) {
   buildLandscape(outside, anims);
   const drill = drillController(anims, scene);
   shiftController(anims, scene);
+  // ---- day and night: after sunset (Ontario, CA) the sky goes dark blue, sun → moon, and the lot and street lights come on ----
+  { const hemi = scene.children.find((o) => o.isHemisphereLight), dayBg = scene.background, dayFog = scene.fog.color.clone(), nightFog = new THREE.Color(0x141b29), bg = new THREE.Color();
+    const pool = canvasTex('lightpool', 128, (x, S) => { const gr = x.createRadialGradient(S / 2, S / 2, 2, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(255,214,150,0.9)'); gr.addColorStop(0.5, 'rgba(255,200,130,0.35)'); gr.addColorStop(1, 'rgba(255,200,130,0)'); x.clearRect(0, 0, S, S); x.fillStyle = gr; x.fillRect(0, 0, S, S); });
+    const pm = new THREE.MeshBasicMaterial({ map: pool, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, toneMapped: false });
+    const pg = new THREE.PlaneGeometry(11, 11); pg.rotateX(-Math.PI / 2);
+    const pools = new THREE.InstancedMesh(pg, pm, Math.max(1, NIGHT.lamps.length)), mtx = new THREE.Matrix4();
+    NIGHT.lamps.forEach(([x, z], i) => pools.setMatrixAt(i, mtx.makeTranslation(x, -0.22, z))); pools.visible = false; pools.renderOrder = 2; pools.frustumCulled = false; scene.add(pools);
+    const doy = (() => { const d = new Date(); return (d - new Date(d.getFullYear(), 0, 0)) / 864e5; })(), cw = Math.cos((2 * Math.PI * (doy - 172)) / 365);
+    const rise = (6.3 - 0.62 * cw) * 60, set = (18.45 + 1.68 * cw) * 60;                          // minutes: ~6:55 / 4:45 pm in December, ~5:40 / 8:10 pm in June
+    let last = -1, k0 = -1;
+    anims.push((t) => {
+      if (t - last < 1) return; last = t;
+      const [, m] = wk(clockNow()), ss = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+      const k = 1 - ss(rise - 20, rise + 25, m) + ss(set - 25, set + 20, m);                    // 0 = day, 1 = night (twilight blends)
+      if (Math.abs(k - k0) < 0.01) return; k0 = k; three.night = k;
+      if (hemi) { hemi.intensity = 1.0 - 0.7 * k; hemi.color.setHex(0xf4f7ff).lerp(new THREE.Color(0x8fa2d6), k); }
+      sun.intensity = 2.1 - 1.75 * k; sun.color.setHex(0xfff1dc).lerp(new THREE.Color(0xa9bcff), k);
+      scene.fog.color.copy(dayFog).lerp(nightFog, k);
+      if (k < 0.02) scene.background = dayBg; else scene.background = bg.setHex(0xf0f0ef).lerp(nightFog, k);
+      if (NIGHT.lampM) NIGHT.lampM.emissiveIntensity = 0.9 + 2.2 * k;
+      pm.opacity = 0.85 * k; pools.visible = k > 0.02; renderer.toneMappingExposure = 0.98 - 0.6 * k;
+    }); }
   { const tId = setTimeout(() => { if (three && three.scene === scene && !NAV.grid) buildNav(scene); }, 5000); three_pending.push(() => clearTimeout(tId)); } // map the walkways in the background so the drill buttons respond instantly
 
   // the reflection map lights everything a little; keep painted parts mostly lit by the sun (colors stay rich), metal reflects fully
@@ -2549,6 +2571,7 @@ function buildMachines(scene, anims, machines, pickables) {
 // ---------- drills: fire evacuation and lockdown ----------
 const EMERG = { mode: null };   // null | 'fire' | 'lock'
 // between shifts (12:00–2:30 pm, plant clock): the warehouse crew walks out to their cars in the north row and drives home; machines and forklifts stop
+const NIGHT = { lamps: [], lampM: null }; // lot and street light heads [x, z] (they light up after dark)
 const VEHICLES = new Set(); // trucks and cars that drive through the yard (the gate opens for them)
 // the plant's week (minutes since Sunday 00:00): 1st shift Mon–Thu 4 am–12 pm, 2nd shift Tue–Fri 2:30–10:30 pm, maintenance Mon–Fri 8 pm–4 am, office Mon–Fri 8 am–5 pm
 const wk = (wm) => { wm = ((wm % 10080) + 10080) % 10080; return [Math.floor(wm / 1440), wm % 1440]; };
@@ -4142,7 +4165,9 @@ function buildTrucks(scene, anims) {
   { const ext = new THREE.Group(); scene.add(ext);
     const conc = smat(0xc9c5bc, { map: concreteTex(), roughness: 0.9 }), pole = smat(0x5d636b, { metalness: 0.6, roughness: 0.4 });
     const lamp = smat(0xfff6dd, { emissive: 0xfff2cc, emissiveIntensity: 0.9 });
+    NIGHT.lamps.length = 0; NIGHT.lampM = lamp;
     const lightPole = (x, z, arms = 2) => {
+      for (let k = 0; k < arms; k++) NIGHT.lamps.push([x + (k ? -1.5 : 1.5), z]);
       ext.add(mesh(cylG(0.35, 0.8, 16), conc, x, -0.27 + 0.4, z));
       ext.add(mesh(cylG(0.1, 8.5, 10), pole, x, -0.27 + 0.8 + 4.25, z));
       for (let k = 0; k < arms; k++) { const s2 = k ? -1 : 1; ext.add(mesh(boxG(1.4, 0.08, 0.08), pole, x + s2 * 0.7, 8.95, z)); ext.add(mesh(boxG(0.8, 0.2, 0.5), smat(0x2a2d31, { metalness: 0.4 }), x + s2 * 1.5, 8.85, z)); ext.add(mesh(boxG(0.7, 0.02, 0.42), lamp, x + s2 * 1.5, 8.74, z, false)); }
@@ -4217,7 +4242,7 @@ function buildTrucks(scene, anims) {
     { const sx = ROAD_X + 6.2, z0 = YARD.far - 22, z1 = Z(698) + 8, side = smat(0xc9c5bc, { map: concreteTex(), roughness: 0.9 });
       ext.add(mesh(boxG(2.4, 0.15, z1 - z0), side, sx, -0.2, (z0 + z1) / 2));
       ext.add(mesh(boxG(0.25, 0.2, z1 - z0), smat(0xbdb8ae), ROAD_X + 5.0, -0.18, (z0 + z1) / 2));
-      for (let z = z0 + 6; z < z1; z += 18) { ext.add(mesh(cylG(0.1, 7.5, 10), pole, sx + 0.8, -0.27 + 3.75, z)); ext.add(mesh(boxG(2.2, 0.08, 0.08), pole, sx - 0.25, 7.2, z)); ext.add(mesh(boxG(0.8, 0.18, 0.4), smat(0x2a2d31), sx - 1.2, 7.1, z)); ext.add(mesh(boxG(0.7, 0.02, 0.32), lamp, sx - 1.2, 7.0, z, false)); }
+      for (let z = z0 + 6; z < z1; z += 18) { ext.add(mesh(cylG(0.1, 7.5, 10), pole, sx + 0.8, -0.27 + 3.75, z)); ext.add(mesh(boxG(2.2, 0.08, 0.08), pole, sx - 0.25, 7.2, z)); ext.add(mesh(boxG(0.8, 0.18, 0.4), smat(0x2a2d31), sx - 1.2, 7.1, z)); ext.add(mesh(boxG(0.7, 0.02, 0.32), lamp, sx - 1.2, 7.0, z, false)); NIGHT.lamps.push([sx - 1.2, z]); }
       const stopS = canvasTex('stopsign', 128, (x, S) => { x.fillStyle = '#c8302e'; x.beginPath(); for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; x.lineTo(S / 2 + Math.cos(a) * 60, S / 2 + Math.sin(a) * 60); } x.fill(); x.fillStyle = '#fff'; x.font = 'bold 34px Arial'; x.textAlign = 'center'; x.fillText('STOP', S / 2, S / 2 + 12); });
       const sp = (x, z, tex, ry) => { ext.add(mesh(cylG(0.04, 2.6, 8), pole, x, -0.27 + 1.3, z)); const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.75), new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide })); pl.position.set(x, 2.3, z); pl.rotation.y = ry; ext.add(pl); };
       sp(ROAD_X - 5.6, aisle - 10.7 - 1.45 + 0.6, stopS, Math.PI / 2);         // on the corner of the planter
