@@ -1039,6 +1039,24 @@ function buildPlant(scene, anims) {
       e.add(mesh(boxG(0.22, 0.3, 0.1), smat(C.red), 0.45, 1.25, -0.2, false)); e.add(mesh(boxG(0.1, 0.06, 0.04), smat(0xffffff), 0.45, 1.25, -0.14, false)); // fire alarm pull station
       e.add(mesh(boxG(0.28, 0.22, 0.1), smat(C.red), 0, 2.65, -0.2, false)); e.add(mesh(boxG(0.2, 0.12, 0.06), strobeM, 0, 2.65, -0.13, false)); // horn / strobe
     });
+  // office windows on the outside of the east wall (dark glass, aluminum frames, sills)
+  for (let py = 135; py <= 440; py += 26) {
+    const z = Z(py), x = X(1078) + 0.28;
+    g.add(mesh(boxG(0.04, 1.1, 1.9), smat(0x23303d, { roughness: 0.05, metalness: 0.5, userData: { keep: true } }), x, 1.45, z, false));
+    for (const dz of [-0.97, 0, 0.97]) g.add(mesh(boxG(0.06, 1.16, 0.06), smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 }), x + 0.02, 1.45, z + dz, false));
+    for (const dy of [0.9, 2.0]) g.add(mesh(boxG(0.08, 0.06, 2.0), smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 }), x + 0.02, dy, z, false));
+  }
+  // security cameras on the building corners and over the docks: they pan slowly
+  for (const [px, py, face] of [[35, 78, -2.4], [1078, 95, -0.8], [1078, 698, 0.8], [35, 698, 2.4], [400, 78, -Math.PI / 2], [737, -60, -2.0]]) {
+    const cam = new THREE.Group(); cam.position.set(X(px), px === 737 ? 2.7 : (py === 78 ? DOCK_WALL_H : 2.4) + 0.1, Z(py)); g.add(cam);
+    cam.add(mesh(boxG(0.1, 0.35, 0.1), smat(0xe9ebee), 0, -0.1, 0, false));
+    const head = new THREE.Group(); head.userData.dyn = true; cam.add(head);
+    head.add(mesh(boxG(0.5, 0.2, 0.2), smat(0xf2f2f0, { roughness: 0.4 }), 0.25, 0.05, 0, false));
+    head.add(mesh(cylG(0.07, 0.04, 12), smat(0x111317, { roughness: 0.05 }), 0.51, 0.05, 0, false).rotateZ(Math.PI / 2));
+    head.add(mesh(boxG(0.55, 0.03, 0.26), smat(0xe9ebee), 0.25, 0.17, 0, false));
+    const ph = px * 0.01;
+    anims.push((t) => { head.rotation.y = face + Math.sin(t * 0.25 + ph) * 0.6; head.rotation.z = -0.35; });
+  }
   // ===== floor safety markings: crosswalks over the main aisle, forklift arrows, STOP at the intersection =====
   { const white = smat(0xf4f4f0, { roughness: 0.7 });
     for (const py of [300, 470]) for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.28, 0.012, 1.8), white, X(760) - 1.4 + k * 0.56, 0.01, Z(py), false)); // zebra crossings over the main aisle
@@ -2155,6 +2173,21 @@ function buildPeople(scene, anims) {
       p.armL.rotation.z = p.armR.rotation.z = 0.8 + push * 0.25; p.elL.rotation.z = p.elR.rotation.z = 0.6 - push * 0.3; p.up.rotation.z = -0.2 - push * 0.08;
       pile.position.set(x + dir * 1.7, 0.02, z);
     }); }
+  // pairs of workers stopped to talk: gesturing, nodding, shifting weight
+  for (const [px, py] of [[600, 262], [690, 560]]) {
+    [0, 1].forEach((k) => {
+      const p = person(scene, { skin: SKINS[(px + k) % SKINS.length], hat: k ? 0xffffff : C.blue, vest: k ? 0xc6e03a : C.amber }); crew.push(p.g);
+      p.g.position.set(X(px) + (k ? 0.65 : -0.65), 0, Z(py)); p.g.rotation.y = k ? Math.PI : 0;
+      const ph = px * 0.1 + k * 2;
+      anims.push((t) => {
+        const talking = Math.sin(t * 0.5 + ph) > 0;                          // they take turns
+        p.armR.rotation.z = talking ? 0.6 + Math.sin(t * 3 + ph) * 0.35 : 0.1; p.elR.rotation.z = talking ? 0.9 + Math.sin(t * 2.3 + ph) * 0.4 : 0.2;
+        p.armL.rotation.z = talking ? 0.3 + Math.sin(t * 2.6 + ph) * 0.2 : 0.05; p.elL.rotation.z = talking ? 0.6 : 0.15;
+        p.up.rotation.z = Math.sin(t * (talking ? 1.4 : 2.2) + ph) * 0.05 - 0.03; p.up.rotation.y = Math.sin(t * 0.4 + ph) * 0.15;
+        p.legL.rotation.z = Math.sin(t * 0.3 + ph) * 0.06; p.legR.rotation.z = -Math.sin(t * 0.3 + ph) * 0.06;
+      });
+    });
+  }
   // break room: a few people eating at the tables (fork to mouth, chatting, looking around)
   [[726, 100, 1], [726, 118, -1], [722, 136, 1], [732, 136, -1]].forEach(([a, b, side], i) => {
     const p = person(scene, { skin: SKINS[(i + 2) % SKINS.length], hat: C.blue, vest: i % 2 ? 0xc6e03a : C.amber, bald: i === 2 });
@@ -2856,6 +2889,31 @@ function buildTrucks(scene, anims) {
     ext.add(mesh(boxG(2.0, 0.08, 0.5), smat(0x8a6845), X(1078) + 3.0, 0.22, Z(565))); ext.add(mesh(boxG(2.0, 0.5, 0.06), smat(0x8a6845), X(1078) + 3.0, 0.5, Z(565) + 0.25));
     ext.add(mesh(cylG(0.18, 0.9, 12), smat(0x5d636b, { metalness: 0.5 }), X(1078) + 4.6, 0.18, Z(565)));
     for (let k = 0; k < 5; k++) { const hoop = mesh(new THREE.TorusGeometry(0.45, 0.04, 6, 16, Math.PI), smat(0x8e959e, { metalness: 0.7 }), X(985) + k * 0.6, -0.27, YARD.wall - 1.2, false); hoop.rotation.y = Math.PI / 2; ext.add(hoop); }
+    // propane exchange cage on the west side (forklift tanks), with a sign
+    { const cx = X(-20), cz = Z(250), mesh2 = canvasTex('cage', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#d6dbe1'; x.lineWidth = 3; for (let i = 0; i <= S; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.moveTo(0, i); x.lineTo(S, i); x.stroke(); } });
+      const cm = new THREE.MeshStandardMaterial({ map: mesh2, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, metalness: 0.6, roughness: 0.4 });
+      for (const [w, d, ox, oz, ry] of [[3.2, 2.2, 0, -0.75, 0], [3.2, 2.2, 0, 0.75, 0], [1.5, 2.2, -1.6, 0, Math.PI / 2], [1.5, 2.2, 1.6, 0, Math.PI / 2]]) { const pn = new THREE.Mesh(new THREE.PlaneGeometry(w, d), cm); pn.position.set(cx + ox, -0.27 + 1.1, cz + oz); pn.rotation.y = ry; ext.add(pn); }
+      ext.add(mesh(boxG(3.3, 0.06, 1.6), smat(0x8e959e, { metalness: 0.6 }), cx, -0.27 + 2.2, cz));
+      for (let k = 0; k < 8; k++) { const tk = mesh(cylG(0.2, 0.95, 16), smat(0xdfe3e8, { metalness: 0.5, roughness: 0.35 }), cx - 1.2 + (k % 4) * 0.7, -0.27 + 0.25 + Math.floor(k / 4) * 1.0, cz - 0.2 + (k % 2) * 0.35); tk.rotation.z = Math.PI / 2; ext.add(tk); }
+      ext.add(mesh(boxG(1.2, 0.4, 0.03), smat(0xc8302e), cx, -0.27 + 1.6, cz + 0.78)); }
+    // the street: sidewalk and curb on the far side, street lights, a stop sign at the lot exit, speed limit sign
+    { const sx = ROAD_X + 6.2, z0 = YARD.far - 22, z1 = Z(698) + 8, side = smat(0xc9c5bc, { map: concreteTex(), roughness: 0.9 });
+      ext.add(mesh(boxG(2.4, 0.15, z1 - z0), side, sx, -0.2, (z0 + z1) / 2));
+      ext.add(mesh(boxG(0.25, 0.2, z1 - z0), smat(0xbdb8ae), ROAD_X + 5.0, -0.18, (z0 + z1) / 2));
+      for (let z = z0 + 6; z < z1; z += 18) { ext.add(mesh(cylG(0.1, 7.5, 10), pole, sx + 0.8, -0.27 + 3.75, z)); ext.add(mesh(boxG(2.2, 0.08, 0.08), pole, sx - 0.25, 7.2, z)); ext.add(mesh(boxG(0.8, 0.18, 0.4), smat(0x2a2d31), sx - 1.2, 7.1, z)); ext.add(mesh(boxG(0.7, 0.02, 0.32), lamp, sx - 1.2, 7.0, z, false)); }
+      const stopS = canvasTex('stopsign', 128, (x, S) => { x.fillStyle = '#c8302e'; x.beginPath(); for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; x.lineTo(S / 2 + Math.cos(a) * 60, S / 2 + Math.sin(a) * 60); } x.fill(); x.fillStyle = '#fff'; x.font = 'bold 34px Arial'; x.textAlign = 'center'; x.fillText('STOP', S / 2, S / 2 + 12); });
+      const sp = (x, z, tex, ry) => { ext.add(mesh(cylG(0.04, 2.6, 8), pole, x, -0.27 + 1.3, z)); const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.75), new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide })); pl.position.set(x, 2.3, z); pl.rotation.y = ry; ext.add(pl); };
+      sp(ROAD_X - 5.6, YARD.near + 3.5, stopS, Math.PI / 2);
+      const spd = canvasTex('speed', 128, (x, S) => { x.fillStyle = '#fff'; x.fillRect(8, 0, S - 16, S); x.strokeStyle = '#111'; x.lineWidth = 4; x.strokeRect(12, 4, S - 24, S - 8); x.fillStyle = '#111'; x.textAlign = 'center'; x.font = 'bold 18px Arial'; x.fillText('SPEED', S / 2, 34); x.fillText('LIMIT', S / 2, 56); x.font = 'bold 44px Arial'; x.fillText('5', S / 2, 108); });
+      sp(PX0 - 2, aisle + 2.5, spd, Math.PI / 2); }
+    // neighboring industrial buildings across the street (tilt-up concrete, dock doors, roof units)
+    for (const [bz0, bz1] of [[YARD.far - 30, Z(200)], [Z(260), Z(700)]]) {
+      const bx0 = ROAD_X + 11, bx1 = ROAD_X + 50, h = 5.0, zc = (bz0 + bz1) / 2;
+      ext.add(mesh(boxG(bx1 - bx0, h, bz1 - bz0), smat(0xd9d4ca, { map: concreteTex(), roughness: 0.85 }), (bx0 + bx1) / 2, -0.27 + h / 2, zc));
+      ext.add(mesh(boxG(bx1 - bx0 + 0.3, 0.4, bz1 - bz0 + 0.3), smat(0x9aa1aa), (bx0 + bx1) / 2, -0.27 + h + 0.1, zc));
+      for (let z = bz0 + 3; z < bz1 - 3; z += 4.2) { ext.add(mesh(boxG(0.1, 3.0, 2.8), smat(0xc9d0da, { metalness: 0.3 }), bx0 - 0.05, -0.27 + 1.5, z)); }
+      for (let k = 0; k < 4; k++) ext.add(mesh(boxG(2.0, 1.0, 1.6), smat(0xb9bec6, { metalness: 0.4 }), bx0 + 6 + k * 9, -0.27 + h + 0.8, zc + (k % 2 ? 4 : -4))); // rooftop AC units
+    }
     // storm drains in the yard
     for (const x of [X(200), X(400), X(600)]) ext.add(mesh(boxG(1.0, 0.02, 0.7), smat(0x2a2d31, { metalness: 0.6 }), x, -0.265, YARD.far - 2));
     bake(ext); }
