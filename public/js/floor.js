@@ -542,7 +542,7 @@ function build(wrap, focusId) {
       ['People on site', String(onSite), ''], ['Forklifts active', EMERG.mode ? `0<small>/${fleet.length}</small>` : SHIFT.off ? `1<small>/${fleet.length}</small>` : `${fleet.length}<small>/${fleet.length}</small>`, ''], ['Trailers at doors', `${docked}<small>/12</small>`, '']]
       .map(([k, v, c]) => `<div class="fl-kpi ${c}"><span>${k}</span><b>${v}</b></div>`).join('');
     if (kHtml !== kpiEl._h) { kpiEl._h = kHtml; kpiEl.innerHTML = kHtml; }
-    clockEl.textContent = new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (EMERG.mode ? ' · DRILL IN PROGRESS' : SHIFT.off ? ' · Between shifts (2nd shift starts 2:30 PM)' : ' · All systems normal');
+    clockEl.textContent = new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (EMERG.mode ? ' · DRILL IN PROGRESS' : SHIFT.mode === 'arrive' ? ' · 2nd shift arriving' : SHIFT.off ? ' · Between shifts (2nd shift starts 2:30 PM)' : ' · All systems normal');
     clockEl.classList.toggle('alert', !!EMERG.mode);
   };
   // ---- Photo mode: path-traced still of the current view (soft light, real shadows and reflections) ----
@@ -2550,7 +2550,7 @@ function buildMachines(scene, anims, machines, pickables) {
 const EMERG = { mode: null };   // null | 'fire' | 'lock'
 // between shifts (12:00–2:30 pm, plant clock): the warehouse crew walks out to their cars in the north row and drives home; machines and forklifts stop
 const VEHICLES = new Set(); // trucks and cars that drive through the yard (the gate opens for them)
-const SHIFT = { off: false, mode: null, spots: [], t0: 0, start: 720, win: (m) => m >= 720 && m < 870 };    // warehouse crew: 1st shift ends 12:00, 2nd starts 2:30 pm. mode: null | 'leave' (walking out now) | 'gone' (already left)
+const SHIFT = { off: false, mode: null, spots: [], t0: 0, start: 720, end: 870, win: (m) => m >= 720 && m < 870 };    // warehouse crew: 1st shift ends 12:00, 2nd starts 2:30 pm. mode: null | 'leave' (walking out now) | 'gone' (already left)
 const OFFICE = { off: false, mode: null, spots: [], start: 1020, win: (m) => m < 480 || m >= 1020 };       // office staff work 8 am – 5 pm
 const shiftMin = () => { const q = /[?&]shift=(\d+)/.exec(location.search); if (q) return +q[1] + (performance.now() - SHIFT.t0) / 60000; // ?shift=<minutes since midnight> to test
   const d = new Date(); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; };
@@ -2769,16 +2769,30 @@ function goHome(anims, scene, G, office) {
     spots.forEach((sp, i) => (sp.delay = sp.need ? 2 : 8 + (i % 9) * 6));                     // empty cars: their drivers already left
   };
   const end = () => { for (const p of hidden) { p.gone = false; p.g.visible = true; } G.off = false; G.mode = null; list = []; hidden = []; };
+  const arrive = () => {                                           // next shift: each car parks, its riders walk in to their posts
+    G.mode = 'arrive'; G.carsIn = false; list = [];
+    if (!NAV.grid) buildNav(scene);
+    const spots = G.spots, ws = hidden.filter((p) => !p.driver), seat = new Map();
+    ws.forEach((p, k) => { const sp = spots[k % spots.length], n = seat.get(sp) || 0; seat.set(sp, n + 1);
+      const gx = sp.x - 1.25 + (n % 2 ? 2.5 : 0), gz = sp.z + 2.8, post = p.g.position.clone();          // out of the car, round the back, in to work
+      const nav = navPath(gx, gz, post.x, post.z);
+      if (!nav) { list.push({ p, sp, arr: true, pts: [[post.x, post.y, post.z]], i: 0, done: false, wait: 0, speed: 1.6 }); return; }
+      list.push({ p, sp, arr: true, pts: [[gx, -0.27, gz], ...nav, [post.x, post.y, post.z]], i: 0, done: false, wait: 1 + n * 1.2, speed: 1.5 + (k % 4) * 0.15 }); });
+  };
   const a = new THREE.Vector3(), b = new THREE.Vector3();
   anims.push((t, dt) => {                                         // runs after the normal routines: overrides the crew that is leaving
     const m = shiftMin(), inWin = G.win(m);
     if (inWin && !G.off) begin((m - G.start + 1440) % 1440 < 20);           // only walk out if it is the start of the break; later on they are already gone
-    else if (!inWin && G.off) end();
+    else if (!inWin && G.off && G.mode !== 'arrive') { if (!office && G.end && (m - G.end + 1440) % 1440 < 20) arrive(); else end(); } // watch them come in only at the start of the shift
+    if (G.mode === 'arrive' && G.carsIn && list.every((it) => it.done)) end();
     if (!G.off || EMERG.mode) { if (G.off) for (const it of list) if (!it.done) it.p.g.visible = false; return; }
-    for (const p of hidden) p.g.visible = false;
+    if (G.mode === 'arrive' && G.spots.some((sp) => sp.carIn)) for (const p of hidden) if (p.driver) p.gone = false;   // the first ones in take the forklifts
+    for (const p of hidden) if (p.gone) p.g.visible = false;
     for (const it of list) {
       if (it.done) continue;
       const { p } = it;
+      if (it.arr && !it.sp.carIn) continue;                                                      // still on the way in
+      if (it.arr && it.wait > 0) { it.wait -= dt; continue; }                                    // getting out of the car
       if (!it.cur) { it.cur = new THREE.Vector3(...it.pts[0]); it.rot = p.g.rotation.y; }
       if (it.wait > 0) { it.wait -= dt; p.g.visible = true; p.g.position.copy(it.cur); p.g.rotation.y = it.rot; continue; } // finishing up before walking out
       p.up.rotation.set(0, 0, 0); p.armL.rotation.x = p.armR.rotation.x = 0;
@@ -2791,7 +2805,7 @@ function goHome(anims, scene, G, office) {
         const tot = Math.hypot(b.x - a.x, b.z - a.z) || 1, f = 1 - Math.hypot(b.x - cur.x, b.z - cur.z) / tot; cur.y = a.y + (b.y - a.y) * f;
         it.rot = -Math.atan2(b.z - a.z, b.x - a.x); step = 0;
       }
-      if (it.i >= it.pts.length - 1) { it.done = true; it.sp.arrived++; continue; }      // in the car
+      if (it.i >= it.pts.length - 1) { it.done = true; if (it.arr) { p.gone = false; p.g.visible = true; } else it.sp.arrived++; continue; } // in the car / at work
       p.g.visible = true; p.g.position.copy(it.cur); p.g.rotation.y = it.rot;
       const ph = t * 6 + p.g.id, sw = Math.sin(ph);                                          // an easy walk
       p.legL.rotation.z = sw * 0.45; p.legR.rotation.z = -sw * 0.45;
@@ -3910,8 +3924,31 @@ function buildTrucks(scene, anims) {
       const clear = () => { if (cars) for (const sc of cars) { baked.parent.remove(sc.c.g); VEHICLES.delete(sc.c.g); all.splice(all.indexOf(sc), 1); } cars = null; if (yardLock.owner === 'crew' && !all.some(inLot)) yardLock.owner = null; };
       anims.push((t, dt) => {
         if (!G.off) { if (cars) clear(); baked.visible = true; return; }
+        if (G.mode === 'arrive') {                                                         // next shift: cars come in off the street one after another and park
+          if (!cars || !cars.arr) { if (cars) clear(); baked.visible = false; clock = 0; G.carsIn = false;
+            const SB = ROAD_X - 2.2;
+            cars = G.spots.slice().sort((p, q) => p.x - q.x).map((sp, i) => { const c = car(baked.parent, sp.col); c.g.visible = false; sp.carIn = false;   // farthest space first
+              const segs = [{ c: ln(SB, nEnd, SB, lane - 7), v: 7 }, { c: bz(SB, lane - 7, SB, lane, SB - 7, lane), v: 3.5 },   // down the street, right into the lot
+                { c: ln(SB - 7, lane, sp.x + 4.5, lane), v: 6 }, { c: bz(sp.x + 4.5, lane, sp.x, lane, sp.x, sp.z), v: 2 }];       // along the lane, right into the space
+              segs.forEach((x) => (x.len = x.c.getLength())); const sc = { c, sp, segs, state: 'queued', si: 0, s: 0, delay: i * 4 }; all.push(sc); VEHICLES.add(c.g); return sc; });
+            cars.arr = true; }
+          if (EMERG.mode) return;
+          clock += dt;
+          cars.forEach((sc, i) => {
+            if (sc.state === 'queued') { const prev = cars[i - 1];
+              if (clock < sc.delay || (prev && (prev.state === 'queued' || (prev.state === 'drive' && prev.si < 2))) || (yardLock.owner && yardLock.owner !== 'crew')) return;
+              yardLock.owner = 'crew'; sc.state = 'drive'; sc.c.g.visible = true; }
+            if (sc.state !== 'drive') return;
+            const g = sc.segs[sc.si]; sc.s += g.v * dt;
+            const u = Math.min(1, sc.s / g.len), p = g.c.getPointAt(u); g.c.getTangentAt(u, tan);
+            sc.c.g.position.set(p.x, -0.27, p.z); sc.c.g.rotation.y = -Math.atan2(tan.z, tan.x);
+            if (u >= 1) { sc.si++; sc.s = 0; if (sc.si >= sc.segs.length) { sc.state = 'in'; sc.sp.carIn = true; } }
+          });
+          if (!G.carsIn && cars.every((o) => o.state === 'in')) { G.carsIn = true; if (yardLock.owner === 'crew') yardLock.owner = null; }
+          return;
+        }
         if (G.mode === 'gone' && !cars) { baked.visible = false; return; }
-        if (!cars) { baked.visible = false; clock = 0;                                     // swap the baked cars for ones that can move
+        if (!cars || cars.arr) { if (cars) clear(); baked.visible = false; clock = 0;                                     // swap the baked cars for ones that can move
           cars = G.spots.map((sp) => { const c = car(baked.parent, sp.col); c.g.position.set(sp.x, -0.27, sp.z); c.g.rotation.y = sp.rot;
             const segs = route(sp); segs.forEach((x) => (x.len = x.c.getLength())); const sc = { c, sp, segs, state: 'parked', si: 0, s: 0 }; all.push(sc); VEHICLES.add(c.g); return sc; }); }
         if (EMERG.mode) return;
