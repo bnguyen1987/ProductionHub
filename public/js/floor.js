@@ -1104,9 +1104,12 @@ function buildPlant(scene, anims) {
   const CUSTOM = new Set([0, 1, 3, 4]); // laid out by hand below
   desks.forEach(([a, b], i) => {
     if (CUSTOM.has(i)) return;
-    F.workstation(X(a), Z(b), i);
+    const turned = i === 6 || i === 7; // these two sit on the north side of their desk, facing south
+    F.workstation(X(a), Z(b), i, false, { rot: turned ? Math.PI : 0 });
     F.fileCab(X(a) + 2.1, Z(b) - 0.9, 0); F.plant(X(a) - 2.0, Z(b) - 1.1, i);
-    if (i % 2 === 0) F.shelf(X(a) - 2.1, Z(b) + 1.6, Math.PI / 2, i); else F.guestChairs(X(a), Z(b) - 2.0);
+    if (i % 2 === 0) F.shelf(X(a) - 2.1, Z(b) + 1.6, Math.PI / 2, i);
+    else if (turned) { F.chair(X(a) - 0.5, Z(b) + 2.0, Math.PI / 2, 0x3c4a63); F.chair(X(a) + 0.5, Z(b) + 2.0, Math.PI / 2, 0x3c4a63); } // guest chairs in front
+    else F.guestChairs(X(a), Z(b) - 2.0);
     if (i % 3 === 1) F.printer(X(a) + 2.1, Z(b) + 1.4);
   });
   // office 0: desk turned around: the person sits with their back to the north wall, facing the room and the door
@@ -1149,8 +1152,8 @@ function buildPlant(scene, anims) {
   F.plant(X(975), Z(160), 2); F.plant(X(1010), Z(160), 3);
   for (let i = 0; i < 3; i++) F.chair(X(965) + i * 0.8, Z(205), Math.PI, 0x5b6b8a);
   // curved front room: conference table, 8 office chairs, TV on the wall
-  F.workstation(X(1050), Z(114), 16, false, { rot: -Math.PI / 2, person: true }); // faces east
-  F.workstation(X(984), Z(145), 17, false, { person: true });                       // south part of the room, faces north
+  F.workstation(X(1050), Z(114), 16, false, { rot: Math.PI / 2, person: true });   // person on the east side, faces west
+  F.workstation(X(984), Z(145), 17, false, { rot: Math.PI, person: true });         // person on the north side, faces south
   F.plant(X(1068), Z(128), 4); F.fileCab(X(1022), Z(108), 0);
   // stairs up to the second floor, rising to the north, with a handrail
   { const [sx0, sz0] = OF(235, 400), [sx1, sz1] = OF(357, 236), n = 8, dz = (Z(sz0) - Z(sz1)) / n, w = X(sx1) - X(sx0) - 0.4;
