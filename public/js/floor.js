@@ -1013,6 +1013,7 @@ function buildPlant(scene, anims) {
     sides.forEach((s, i) => { if (!open.includes(i)) wall(...s, h, 0.3, 0xf3f5f9); });
   };
   // maintenance: a chain-link fence cage (posts, top and bottom rails, mesh) instead of solid walls, gate on the east side
+  let fenceRun = null;
   { const meshT = canvasTex('chainlink', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = 'rgba(70,76,84,0.95)'; x.lineWidth = 2; for (let i = -S; i <= S; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + S, S); x.moveTo(i + S, 0); x.lineTo(i, S); x.stroke(); } });
     meshT.wrapS = meshT.wrapT = THREE.RepeatWrapping;
     const post = smat(0x8e959e, { metalness: 0.6, roughness: 0.4 }), H = 2.4;
@@ -1027,6 +1028,7 @@ function buildPlant(scene, anims) {
       const pm = new THREE.Mesh(new THREE.PlaneGeometry(len, H - 0.1), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 }));
       pm.position.y = (H - 0.1) / 2 + 0.05; q.add(pm);
     };
+    fenceRun = run;
     run(845, 150, 745, 150); run(745, 150, 745, 92);
     run(845, 92, 845, 127); run(845, 139, 845, 150);                       // gap for the gate at the door
     { const a = V(845, 127), q = new THREE.Group(); q.position.set(a.x, 0, a.z); q.rotation.y = -0.9; g.add(q); // gate standing open
@@ -1074,7 +1076,7 @@ function buildPlant(scene, anims) {
     [[370, 915], [395, 915]], [[410, 915], [440, 915]], [[315, 970], [340, 970]], [[380, 970], [405, 970]]]) doorIn(...OF(...a0), ...OF(...a1));
   // Design room below the east column
   room(980, OF(0, 965)[1], 1078, 450, 2.4, [1]);
-  room(1032, 452, 1078, 515, 1.6, [1]);
+  fenceRun(1032, 452, 1032, 515); fenceRun(1032, 515, 1078, 515); // chain-link cage south of the Design room
   // room floors tinted, and their names
   const tint = (x1, y1, x2, y2, col) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(X(x2) - X(x1), Z(y2) - Z(y1)), smat(col)); p.rotation.x = -Math.PI / 2; p.position.set((X(x1) + X(x2)) / 2, 0.012, (Z(y1) + Z(y2)) / 2); p.receiveShadow = true; g.add(p); };
   tint(745, 92, 845, 150, 0xe9edf6);
@@ -1447,17 +1449,6 @@ function buildPlant(scene, anims) {
     g.add(mesh(boxG(0.35, 0.25, 0.3), smat(0xf2c200), tx + 0.8, 1.03, tz + 0.35)); g.add(mesh(boxG(0.25, 0.32, 0.02), smat(0xffffff), tx + 0.2, 1.08, tz + 0.4)); // tape measure, QC sheet
     const qb = canvasTex('qc', 128, (x, S) => { x.fillStyle = '#fff'; x.fillRect(0, 0, S, S); x.fillStyle = '#2f5597'; x.fillRect(0, 0, S, 26); x.fillStyle = '#fff'; x.font = 'bold 18px Arial'; x.textAlign = 'center'; x.fillText('QF120 CHECK', S / 2, 19); x.strokeStyle = '#9aa3b5'; for (let i = 0; i < 6; i++) { x.strokeRect(10, 34 + i * 15, S - 20, 13); } x.fillStyle = '#2fae6a'; for (let i = 0; i < 4; i++) x.fillText('✓', S - 20, 46 + i * 15); });
     const pb = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), new THREE.MeshStandardMaterial({ map: qb })); pb.position.set(tx, 1.9, tz - 0.62); g.add(pb); g.add(mesh(boxG(0.06, 1.0, 0.06), smat(0x5d636b), tx, 1.5, tz - 0.62, false)); }
-  // plate mounting table in the plate area: flat vacuum table, mylar carrier, camera gantry, pressure roller, monitor
-  { const mx = X(225), mz = Z(240);
-    g.add(mesh(boxG(3.2, 0.9, 1.7), smat(0xe6e8eb, { roughness: 0.5 }), mx, 0.45, mz)); g.add(mesh(boxG(3.2, 0.06, 1.7), smat(0x2a2d31, { roughness: 0.6 }), mx, 0.93, mz));
-    g.add(mesh(boxG(2.6, 0.01, 1.3), smat(0xe8eef2, { transparent: true, opacity: 0.6, roughness: 0.05 }), mx, 0.97, mz)); // mylar
-    g.add(mesh(boxG(1.1, 0.02, 0.8), smat(0xffffff, { map: plateTex(1), roughness: 0.4 }), mx - 0.3, 0.98, mz));         // plate on the mylar
-    for (const sx of [-1.5, 1.5]) g.add(mesh(boxG(0.1, 0.9, 0.1), smat(0x5d636b), sx + mx, 1.4, mz - 0.8));
-    g.add(mesh(boxG(3.1, 0.12, 0.12), smat(0x5d636b, { metalness: 0.5 }), mx, 1.85, mz - 0.8));
-    for (const sx of [-0.8, 0.8]) { g.add(mesh(boxG(0.2, 0.3, 0.25), smat(0x1c1e21), mx + sx, 1.65, mz - 0.75)); g.add(mesh(cylG(0.05, 0.1, 10), smat(0x111317), mx + sx, 1.47, mz - 0.75, false)); } // HD cameras
-    const roller = mesh(cylG(0.12, 1.5, 16), smat(0x1c1e21, { roughness: 0.8 }), mx + 1.1, 1.1, mz); roller.rotation.x = Math.PI / 2; g.add(roller);
-    g.add(mesh(boxG(0.06, 0.6, 0.9), smat(0x141518), mx - 1.7, 1.6, mz - 0.4)); const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.5), smat(0xffffff, { map: officeTex(2), emissive: 0xffffff, emissiveMap: officeTex(2), emissiveIntensity: 0.5 })); sc.position.set(mx - 1.66, 1.6, mz - 0.4); sc.rotation.y = Math.PI / 2; g.add(sc);
-    g.add(mesh(boxG(0.08, 0.7, 0.08), smat(0x5d636b), mx - 1.75, 1.05, mz - 0.4)); }
   // tilt-up wall panels: reveal joints and a navy accent band on the north (dock / lot) face; big company sign over the lot
   { const zf = Z(78) - 0.27;
     for (let px = 150; px <= 925; px += 38) g.add(mesh(boxG(0.06, DOCK_WALL_H, 0.02), smat(0xa9aaa8), X(px), DOCK_WALL_H / 2, zf, false));
@@ -1632,7 +1623,7 @@ function furnishKit(g, anims, scene) {
       // someone working at most desks: typing, glancing at the second screen, now and then a sip / phone
       if (o.person !== undefined ? o.person : i % 3 !== 2) {
         const p = person(scene, { skin: SKINS[i % SKINS.length], hat: 0xffffff, vest: [0x2f5597, 0xe9e9e6, 0x9b4d5f, 0x3c4656][i % 4], bald: true, office: true });
-        { const [px, pz] = W(0, 1.0); p.g.position.set(px, 0.45, pz); } p.g.rotation.y = Math.PI / 2 + rot;
+        { const [px, pz] = W(0, 1.0); p.g.position.set(px, -0.27, pz); } p.g.rotation.y = Math.PI / 2 + rot;
         p.legL.rotation.z = p.legR.rotation.z = 1.5; p.knL.rotation.z = p.knR.rotation.z = -1.5;
         const ph = i * 1.7;
         anims.push((t) => {
@@ -2798,7 +2789,7 @@ function buildPeople(scene, anims) {
     });
   }
   // QC inspector at the EMBA check table (turns a sample over, measures it, writes on the sheet); plate mounter at the mounting table
-  for (const [px, py, rot, kind] of [[446, 356, Math.PI / 2, 'qc'], [225, 250, Math.PI / 2, 'mount']]) {
+  for (const [px, py, rot, kind] of [[446, 356, Math.PI / 2, 'qc']]) {
     const p = person(scene, { skin: SKINS[(px >> 3) % SKINS.length], hat: kind === 'qc' ? 0xffffff : C.blue, vest: kind === 'qc' ? 0xc6e03a : C.amber }); crew.push(p.g);
     p.g.position.set(X(px), 0, Z(py)); p.g.rotation.y = rot;
     const ph = px * 0.05;
@@ -2810,7 +2801,7 @@ function buildPeople(scene, anims) {
   [[726, 105, 1], [726, 123, -1], [722, 141, 1], [732, 141, -1]].forEach(([a, b, side], i) => {
     const p = person(scene, { skin: SKINS[(i + 2) % SKINS.length], hat: C.blue, vest: i % 2 ? 0xc6e03a : C.amber, bald: i === 2 });
     crew.push(p.g);
-    p.g.position.set(X(a) + (i % 2 ? 0.6 : -0.6), 0.45, Z(b) + side * 0.95); p.g.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    p.g.position.set(X(a) + (i % 2 ? 0.6 : -0.6), -0.27, Z(b) + side * 0.95); p.g.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
     p.legL.rotation.z = p.legR.rotation.z = 1.5; p.knL.rotation.z = p.knR.rotation.z = -1.5;
     const ph = i * 2.3;
     anims.push((t) => {
@@ -2975,7 +2966,7 @@ function forklift(scene) {
 // door openings (drawing px on the wall line; last value = which way the door swings)
 // machines switched off (no motion, status Stopped): the Isowa and the Juer Mini FFG
 const OFF = new Set(['130', '149']);
-const DOORS = [[845, 133, 1], [922, 127, 1], [909, 205, -1], [909, 238, -1], [1018, 302, -1], [980, 412, -1]];
+const DOORS = [[1078, 530, 1], [845, 133, 1], [922, 127, 1], [909, 205, -1], [909, 238, -1], [1018, 302, -1], [980, 412, -1]];
 const OPEN_DOORS = [12, 11, 2];
 // truck well: the strip in front of dock doors 12–1 is sunk 1.0 below grade so trailer floors meet the dock; a ramp leads down
 const WELL = { x0: X(160), x1: X(645), flat: 15, ramp: 8, depth: 1.0 };
