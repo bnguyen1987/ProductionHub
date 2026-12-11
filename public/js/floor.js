@@ -479,6 +479,7 @@ function build(wrap, focusId) {
   buildTrucks(outside, anims);
   buildLandscape(outside, anims);
   const drill = drillController(anims, scene);
+  shiftController(anims, scene);
   { const tId = setTimeout(() => { if (three && three.scene === scene && !NAV.grid) buildNav(scene); }, 5000); three_pending.push(() => clearTimeout(tId)); } // map the walkways in the background so the drill buttons respond instantly
 
   // the reflection map lights everything a little; keep painted parts mostly lit by the sun (colors stay rich), metal reflects fully
@@ -494,7 +495,7 @@ function build(wrap, focusId) {
   };
   $('#flFire').onclick = () => setDrill('fire'); $('#flLock').onclick = () => setDrill('lock'); $('#flEnd').onclick = () => setDrill(null);
   // ---- presentation overlay: machine status labels, live counts, clock ----
-  const STATUS = (m) => (EMERG.mode || OFF.has(m.id) ? 'stop' : 'run'); // simulated: the Isowa and the Mini FFG are switched off
+  const STATUS = (m) => (EMERG.mode || SHIFT.off || OFF.has(m.id) ? 'stop' : 'run'); // simulated: the Isowa and the Mini FFG are switched off
   const SLBL = { run: 'Running', maint: 'Maintenance', stop: 'Stopped' };
   const chipsEl = $('#flChips'), chips = [];
   for (const m of machines.values()) {
@@ -538,10 +539,10 @@ function build(wrap, focusId) {
     const running = ms.filter((m) => STATUS(m) === 'run').length, onSite = PEOPLE.filter((p) => p.g.visible).length;
     const docked = [...DOCKS.values()].filter((d) => d.open > 0.5).length;
     const kHtml = [['Machines running', `${running}<small>/${ms.length}</small>`, running === ms.length ? 'ok' : running ? 'warn' : 'bad'],
-      ['People on site', String(onSite), ''], ['Forklifts active', EMERG.mode ? `0<small>/${fleet.length}</small>` : `${fleet.length}<small>/${fleet.length}</small>`, ''], ['Trailers at doors', `${docked}<small>/12</small>`, '']]
+      ['People on site', String(onSite), ''], ['Forklifts active', EMERG.mode || SHIFT.off ? `0<small>/${fleet.length}</small>` : `${fleet.length}<small>/${fleet.length}</small>`, ''], ['Trailers at doors', `${docked}<small>/12</small>`, '']]
       .map(([k, v, c]) => `<div class="fl-kpi ${c}"><span>${k}</span><b>${v}</b></div>`).join('');
     if (kHtml !== kpiEl._h) { kpiEl._h = kHtml; kpiEl.innerHTML = kHtml; }
-    clockEl.textContent = new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (EMERG.mode ? ' · DRILL IN PROGRESS' : ' · All systems normal');
+    clockEl.textContent = new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (EMERG.mode ? ' · DRILL IN PROGRESS' : SHIFT.off ? ' · Between shifts (2nd shift starts 2:30 PM)' : ' · All systems normal');
     clockEl.classList.toggle('alert', !!EMERG.mode);
   };
   // ---- Photo mode: path-traced still of the current view (soft light, real shadows and reflections) ----
@@ -617,7 +618,7 @@ function build(wrap, focusId) {
   three.intro = !focusId;
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
-  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
+  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.SHIFT = SHIFT; three.OFFICE = OFFICE; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
   // name tags keep about the same size on screen at any zoom
   const tags = [];
   scene.traverse((o) => { if (o.isSprite) { o.userData.base = o.scale.clone(); tags.push(o); } });
@@ -889,7 +890,7 @@ function build(wrap, focusId) {
     if (three.photo) { if (three.tween) three.tween(); controls.update(); three.photo.tick(); return; } // photo mode: the path tracer owns the canvas
     t += dt;
     for (const f of anims) f(t, dt);
-    if (!EMERG.mode) { stripes().offset.x -= dt * 1.6; belt().offset.x -= dt * 2.2; } // conveyors stop during a drill
+    if (!EMERG.mode && !SHIFT.off) { stripes().offset.x -= dt * 1.6; belt().offset.x -= dt * 2.2; } // conveyors stop during a drill
     // hover tint + pulsing glow on the selected machine
     for (const m of machines.values()) {
       const target = m === selected ? glowCol : m === hovered ? hoverCol : none;
@@ -1960,7 +1961,7 @@ function buildMachines(scene, anims, machines, pickables) {
     const group = new THREE.Group(); scene.add(group);
     const mats = [];
     const mm = new Map();
-    const mAnims = { push: (f) => anims.push((t, dt) => { if (!EMERG.mode && !OFF.has(id)) f(t, dt); }) }; // machines stop during a drill (and stay still when switched off)
+    const mAnims = { push: (f) => anims.push((t, dt) => { if (!EMERG.mode && !SHIFT.off && !OFF.has(id)) f(t, dt); }) }; // machines stop during a drill (and stay still when switched off)
     const ctx = {
       g: group, anims: mAnims, id, name, th: THEME, ink: 0,
       brand: (name.match(/EMBA|McKinley|Marumatsu|Isowa|Shanghai|Jumbo/i) || [''])[0],
@@ -2036,7 +2037,7 @@ function buildMachines(scene, anims, machines, pickables) {
         const r = mesh(cylG(0.16, 0.28, 10), this.m(0x8c2a2b), x, y + 0.92, z, false); parent.add(r);
         const ph = Math.random() * 6;
         const off = OFF.has(this.id); if (off) { r.material = new THREE.MeshStandardMaterial({ color: 0xd0312d, emissive: 0xff2a2a, emissiveIntensity: 0.9 }); }
-        anims.push((t) => { lm.emissiveIntensity = EMERG.mode || off ? 0.05 : 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); }); // dark when stopped for a drill; red light on when switched off
+        anims.push((t) => { lm.emissiveIntensity = EMERG.mode || SHIFT.off || off ? 0.05 : 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); }); // dark when stopped for a drill; red light on when switched off
       },
     };
     const bigBoxes = [];
@@ -2541,6 +2542,11 @@ function buildMachines(scene, anims, machines, pickables) {
 // =====================================================================
 // ---------- drills: fire evacuation and lockdown ----------
 const EMERG = { mode: null };   // null | 'fire' | 'lock'
+// between shifts (12:00–2:30 pm, plant clock): the warehouse crew walks out to their cars in the north row and drives home; machines and forklifts stop
+const SHIFT = { off: false, mode: null, spots: [], t0: 0, start: 720, win: (m) => m >= 720 && m < 870 };    // warehouse crew: 1st shift ends 12:00, 2nd starts 2:30 pm. mode: null | 'leave' (walking out now) | 'gone' (already left)
+const OFFICE = { off: false, mode: null, spots: [], start: 1020, win: (m) => m < 480 || m >= 1020 };       // office staff work 8 am – 5 pm
+const shiftMin = () => { const q = /[?&]shift=(\d+)/.exec(location.search); if (q) return +q[1] + (performance.now() - SHIFT.t0) / 60000; // ?shift=<minutes since midnight> to test
+  const d = new Date(); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; };
 const PEOPLE = [];               // every worker made by person()
 // where each machine's status label sits (drawing px: the middle of the machine itself, not its conveyors)
 const LABEL_AT = { 147: [450, 291], 144: [470, 430], 138: [568, 361], 126: [560, 520], 132: [575, 650], 149: [260, 621], 137: [934, 580], 130: [998, 662],
@@ -2651,7 +2657,7 @@ function drillController(anims, scene) {
     const asm = ASM(), used = {};
     let n = 0;
     for (const p of PEOPLE) {
-      if (p.g.parent !== scene) continue;                         // forklift drivers stay with their trucks (parked)
+      if (p.g.parent !== scene || p.gone) continue;               // forklift drivers stay with their trucks (parked); the crew that went home stays gone
       const sn = snap(p), [px, py] = pxOf(p.g.position.x, p.g.position.z);
       const outside = py < 80 || px > 1078;
       const office = !outside && px >= 845, brk = !outside && px >= 698 && px <= 748 && py <= 152;
@@ -2731,6 +2737,61 @@ function drillController(anims, scene) {
     }
   });
   return ctl;
+}
+// between shifts: the warehouse crew walks out to the north row, gets in their cars and drives home; back at 2nd shift
+function shiftController(anims, scene) { SHIFT.t0 = performance.now(); goHome(anims, scene, SHIFT, false); goHome(anims, scene, OFFICE, true); }
+function goHome(anims, scene, G, office) {
+  G.off = false; G.mode = null;
+  let list = [], hidden = [];
+  const begin = (fresh) => {
+    G.off = true; G.mode = fresh ? 'leave' : 'gone'; list = []; hidden = [];
+    for (const sp of G.spots) { sp.need = 0; sp.arrived = 0; }
+    const walkers = PEOPLE.filter((p) => { if (!p.office !== !office || p.g.parent !== scene) return false; const [px] = pxOf(p.g.position.x, p.g.position.z); return office || (inPlant(p.g.position.x, p.g.position.z) && px < 845); });
+    if (!office) for (const p of PEOPLE) if (p.driver) { hidden.push(p); p.gone = true; }                     // forklift drivers park and go too
+    const spots = G.spots;
+    walkers.forEach((p, k) => {
+      p.gone = true; hidden.push(p);
+      if (!fresh || !spots.length) return;
+      if (!NAV.grid) buildNav(scene);
+      const sp = spots[k % spots.length]; sp.need++;
+      const gx = sp.x - 1.25 + (sp.need > 1 ? 2.5 : 0), gz = sp.z + 0.3;                      // driver's door, or the passenger side for a second rider
+      const nav = navPath(p.g.position.x, p.g.position.z, gx, gz);
+      if (!nav) { sp.need--; return; }
+      list.push({ p, sp, pts: [[p.g.position.x, p.g.position.y, p.g.position.z], ...nav, [gx, -0.27, gz]], i: 0, done: false, wait: (k % 12) * 1.5, speed: 1.5 + (k % 4) * 0.15 });
+    });
+    spots.forEach((sp, i) => (sp.delay = sp.need ? 2 : 8 + (i % 9) * 6));                     // empty cars: their drivers already left
+  };
+  const end = () => { for (const p of hidden) { p.gone = false; p.g.visible = true; } G.off = false; G.mode = null; list = []; hidden = []; };
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  anims.push((t, dt) => {                                         // runs after the normal routines: overrides the crew that is leaving
+    const m = shiftMin(), inWin = G.win(m);
+    if (inWin && !G.off) begin((m - G.start + 1440) % 1440 < 20);           // only walk out if it is the start of the break; later on they are already gone
+    else if (!inWin && G.off) end();
+    if (!G.off || EMERG.mode) { if (G.off) for (const it of list) if (!it.done) it.p.g.visible = false; return; }
+    for (const p of hidden) p.g.visible = false;
+    for (const it of list) {
+      if (it.done) continue;
+      const { p } = it;
+      if (!it.cur) { it.cur = new THREE.Vector3(...it.pts[0]); it.rot = p.g.rotation.y; }
+      if (it.wait > 0) { it.wait -= dt; p.g.visible = true; p.g.position.copy(it.cur); p.g.rotation.y = it.rot; continue; } // finishing up before walking out
+      p.up.rotation.set(0, 0, 0); p.armL.rotation.x = p.armR.rotation.x = 0;
+      let step = it.speed * dt;
+      while (step > 0 && it.i < it.pts.length - 1) {
+        a.set(...it.pts[it.i]); b.set(...it.pts[it.i + 1]);
+        const cur = it.cur, segLen = Math.hypot(b.x - cur.x, b.z - cur.z);
+        if (segLen <= step) { cur.copy(b); it.i++; step -= segLen; continue; }
+        const k = step / segLen; cur.x += (b.x - cur.x) * k; cur.z += (b.z - cur.z) * k;
+        const tot = Math.hypot(b.x - a.x, b.z - a.z) || 1, f = 1 - Math.hypot(b.x - cur.x, b.z - cur.z) / tot; cur.y = a.y + (b.y - a.y) * f;
+        it.rot = -Math.atan2(b.z - a.z, b.x - a.x); step = 0;
+      }
+      if (it.i >= it.pts.length - 1) { it.done = true; it.sp.arrived++; continue; }      // in the car
+      p.g.visible = true; p.g.position.copy(it.cur); p.g.rotation.y = it.rot;
+      const ph = t * 6 + p.g.id, sw = Math.sin(ph);                                          // an easy walk
+      p.legL.rotation.z = sw * 0.45; p.legR.rotation.z = -sw * 0.45;
+      p.knL.rotation.z = -Math.max(0, Math.cos(ph)) * 0.7 - 0.1; p.knR.rotation.z = -Math.max(0, -Math.cos(ph)) * 0.7 - 0.1;
+      p.armL.rotation.z = -sw * 0.35; p.armR.rotation.z = sw * 0.35; p.elL.rotation.z = p.elR.rotation.z = 0.25; p.up.rotation.z = -0.03;
+    }
+  });
 }
 const SHIRTS = [0x8a929c, 0xe9e9e6, 0x3c4656, 0x6b4f3a, 0x2f3f5c];
 let personN = 0;
@@ -3059,7 +3120,7 @@ function forklift(scene) {
     bake(w);
   }
   // driver
-  const d = person(scene); g.add(d.g); d.g.position.set(-0.45, 0.25, 0); d.legL.rotation.z = d.legR.rotation.z = 1.5; d.knL.rotation.z = d.knR.rotation.z = -1.45; d.armL.rotation.z = d.armR.rotation.z = 0.9; d.elL.rotation.z = d.elR.rotation.z = 0.6;
+  const d = person(scene); d.driver = true; g.add(d.g); d.g.position.set(-0.45, 0.25, 0); d.legL.rotation.z = d.legR.rotation.z = 1.5; d.knL.rotation.z = d.knR.rotation.z = -1.45; d.armL.rotation.z = d.armR.rotation.z = 0.9; d.elL.rotation.z = d.elR.rotation.z = 0.6;
   // mast: outer and inner channels, cross ties, lift cylinder, chains, tilt cylinders
   for (const z of [-0.45, 0.45]) {
     g.add(mesh(boxG(0.16, 3.1, 0.05), steel, 1.12, 1.75, z * 1.12));                         // outer channel flange
@@ -3237,7 +3298,7 @@ function buildForklifts(scene, anims) {
     };
     const tan = new THREE.Vector3(), wp = new THREE.Vector3();
     fleet.push({ f, steps, pos, get carrying() { return f.load.visible; } });
-    anims.push((t, dt) => { if (EMERG.mode) return; // stopped for a drill
+    anims.push((t, dt) => { if (EMERG.mode || SHIFT.off) return; // stopped for a drill / between shifts
       if (!steps.length) plan();
       const st = steps[0];
       let moving = false;
@@ -3291,7 +3352,7 @@ function buildForklifts(scene, anims) {
     let s0 = (si * 0.37 % 1) * len, fwd = si % 2 === 0, state = 'drive', timer = 0, fh = 0.5, yaw = Math.atan2(-dir.z, dir.x) + (fwd ? 0 : Math.PI);
     f.load.visible = fwd;
     fleet.push({ f, steps: [], pos: f.g.position, get carrying() { return f.load.visible; } });
-    anims.push((t, dt) => { if (EMERG.mode) return;
+    anims.push((t, dt) => { if (EMERG.mode || SHIFT.off) return;
       let moving = false;
       const want = Math.atan2(-dir.z, dir.x) + (fwd ? 0 : Math.PI);
       let d = ((want - yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
@@ -3771,20 +3832,67 @@ function buildTrucks(scene, anims) {
   // parked cars (one spot in row A is left open for the car that comes and goes)
   const CAR_COLORS = [0xf2f2f0, 0x1a1c20, 0xa9aeb5, 0x5d636b, 0x1f3354, 0x8e1c1f, 0xe8e6e0, 0x2c3a2e, 0x6e2230, 0xc7c9cc, 0x0f1012, 0x34507a];
   let ci = 0;
-  const parked = new THREE.Group(); scene.add(parked);
+  const parked = new THREE.Group(); scene.add(parked); OFFICE.spots.length = 0;
   for (const [zc, faceN] of [[rowA, true], [rowB, false]]) for (let i = 0; i < NS; i++) {
     if (zc === rowA && i === 6) continue;
     if (i === NS - 1) continue; // end spots stay open next to the lane into the lot
     if ((i * 7 + (faceN ? 1 : 3)) % 5 === 0) continue; // a few empty spots
-    const c = car(parked, CAR_COLORS[ci++ % CAR_COLORS.length]);
+    const col = CAR_COLORS[ci++ % CAR_COLORS.length], c = car(parked, col);
     c.g.position.set(PX0 + (i + 0.5) * SPOT, -0.27, zc); c.g.rotation.y = -Math.PI / 2; // nose south: row A to the building, row B to the aisle
-  }
-  for (let i = 0; i < NNS; i++) {
-    if ((i * 5 + 2) % 7 === 0 || (i * 3) % 11 === 4) continue; // some open spots
-    const c = car(parked, CAR_COLORS[ci++ % CAR_COLORS.length]);
-    c.g.position.set(NPX0 + (i + 0.5) * SPOT, -0.27, nRow); c.g.rotation.y = Math.PI / 2; // nose north, away from the lane
+    OFFICE.spots.push({ x: PX0 + (i + 0.5) * SPOT, z: zc, rowA: faceN, col, rot: -Math.PI / 2, need: 0, arrived: 0, delay: 0 });
   }
   bake(parked);
+  // north row: the warehouse crew's cars (their own group, so it can be swapped for cars that drive off between shifts)
+  const crewCars = new THREE.Group(); scene.add(crewCars); SHIFT.spots.length = 0;
+  for (let i = 0; i < NNS; i++) {
+    if ((i * 5 + 2) % 7 === 0 || (i * 3) % 11 === 4) continue; // some open spots
+    const col = CAR_COLORS[ci++ % CAR_COLORS.length], c = car(crewCars, col);
+    c.g.position.set(NPX0 + (i + 0.5) * SPOT, -0.27, nRow); c.g.rotation.y = Math.PI / 2; // nose north, away from the lane
+    SHIFT.spots.push({ x: NPX0 + (i + 0.5) * SPOT, z: nRow, col, rot: Math.PI / 2, need: 0, arrived: 0, delay: 0 });
+  }
+  bake(crewCars);
+  // going home: each car waits for its riders, pulls out and drives off to the street; the cars leave spaced out, trucks wait until they are all out
+  { const NB = ROAD_X + 2.2, nEnd = YARD.far - 16, lane = YARD.far, xe = X(1070), tan = new THREE.Vector3(), all = [];
+    const ln = (ax, az, bx, bz) => new THREE.LineCurve3(new THREE.Vector3(ax, 0, az), new THREE.Vector3(bx, 0, bz));
+    const bz = (ax, az, cx, cz, bx, bzz) => new THREE.QuadraticBezierCurve3(new THREE.Vector3(ax, 0, az), new THREE.Vector3(cx, 0, cz), new THREE.Vector3(bx, 0, bzz));
+    const toStreet = [{ c: bz(NB - 6, lane, NB, lane, NB, lane - 6), v: 3.5 }, { c: ln(NB, lane - 6, NB, nEnd), v: 7 }];   // left onto the street, north
+    const crewRoute = (sp) => [{ c: bz(sp.x, sp.z, sp.x, lane, sp.x - 4.5, lane), v: 1.6, rev: true },                     // north row: back out, ending pointed east
+      { c: ln(sp.x - 4.5, lane, NB - 6, lane), v: 6 }, ...toStreet];
+    const officeRoute = (sp) => [sp.rowA ? { c: bz(sp.x, sp.z, sp.x, aisle, sp.x - 4, aisle), v: 1.6, rev: true }           // row A: back out of the spot
+                                         : { c: bz(sp.x, sp.z, sp.x, aisle, sp.x + 4, aisle), v: 2 },                       // row B: pull forward into the aisle
+      { c: ln(sp.rowA ? sp.x - 4 : sp.x + 4, aisle, xe - 4, aisle), v: 4 }, { c: bz(xe - 4, aisle, xe, aisle, xe, aisle - 4), v: 3 },
+      { c: ln(xe, aisle - 4, xe, lane + 4), v: 4 }, { c: bz(xe, lane + 4, xe, lane, xe + 5, lane), v: 3 }, { c: ln(xe + 5, lane, NB - 6, lane), v: 5 }, ...toStreet];
+    const inLot = (o) => o.state === 'drive' && o.si < o.segs.length - 2;
+    const fleetFor = (G, baked, route) => {
+      let cars = null, clock = 0;
+      const clear = () => { if (cars) for (const sc of cars) { baked.parent.remove(sc.c.g); all.splice(all.indexOf(sc), 1); } cars = null; if (yardLock.owner === 'crew' && !all.some(inLot)) yardLock.owner = null; };
+      anims.push((t, dt) => {
+        if (!G.off) { if (cars) clear(); baked.visible = true; return; }
+        if (G.mode === 'gone' && !cars) { baked.visible = false; return; }
+        if (!cars) { baked.visible = false; clock = 0;                                     // swap the baked cars for ones that can move
+          cars = G.spots.map((sp) => { const c = car(baked.parent, sp.col); c.g.position.set(sp.x, -0.27, sp.z); c.g.rotation.y = sp.rot;
+            const segs = route(sp); segs.forEach((x) => (x.len = x.c.getLength())); const sc = { c, sp, segs, state: 'parked', si: 0, s: 0 }; all.push(sc); return sc; }); }
+        if (EMERG.mode) return;
+        clock += dt;
+        for (const sc of cars) {
+          if (sc.state === 'parked' && sc.sp.arrived >= sc.sp.need && clock > sc.sp.delay) sc.state = 'ready';
+          if (sc.state === 'ready') {
+            if (yardLock.owner && yardLock.owner !== 'crew') continue;
+            const x = sc.c.g.position.x, z = sc.sp.z;
+            if (all.some((o) => o !== sc && inLot(o) && Math.abs(o.sp.z - z) < 12 && (o.c.g.position.x < x + 8 || (o.si === 0 && o.c.g.position.x < x + 30)))) continue;
+            yardLock.owner = 'crew'; sc.state = 'drive'; }
+          if (sc.state !== 'drive') continue;
+          const g = sc.segs[sc.si]; sc.s += g.v * dt;
+          const u = Math.min(1, sc.s / g.len), p = g.c.getPointAt(u); g.c.getTangentAt(u, tan); if (g.rev) tan.multiplyScalar(-1);
+          sc.c.g.position.set(p.x, -0.27, p.z); sc.c.g.rotation.y = -Math.atan2(tan.z, tan.x);
+          if (u >= 1) { sc.si++; sc.s = 0;
+            if (sc.si >= sc.segs.length) { sc.state = 'gone'; sc.c.g.visible = false; }
+            if (!all.some(inLot) && yardLock.owner === 'crew') yardLock.owner = null; }         // all out on the street: trucks can move again
+        }
+      });
+    };
+    fleetFor(SHIFT, crewCars, crewRoute); fleetFor(OFFICE, parked, officeRoute);
+  }
 
   {
     const c = car(scene, 0x2fc28a, true), tan = new THREE.Vector3();
@@ -4068,14 +4176,6 @@ function buildTrucks(scene, anims) {
     { const ft = canvasTex('firelane', 256, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#ffffff'; x.font = 'bold 44px Arial'; x.textAlign = 'center'; x.fillText('FIRE LANE', S / 2, 110); x.font = 'bold 30px Arial'; x.fillText('NO PARKING', S / 2, 160); });
       const fl = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: ft, transparent: true, alphaTest: 0.3 })); fl.rotation.x = -Math.PI / 2; fl.rotation.z = Math.PI / 2; fl.position.set(X(1085) + 1.5, -0.255, aisle); ext.add(fl);
       ext.add(mesh(boxG(ROAD_X - 5.1 - X(1080), 0.04, 0.32), smat(0xc8302e), (X(1080) + ROAD_X - 5.1) / 2, -0.1, Z(-100) - 0.05, false)); }
-    // utility poles with power lines along the far side of the street (crossarm, three insulators, sagging wires)
-    { const wood = smat(0x6b5038, { roughness: 1 }), wireM = smat(0x1c1e21), px = ROAD_X + 10.2, poles = [];
-      for (let z = YARD.far - 20; z < Z(760); z += 22) { ext.add(mesh(cylG(0.17, 10.5, 10), wood, px, -0.27 + 5.25, z)); ext.add(mesh(boxG(2.6, 0.15, 0.15), wood, px, 9.6, z)); for (const dx of [-1.1, 0, 1.1]) ext.add(mesh(cylG(0.05, 0.18, 8), smat(0x8e959e), px + dx, 9.75, z, false)); poles.push(z); }
-      if (poles[2] !== undefined) ext.add(mesh(cylG(0.38, 0.9, 14), smat(0x8e959e, { metalness: 0.4 }), px + 0.45, 8.2, poles[2]));   // pole-top transformer
-      for (let k = 0; k < poles.length - 1; k++) for (const dx of [-1.1, 0, 1.1]) {
-        const a0 = poles[k], L = poles[k + 1] - a0, n = 5;
-        for (let j = 0; j < n; j++) { const u0 = j / n, u1 = (j + 1) / n, y0 = 9.82 - Math.sin(u0 * Math.PI) * 0.55, y1 = 9.82 - Math.sin(u1 * Math.PI) * 0.55, seg = L / n;
-          const ln = mesh(cylG(0.02, Math.hypot(seg, y1 - y0), 4), wireM, px + dx, (y0 + y1) / 2, a0 + L * (u0 + u1) / 2, false); ln.rotation.x = Math.PI / 2 + Math.atan2(y1 - y0, seg); ext.add(ln); } } }
     // storm drains in the yard
     for (const x of [X(200), X(400), X(600)]) ext.add(mesh(boxG(1.0, 0.02, 0.7), smat(0x2a2d31, { metalness: 0.6 }), x, -0.265, YARD.far - 2));
     bake(ext); }
