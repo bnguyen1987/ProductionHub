@@ -999,7 +999,14 @@ function buildPlant(scene, anims) {
   // wall between the dock yard and the parking lot
   wall(737, 77, 737, -100, 2.6, 0.5);
   g.add(mesh(boxG(0.5, 0.4, (77 + 100) * SC), smat(0xbdb8ae, { map: concreteTex() }), X(737), -0.2, Z((77 - 100) / 2))); // footing to the ground
-  wall(1078, 95, 1078, 698); wall(1078, 698, 35, 698);
+  // offices: the east wall is one big window (floor-to-roof glass curtain wall with aluminum mullions)
+  { WALLS.push([1078, 95, 1078, 452, 0.5]);
+    const x = X(1078), z0 = Z(95), z1 = Z(452), L = z1 - z0, al = smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 });
+    const gl = new THREE.MeshStandardMaterial({ color: 0x8fb4c8, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.32, depthWrite: false, userData: { keep: true } });
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.2, L), gl); pane.position.set(x, 1.1, (z0 + z1) / 2); g.add(pane);
+    const n = Math.round(L / 1.6); for (let i = 0; i <= n; i++) g.add(mesh(boxG(0.14, 2.2, 0.08), al, x, 1.1, z0 + (i * L) / n, false));
+    for (const y of [0.05, 2.17]) g.add(mesh(boxG(0.16, 0.1, L), al, x, y, (z0 + z1) / 2, false)); }
+  wall(1078, 452, 1078, 698); wall(1078, 698, 35, 698);
   // west wall with two roll-up doors (closed)
   { const ROLL = [[650, 26], [215, 26]]; let y = 698;
     for (const [cy, hw] of ROLL) {
@@ -1455,13 +1462,6 @@ function buildPlant(scene, anims) {
       e.add(mesh(boxG(0.22, 0.3, 0.1), smat(C.red), 0.45, 1.25, -0.2, false)); e.add(mesh(boxG(0.1, 0.06, 0.04), smat(0xffffff), 0.45, 1.25, -0.14, false)); // fire alarm pull station
       e.add(mesh(boxG(0.28, 0.22, 0.1), smat(C.red), 0, 2.65, -0.2, false)); e.add(mesh(boxG(0.2, 0.12, 0.06), strobeM, 0, 2.65, -0.13, false)); // horn / strobe
     });
-  // office windows on the outside of the east wall (dark glass, aluminum frames, sills)
-  for (let py = 135; py <= 440; py += 26) {
-    const z = Z(py), x = X(1078) + 0.28;
-    g.add(mesh(boxG(0.04, 1.1, 1.9), smat(0x23303d, { roughness: 0.05, metalness: 0.5, userData: { keep: true } }), x, 1.45, z, false));
-    for (const dz of [-0.97, 0, 0.97]) g.add(mesh(boxG(0.06, 1.16, 0.06), smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 }), x + 0.02, 1.45, z + dz, false));
-    for (const dy of [0.9, 2.0]) g.add(mesh(boxG(0.08, 0.06, 2.0), smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 }), x + 0.02, dy, z, false));
-  }
   // security cameras on the building corners and over the docks: they pan slowly
   for (const [px, py, face] of [[35, 78, -2.4], [1078, 95, -0.8], [1078, 698, 0.8], [35, 698, 2.4], [400, 78, -Math.PI / 2], [737, -60, -2.0]]) {
     const cam = new THREE.Group(); cam.position.set(X(px), px === 737 ? 2.7 : (py === 78 ? DOCK_WALL_H : 2.4) + 0.1, Z(py)); g.add(cam);
@@ -1606,7 +1606,13 @@ function buildPlant(scene, anims) {
     band(N, X(35), Z(78), X(1078), Z(78), DOCK_WALL_H);
     band(Wt, X(35), Z(78), X(35), Z(698), 2.15);
     band(S2, X(35), Z(698), X(1078), Z(698), 2.15);
-    band(E, X(1078), Z(78), X(1078), Z(698), 2.45);
+    band(E, X(1078), Z(78), X(1078), Z(95), 2.45); band(E, X(1078), Z(452), X(1078), Z(698), 2.45);
+    { const x = X(1078), z0 = Z(95), z1 = Z(452), L = z1 - z0, y0 = 2.2, h = TOP - y0, al = smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 }); // the glass carries on up to the roof line
+      const gl = new THREE.MeshStandardMaterial({ color: 0x8fb4c8, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.32, depthWrite: false, userData: { keep: true } });
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, L), gl); pane.position.set(x, y0 + h / 2, (z0 + z1) / 2); E.add(pane);
+      const n = Math.round(L / 1.6); for (let i = 0; i <= n; i++) E.add(mesh(boxG(0.14, h, 0.08), al, x, y0 + h / 2, z0 + (i * L) / n, false));
+      for (const y of [y0 + h / 2, TOP - 0.05]) E.add(mesh(boxG(0.16, 0.1, L), al, x, y, (z0 + z1) / 2, false));
+      E.add(mesh(boxG(0.62, 0.18, L), cap, x, TOP + 0.09, (z0 + z1) / 2, false)); }
     for (const grp of SHELL) bake(grp); }
   // column grid tags and convex safety mirrors at the blind corners
   COLS.forEach(([a, b], i) => {
@@ -2746,7 +2752,7 @@ function goHome(anims, scene, G, office) {
   const begin = (fresh) => {
     G.off = true; G.mode = fresh ? 'leave' : 'gone'; list = []; hidden = [];
     for (const sp of G.spots) { sp.need = 0; sp.arrived = 0; }
-    const walkers = PEOPLE.filter((p) => { if (!p.office !== !office || p.g.parent !== scene) return false; const [px] = pxOf(p.g.position.x, p.g.position.z); return office || (inPlant(p.g.position.x, p.g.position.z) && px < 845); });
+    const walkers = PEOPLE.filter((p) => { return !p.office === !office && p.g.parent === scene; }); // everyone in a vest goes (wherever they are on the floor)
     if (!office) for (const p of PEOPLE) if (p.driver) { hidden.push(p); p.gone = true; }                     // forklift drivers park and go too
     const spots = G.spots;
     walkers.forEach((p, k) => {
