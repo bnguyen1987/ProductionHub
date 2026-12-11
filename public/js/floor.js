@@ -4012,9 +4012,10 @@ function buildTrucks(scene, anims) {
       : [...inStart, { c: ln(SB - 7, lane, xe + 5, lane), v: 5 }, { c: bz(xe + 5, lane, xe, lane, xe, lane + 4), v: 3 },                     // left into the exit lane, heading south
         ...(sp.kind === 'C' ? [{ c: ln(xe, lane + 4, xe, sp.z - 4), v: 3 }, { c: bz(xe, sp.z - 4, xe, sp.z, xe + 4, sp.z), v: 2 }, { c: ln(xe + 4, sp.z, sp.x, sp.z), v: 1.5 }] // east column: left into the space
           : [{ c: ln(xe, lane + 4, xe, aisle - 4), v: 3.5 }, { c: bz(xe, aisle - 4, xe, aisle, xe - 4, aisle), v: 3 }, { c: ln(xe - 4, aisle, sp.x + 4, aisle), v: 4 }, { c: bz(sp.x + 4, aisle, sp.x, aisle, sp.x, sp.z), v: 2 }])]; // row A: along the aisle, left in
+    const freeCar = (g) => g.traverse((o) => { if (o.isMesh && o.userData.merged) { o.geometry.dispose(); if (o.material.vertexColors) o.material.dispose(); } }); // its own merged parts only (shared ones stay)
     const fleetFor = (G, baked, route, inRoute, strict) => {
       let cars = null, clock = 0;
-      const clear = () => { if (cars) for (const sc of cars) { baked.parent.remove(sc.c.g); VEHICLES.delete(sc.c.g); all.splice(all.indexOf(sc), 1); } cars = null; if (yardLock.owner === 'crew' && !all.some(inLot)) yardLock.owner = null; };
+      const clear = () => { if (cars) for (const sc of cars) { baked.parent.remove(sc.c.g); VEHICLES.delete(sc.c.g); freeCar(sc.c.g); all.splice(all.indexOf(sc), 1); } cars = null; if (yardLock.owner === 'crew' && !all.some(inLot)) yardLock.owner = null; };
       anims.push((t, dt) => {
         if (!G.off) { if (cars) clear(); baked.visible = true; return; }
         if (G.mode === 'arrive') {                                                         // next shift: cars come in off the street one after another and park
