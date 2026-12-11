@@ -1133,6 +1133,47 @@ function buildPlant(scene, anims) {
     const tg = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), new THREE.MeshStandardMaterial({ map: sgn, side: THREE.DoubleSide })); tg.position.set((x0 + x1) / 2, 0.75, z + 0.02); g.add(tg);
     g.add(mesh(boxG(1.0, 0.9, 0.6), smat(0xb3221f, { metalness: 0.4, roughness: 0.35 }), X(1045), 0.45, Z(626)));          // tool chest
     for (let k = 0; k < 4; k++) g.add(mesh(boxG(0.95, 0.015, 0.01), smat(0x1c1e21), X(1045), 0.2 + k * 0.18, Z(626) + 0.31, false)); }
+  // pneumatic trim collection: galvanized spiral duct from each machine's scrap point up to a header along the dock wall,
+  // through the wall to a cyclone over the baler (how box plants move trim to the baler)
+  { const spiral = canvasTex('spiral', 64, (x, S) => { x.fillStyle = '#c9ced4'; x.fillRect(0, 0, S, S); for (let i = 0; i < S; i += 8) { x.fillStyle = 'rgba(90,96,104,0.55)'; x.fillRect(0, i, S, 2); x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(0, i + 3, S, 1); } });
+    spiral.repeat.set(1, 6);
+    const dm = smat(0xffffff, { map: spiral, metalness: 0.75, roughness: 0.35, userData: { keep: true } }), hy = 5.6, hz = Z(92);
+    const seg = (a, b, r) => { const v = new THREE.Vector3().subVectors(b, a), L = v.length(); const m = mesh(cylG(r, L, 16), dm, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, false); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); g.add(m); g.add(mesh(new THREE.SphereGeometry(r * 1.05, 12, 8), dm, b.x, b.y, b.z, false)); };
+    const P = (x, y, z) => new THREE.Vector3(x, y, z);
+    seg(P(X(170), hy, hz), P(X(1000), hy, hz), 0.42);                                                  // main header along the dock wall
+    seg(P(X(404), hy, hz), P(X(404), hy, Z(78) - 3.2), 0.55);                                         // through the wall to the cyclone
+    for (const [px, py, w] of [[470, 291, 2.9], [480, 430, 3.6], [560, 520, 5.6], [570, 650, 5.0], [280, 621, 4.0], [560, 361, 2.2], [930, 580, 2.4], [903, 418, 3.2], [903, 458, 3.2]]) {
+      const x = X(px), z = Z(py) + w / 2 + 1.4;
+      g.add(mesh(boxG(0.9, 0.6, 0.7), smat(0x9aa1aa, { metalness: 0.6 }), x, 1.3, z));                // pickup hood at the scrap point
+      seg(P(x, 1.6, z), P(x, hy - 0.4, z), 0.22); seg(P(x, hy - 0.4, z), P(x, hy, hz), 0.22);          // riser, then across to the header
+      for (let k = 1; k < 4; k++) g.add(mesh(boxG(0.05, 0.05, 0.6), smat(0x5d636b), x, hy - 0.4 + 0.35, z - k * (z - hz) / 4, false)); // hanger straps
+    }
+    for (let x = X(190); x < X(1000); x += 6) g.add(mesh(boxG(0.05, DOCK_WALL_H + 1.2 - hy, 0.05), smat(0x5d636b), x, (hy + DOCK_WALL_H + 1.2) / 2, hz, false)); // hangers to the structure
+    // cyclone separator on steel legs over the baler, with its blower
+    const cx = X(404), cz = Z(78) - 3.2, cy = 7.0;
+    g.add(mesh(cylG(1.4, 2.6, 24), dm, cx, cy + 1.3, cz)); g.add(mesh(new THREE.ConeGeometry(1.4, 2.8, 24, 1, true), dm, cx, cy - 1.4, cz).rotateX(Math.PI));
+    g.add(mesh(cylG(0.5, 1.2, 16), dm, cx, cy + 3.2, cz)); g.add(mesh(cylG(1.45, 0.1, 24), smat(0x5d636b), cx, cy, cz, false));
+    for (const [dx, dz] of [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]]) g.add(mesh(boxG(0.18, cy + 1.27, 0.18), smat(0x5d636b, { metalness: 0.5 }), cx + dx, (cy - 1.27) / 2, cz + dz));
+    g.add(mesh(boxG(1.4, 1.2, 1.1), smat(0x2f5597, { metalness: 0.4 }), cx + 3.0, 5.0, cz)); g.add(mesh(cylG(0.4, 0.8, 16), smat(0x5d636b), cx + 3.0, 5.9, cz)); // blower
+  }
+  // quality check station at the end of the EMBA line: inspection table, box gauge, tally board (operators pull and check samples)
+  { const tx = X(446), tz = Z(347);
+    g.add(mesh(boxG(2.4, 0.06, 1.2), smat(0xd8d2c6, { roughness: 0.4 }), tx, 1.0, tz)); for (const sx of [-1.1, 1.1]) for (const sz of [-0.5, 0.5]) g.add(mesh(boxG(0.06, 1.0, 0.06), smat(0x5d636b), tx + sx, 0.5, tz + sz));
+    g.add(mesh(boxG(0.9, 0.5, 0.6), smat(C.kraft), tx - 0.5, 1.28, tz)); g.add(mesh(boxG(0.9, 0.02, 0.6), smat(C.kraft2), tx + 0.6, 1.04, tz - 0.1)); // sample box, a flat blank
+    g.add(mesh(boxG(0.35, 0.25, 0.3), smat(0xf2c200), tx + 0.8, 1.03, tz + 0.35)); g.add(mesh(boxG(0.25, 0.32, 0.02), smat(0xffffff), tx + 0.2, 1.08, tz + 0.4)); // tape measure, QC sheet
+    const qb = canvasTex('qc', 128, (x, S) => { x.fillStyle = '#fff'; x.fillRect(0, 0, S, S); x.fillStyle = '#2f5597'; x.fillRect(0, 0, S, 26); x.fillStyle = '#fff'; x.font = 'bold 18px Arial'; x.textAlign = 'center'; x.fillText('QF120 CHECK', S / 2, 19); x.strokeStyle = '#9aa3b5'; for (let i = 0; i < 6; i++) { x.strokeRect(10, 34 + i * 15, S - 20, 13); } x.fillStyle = '#2fae6a'; for (let i = 0; i < 4; i++) x.fillText('✓', S - 20, 46 + i * 15); });
+    const pb = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), new THREE.MeshStandardMaterial({ map: qb })); pb.position.set(tx, 1.9, tz - 0.62); g.add(pb); g.add(mesh(boxG(0.06, 1.0, 0.06), smat(0x5d636b), tx, 1.5, tz - 0.62, false)); }
+  // plate mounting table in the plate area: flat vacuum table, mylar carrier, camera gantry, pressure roller, monitor
+  { const mx = X(225), mz = Z(240);
+    g.add(mesh(boxG(3.2, 0.9, 1.7), smat(0xe6e8eb, { roughness: 0.5 }), mx, 0.45, mz)); g.add(mesh(boxG(3.2, 0.06, 1.7), smat(0x2a2d31, { roughness: 0.6 }), mx, 0.93, mz));
+    g.add(mesh(boxG(2.6, 0.01, 1.3), smat(0xe8eef2, { transparent: true, opacity: 0.6, roughness: 0.05 }), mx, 0.97, mz)); // mylar
+    g.add(mesh(boxG(1.1, 0.02, 0.8), smat(0xffffff, { map: plateTex(1), roughness: 0.4 }), mx - 0.3, 0.98, mz));         // plate on the mylar
+    for (const sx of [-1.5, 1.5]) g.add(mesh(boxG(0.1, 0.9, 0.1), smat(0x5d636b), sx + mx, 1.4, mz - 0.8));
+    g.add(mesh(boxG(3.1, 0.12, 0.12), smat(0x5d636b, { metalness: 0.5 }), mx, 1.85, mz - 0.8));
+    for (const sx of [-0.8, 0.8]) { g.add(mesh(boxG(0.2, 0.3, 0.25), smat(0x1c1e21), mx + sx, 1.65, mz - 0.75)); g.add(mesh(cylG(0.05, 0.1, 10), smat(0x111317), mx + sx, 1.47, mz - 0.75, false)); } // HD cameras
+    const roller = mesh(cylG(0.12, 1.5, 16), smat(0x1c1e21, { roughness: 0.8 }), mx + 1.1, 1.1, mz); roller.rotation.x = Math.PI / 2; g.add(roller);
+    g.add(mesh(boxG(0.06, 0.6, 0.9), smat(0x141518), mx - 1.7, 1.6, mz - 0.4)); const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.5), smat(0xffffff, { map: officeTex(2), emissive: 0xffffff, emissiveMap: officeTex(2), emissiveIntensity: 0.5 })); sc.position.set(mx - 1.66, 1.6, mz - 0.4); sc.rotation.y = Math.PI / 2; g.add(sc);
+    g.add(mesh(boxG(0.08, 0.7, 0.08), smat(0x5d636b), mx - 1.75, 1.05, mz - 0.4)); }
   // ===== floor safety markings: crosswalks over the main aisle, forklift arrows, STOP at the intersection =====
   { const white = smat(0xf4f4f0, { roughness: 0.7 });
     for (const py of [300, 470]) for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.28, 0.012, 1.8), white, X(760) - 1.4 + k * 0.56, 0.01, Z(py), false)); // zebra crossings over the main aisle
@@ -1838,6 +1879,22 @@ function buildMachines(scene, anims, machines, pickables) {
     lineMachine(c, { x0: 960, x1: 1036, yc: 662, wpx: 42, flow: 1, units: [{ t: 'feeder', len: 2 }, { t: 'die', len: 2.4 }, { t: 'stack', len: 1.6 }] });
     conveyor(c, [[1049, 576], [1049, 668]], 17);
   });
+  // turntable stretch wrapper by the shipping lanes: the load turns while the film carriage climbs and drops, wrap builds up
+  machine('Wrapper', 'Stretch wrapper', 'Stretch wrapper', (c) => {
+    const x = X(705), z = Z(305);
+    c.g.add(mesh(cylG(1.25, 0.15, 32), c.m(0x5d636b, { metalness: 0.5 }), x, 0.075, z));
+    const tt = D(new THREE.Group()); tt.position.set(x, 0.15, z); c.g.add(tt);
+    tt.add(mesh(cylG(1.2, 0.06, 32), c.m(0x2a2d31), 0, 0.03, 0));
+    pallet(tt, 0, 0.06, 0, 2);
+    tt.add(mesh(boxG(1.38, 1.3, 1.26), smat(C.kraft, { map: stackTex(), roughness: 0.9 }), 0, 0.26 + 0.65, 0));
+    const film = D(mesh(boxG(1.44, 1.32, 1.32), smat(0xdfe9f0, { transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false }), 0, 0.26 + 0.66, 0, false)); tt.add(film);
+    c.box(0.35, 3.2, 0.35, 0x2f5597, x + 1.7, 0, z, 0.04);                                          // mast
+    c.box(0.8, 1.1, 0.6, 0xe6e8eb, x + 2.0, 0, z + 0.6, 0.05); c.screen(x + 2.0, 0.6, z + 0.91, 1, c.g, 0.45);   // control box
+    const car = D(new THREE.Group()); car.position.set(x + 1.45, 0.6, z); c.g.add(car);
+    car.add(mesh(boxG(0.5, 0.55, 0.45), c.m(0x2f5597), 0, 0, 0)); car.add(mesh(cylG(0.13, 0.5, 14), c.m(0xe8eef2, { roughness: 0.1 }), -0.32, 0, 0));
+    c.light(x + 1.7, 3.2, z - 0.3);
+    c.anims.push((t, dt) => { tt.rotation.y += dt * 1.6; const u = (t * 0.07) % 1, ph = u < 0.85 ? u / 0.85 : 1; car.position.y = 0.35 + Math.abs(Math.sin(ph * Math.PI * 2)) * 1.0; film.scale.y = Math.max(0.02, Math.min(1, ph * 1.4)); film.position.y = 0.26 + (1.32 * film.scale.y) / 2; film.visible = u < 0.97; });
+  });
   // finished bundles stacking up on a pallet at the end of each outfeed conveyor (a forklift takes it away when full)
   machine('Outfeed', 'Outfeed pallets', 'Outfeed', (c) => {
     for (const [px, py] of [[416, 333], [386, 474], [250, 678]]) {
@@ -2352,6 +2409,15 @@ function buildPeople(scene, anims) {
       });
     });
   }
+  // QC inspector at the EMBA check table (turns a sample over, measures it, writes on the sheet); plate mounter at the mounting table
+  for (const [px, py, rot, kind] of [[446, 356, Math.PI / 2, 'qc'], [225, 250, Math.PI / 2, 'mount']]) {
+    const p = person(scene, { skin: SKINS[(px >> 3) % SKINS.length], hat: kind === 'qc' ? 0xffffff : C.blue, vest: kind === 'qc' ? 0xc6e03a : C.amber }); crew.push(p.g);
+    p.g.position.set(X(px), 0, Z(py)); p.g.rotation.y = rot;
+    const ph = px * 0.05;
+    anims.push((t) => { if (EMERG.mode) return; const u = (t * 0.12 + ph) % 1;
+      p.up.rotation.z = -0.25 - (u < 0.5 ? 0.1 : 0);
+      if (u < 0.5) { p.armL.rotation.z = p.armR.rotation.z = 0.95 + Math.sin(t * 1.5) * 0.15; p.elL.rotation.z = p.elR.rotation.z = 0.7 + Math.sin(t * 2 + 1) * 0.2; p.up.rotation.y = Math.sin(t * 0.8) * 0.2; }
+      else { p.armR.rotation.z = 0.8; p.elR.rotation.z = 1.0 + Math.sin(t * 9) * 0.06; p.armL.rotation.z = 0.6; p.elL.rotation.z = 0.9; p.up.rotation.y = 0.25; } }); }
   // a few birds wheeling high over the lot
   { const birdM = smat(0x2a2d31);
     for (let i = 0; i < 6; i++) { const b = new THREE.Group(); scene.add(b);
