@@ -3974,7 +3974,7 @@ function buildTrucks(scene, anims) {
     { const st = canvasTex('oil', 128, (x, S) => { x.clearRect(0, 0, S, S); const gr = x.createRadialGradient(S / 2, S / 2, 4, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(20,20,22,0.55)'); gr.addColorStop(0.6, 'rgba(20,20,22,0.25)'); gr.addColorStop(1, 'rgba(20,20,22,0)'); x.fillStyle = gr; x.beginPath(); x.ellipse(S / 2, S / 2, S / 2, S / 2.6, 0.4, 0, Math.PI * 2); x.fill(); });
       const om = new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false });
       for (let i = 0; i < 26; i++) { const o = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), om); o.rotation.x = -Math.PI / 2; o.rotation.z = i; o.position.set(i < 18 ? PX0 + ((i * 7) % NS + 0.5) * SPOT : X(200 + i * 30), -0.262, i < 18 ? (i % 2 ? rowA : rowB) + 0.4 : YARD.far - 1); ext.add(o); }
-      for (const [px, pz, w, d] of [[X(900), aisle, 4, 2.2], [X(300), YARD.far + 3, 6, 3], [X(1100), YARD.far, 3, 5]]) { const p = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(w, d), 10), smat(0x6e737b, { map: asphaltTex(), roughness: 0.9 })); p.rotation.x = -Math.PI / 2; p.position.set(px, -0.264, pz); ext.add(p); } }
+      /* (asphalt patches removed: they read as black squares from above) */ }
     // EV chargers at the two spaces nearest the entrance
     for (let k = 0; k < 2; k++) { const x = PX0 + (NS - 1.5 - k) * SPOT + SPOT * 0.45, z = rowA + 2.5;
       ext.add(mesh(boxG(0.45, 1.5, 0.35), smat(0xf2f2f0, { roughness: 0.4 }), x, -0.27 + 0.75, z)); ext.add(mesh(boxG(0.3, 0.3, 0.02), smat(0x22c55e, { emissive: 0x22c55e, emissiveIntensity: 0.6 }), x, 1.1, z - 0.18, false));
