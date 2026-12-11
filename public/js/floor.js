@@ -1133,6 +1133,16 @@ function buildPlant(scene, anims) {
   F.fridge(X(1071), Z(310), -Math.PI / 2);
   F.counter(X(1071), Z(268), -Math.PI / 2, 3.0, true);
   { const fa = new THREE.Group(); fa.position.set(X(1018) + 0.2, 1.7, Z(266)); fa.rotation.y = Math.PI / 2; fa.add(mesh(rbox(0.75, 0.75, 0.06, 0.04), smat(0xffffff), 0, 0, 0, false)); fa.add(mesh(rbox(0.5, 0.15, 0.08, 0.02), smat(C.red), 0, 0, 0.01, false)); fa.add(mesh(rbox(0.15, 0.5, 0.08, 0.02), smat(C.red), 0, 0, 0.01, false)); g.add(fa); }
+  // coffee and water station in the office hallway, against the west wall: counter with coffee maker, microwave and sink, cups, water dispenser
+  { const cx = X(890) + 0.15 + 0.45;
+    F.counter(cx, Z(165), Math.PI / 2, 2.6, true);
+    const q = new THREE.Group(); q.position.set(cx, 0, Z(165)); q.rotation.y = Math.PI / 2; g.add(q);
+    for (let k = 0; k < 5; k++) q.add(mesh(cylG(0.045, 0.1, 10), smat(0xf4f4f0), -0.55 + (k % 3) * 0.1, 1.11 + Math.floor(k / 3) * 0.09, -0.15, false)); // cup stack
+    q.add(mesh(boxG(0.35, 0.3, 0.25), smat(0x6b4a2b), -0.15, 1.2, -0.2, false));                                   // coffee canister / pods box
+    q.add(mesh(boxG(2.6, 0.7, 0.35), smat(0x6b7a8f, { roughness: 0.5 }), 0, 2.0, -0.22));                          // upper cabinet
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.3), smat(0xffffff, { map: canvasTex('coffeesign', 128, (x, S) => { x.fillStyle = '#3b2a1e'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.font = 'bold 24px Arial'; x.textAlign = 'center'; x.fillText('COFFEE', S / 2, S / 2 + 8); }) }));
+    sg.position.set(0, 2.6, -0.38); q.add(sg);
+    F.waterCooler(cx - 0.2, Z(186)); }
   // small shipping desk by the dock doors (east end of the die racks)
   F.workstation(X(538), Z(98), 11, true);
   // reception desk in the hall: tall counter with a screen, waiting chairs, plants
