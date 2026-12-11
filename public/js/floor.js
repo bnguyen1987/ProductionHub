@@ -3791,7 +3791,7 @@ function buildTrucks(scene, anims) {
     for (const [x, z] of [[isl[0] + 2.2, isl[3] + 2.6], [isl[0] + 5.5, zN + 1.6], [isl[0] + 9.5, zN + 1.4], [isl[1] - 4.5, (isl[3] + isl[2]) / 2], [isl[1] - 1.8, isl[3] + 2.4]]) LOT_TREES.push([x, z]);
     bed(PX0 + ACC1 * SPOT + 0.2, X(1080), rowA - 2.3, YARD.wall - 0.3);                            // planter by the office entrance
     LOT_TREES.push([PX0 + ACC1 * SPOT + 3.2, rowA - 0.2]);
-    bed(X(737) + 0.9, X(737) + 3.6, aisle - 9.5, aisle - 4.5); LOT_TREES.push([X(737) + 2.3, aisle - 7]); } // a tree by the end of the dock-yard wall
+    bed(X(737) + 0.9, PX0 - 0.1, aisle - 9.5, YARD.wall - 0.3); LOT_TREES.push([X(737) + 2.3, aisle - 7]); LOT_TREES.push([X(737) + 2.3, rowA - 1]); } // planter along the dock-yard wall, all the way to the building
   // parking row along the top of the truck yard (north of the lane)
   const NPX0 = X(100), NNS = Math.floor((X(1060) - X(100)) / SPOT), nRow = Z(-208);
   const NTREE = Math.round((isl[0] + 4 - NPX0) / SPOT);                                          // one space in the north row is a tree planter
@@ -3869,7 +3869,7 @@ function buildTrucks(scene, anims) {
   const parked = new THREE.Group(); scene.add(parked); OFFICE.spots.length = 0;
   const park = (x, z, rot, kind) => { const col = CAR_COLORS[ci++ % CAR_COLORS.length], c = car(parked, col); c.g.position.set(x, -0.27, z); c.g.rotation.y = rot;
     OFFICE.spots.push({ x, z, kind, col, rot, need: 0, arrived: 0, delay: 0 }); };
-  for (let i = 0; i < ACC0; i++) if (i !== 2) park(PX0 + (i + 0.5) * SPOT, rowA, -Math.PI / 2, 'A');  // row A: nose south, to the building (space 2 is the visitor's)
+  for (let i = 0; i < ACC0; i++) if (i > 2) park(PX0 + (i + 0.5) * SPOT, rowA, -Math.PI / 2, 'A');  // row A: nose south, to the building (space 2 is the visitor's)
   for (let k = 0; k < 2; k++) park(NOTCH[0] + (k + 0.5) * SPOT, NZ, -Math.PI / 2, 'B');            // the two spaces in the island: nose south
   COLZ.forEach((z, k) => { if (k !== 2) park(COLX, z, 0, 'C'); });                                 // east column: nose east
   bake(parked);
@@ -4214,7 +4214,7 @@ function buildTrucks(scene, anims) {
       for (const [ox, oz] of [[-0.5, -1.3], [0.5, -1.3], [-0.5, 1.3], [0.5, 1.3]]) ext.add(mesh(boxG(0.05, 1.6, 0.05), smat(0x5d636b, { metalness: 0.6 }), bx + ox, -0.27 + 0.8, bz + oz));
       for (const y of [0.4, 1.3]) for (const s2 of [-1, 1]) { ext.add(mesh(boxG(1.0, 0.04, 0.04), smat(0x5d636b), bx, y, bz + s2 * 1.3, false)); ext.add(mesh(boxG(0.04, 0.04, 2.6), smat(0x5d636b), bx + s2 * 0.5, y, bz, false)); } }
     // speed bumps across the parking aisle, fire-lane red curb and lettering by the entrance
-    for (const x of [PX0 - 1.2, PX0 + 6.6 * SPOT]) { ext.add(mesh(boxG(0.6, 0.1, 5.4), smat(0x2a2d31, { roughness: 0.8 }), x, -0.23, aisle)); for (let k = 0; k < 5; k++) ext.add(mesh(boxG(0.62, 0.02, 0.5), smat(C.yellow), x, -0.17, aisle - 2.2 + k * 1.1, false)); }
+    for (const x of [PX0 + 1.6 * SPOT, PX0 + 6.6 * SPOT]) { ext.add(mesh(boxG(0.6, 0.1, 5.4), smat(0x2a2d31, { roughness: 0.8 }), x, -0.23, aisle)); for (let k = 0; k < 5; k++) ext.add(mesh(boxG(0.62, 0.02, 0.5), smat(C.yellow), x, -0.17, aisle - 2.2 + k * 1.1, false)); }
     { const ft = canvasTex('firelane', 256, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#ffffff'; x.font = 'bold 44px Arial'; x.textAlign = 'center'; x.fillText('FIRE LANE', S / 2, 110); x.font = 'bold 30px Arial'; x.fillText('NO PARKING', S / 2, 160); });
       const fl = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: ft, transparent: true, alphaTest: 0.3 })); fl.rotation.x = -Math.PI / 2; fl.rotation.z = Math.PI / 2; fl.position.set(X(1085) + 1.5, -0.255, aisle); ext.add(fl);
       ext.add(mesh(boxG(ROAD_X - 5.1 - X(1080), 0.04, 0.32), smat(0xc8302e), (X(1080) + ROAD_X - 5.1) / 2, -0.1, Z(-100) - 0.05, false)); }
