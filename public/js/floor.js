@@ -539,7 +539,7 @@ function build(wrap, focusId) {
     const running = ms.filter((m) => STATUS(m) === 'run').length, onSite = PEOPLE.filter((p) => p.g.visible).length;
     const docked = [...DOCKS.values()].filter((d) => d.open > 0.5).length;
     const kHtml = [['Machines running', `${running}<small>/${ms.length}</small>`, running === ms.length ? 'ok' : running ? 'warn' : 'bad'],
-      ['People on site', String(onSite), ''], ['Forklifts active', EMERG.mode || SHIFT.off ? `0<small>/${fleet.length}</small>` : `${fleet.length}<small>/${fleet.length}</small>`, ''], ['Trailers at doors', `${docked}<small>/12</small>`, '']]
+      ['People on site', String(onSite), ''], ['Forklifts active', EMERG.mode ? `0<small>/${fleet.length}</small>` : SHIFT.off ? `1<small>/${fleet.length}</small>` : `${fleet.length}<small>/${fleet.length}</small>`, ''], ['Trailers at doors', `${docked}<small>/12</small>`, '']]
       .map(([k, v, c]) => `<div class="fl-kpi ${c}"><span>${k}</span><b>${v}</b></div>`).join('');
     if (kHtml !== kpiEl._h) { kpiEl._h = kHtml; kpiEl.innerHTML = kHtml; }
     clockEl.textContent = new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (EMERG.mode ? ' · DRILL IN PROGRESS' : SHIFT.off ? ' · Between shifts (2nd shift starts 2:30 PM)' : ' · All systems normal');
@@ -2754,7 +2754,7 @@ function goHome(anims, scene, G, office) {
     G.off = true; G.mode = fresh ? 'leave' : 'gone'; list = []; hidden = [];
     for (const sp of G.spots) { sp.need = 0; sp.arrived = 0; }
     const walkers = PEOPLE.filter((p) => { return !p.office === !office && p.g.parent === scene; }); // everyone in a vest goes (wherever they are on the floor)
-    if (!office) for (const p of PEOPLE) if (p.driver) { hidden.push(p); p.gone = true; }                     // forklift drivers park and go too
+    if (!office) for (const p of PEOPLE) if (p.driver && !p.stays) { hidden.push(p); p.gone = true; }                     // forklift drivers park and go too
     const spots = G.spots;
     walkers.forEach((p, k) => {
       p.gone = true; hidden.push(p);
@@ -3356,10 +3356,11 @@ function buildForklifts(scene, anims) {
   // each picks up at one end, drives the aisle loaded, sets the load down at the other end and drives back empty (lanes checked clear)
   [[[193, 135], [193, 425]], [[145, 521], [420, 521]], [[963, 375], [963, 555]]].forEach(([A, B], si) => {
     const f = forklift(scene), a = V(...A), b = V(...B), len = a.distanceTo(b), dir = b.clone().sub(a).normalize();
+    const stays = si === 0; if (stays) for (const p of PEOPLE) if (p.g.parent === f.g) p.stays = true; // one driver works through the break between shifts
     let s0 = (si * 0.37 % 1) * len, fwd = si % 2 === 0, state = 'drive', timer = 0, fh = 0.5, yaw = Math.atan2(-dir.z, dir.x) + (fwd ? 0 : Math.PI);
     f.load.visible = fwd;
     fleet.push({ f, steps: [], pos: f.g.position, get carrying() { return f.load.visible; } });
-    anims.push((t, dt) => { if (EMERG.mode || SHIFT.off) return;
+    anims.push((t, dt) => { if (EMERG.mode || (SHIFT.off && !stays)) return;
       let moving = false;
       const want = Math.atan2(-dir.z, dir.x) + (fwd ? 0 : Math.PI);
       let d = ((want - yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
