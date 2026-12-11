@@ -3274,6 +3274,7 @@ function buildForklifts(scene, anims) {
   const fleet = [];
   crews.forEach((crew, ci) => {
     const f = forklift(scene);
+    const stays = ci === 0; if (stays) for (const p of PEOPLE) if (p.g.parent === f.g) p.stays = true; // the finished-goods loader works through the break between shifts
     f.load.visible = false;
     const pos = V(...crew.start);
     let yaw = -Math.PI / 2, fh = 0.5, steps = [], di = 0;
@@ -3305,7 +3306,7 @@ function buildForklifts(scene, anims) {
     };
     const tan = new THREE.Vector3(), wp = new THREE.Vector3();
     fleet.push({ f, steps, pos, get carrying() { return f.load.visible; } });
-    anims.push((t, dt) => { if (EMERG.mode || SHIFT.off) return; // stopped for a drill / between shifts
+    anims.push((t, dt) => { if (EMERG.mode || (SHIFT.off && !stays)) return; // stopped for a drill / between shifts (except the finished-goods loader)
       if (!steps.length) plan();
       const st = steps[0];
       let moving = false;
@@ -3356,11 +3357,10 @@ function buildForklifts(scene, anims) {
   // each picks up at one end, drives the aisle loaded, sets the load down at the other end and drives back empty (lanes checked clear)
   [[[193, 135], [193, 425]], [[145, 521], [420, 521]], [[963, 375], [963, 555]]].forEach(([A, B], si) => {
     const f = forklift(scene), a = V(...A), b = V(...B), len = a.distanceTo(b), dir = b.clone().sub(a).normalize();
-    const stays = si === 0; if (stays) for (const p of PEOPLE) if (p.g.parent === f.g) p.stays = true; // one driver works through the break between shifts
     let s0 = (si * 0.37 % 1) * len, fwd = si % 2 === 0, state = 'drive', timer = 0, fh = 0.5, yaw = Math.atan2(-dir.z, dir.x) + (fwd ? 0 : Math.PI);
     f.load.visible = fwd;
     fleet.push({ f, steps: [], pos: f.g.position, get carrying() { return f.load.visible; } });
-    anims.push((t, dt) => { if (EMERG.mode || (SHIFT.off && !stays)) return;
+    anims.push((t, dt) => { if (EMERG.mode || SHIFT.off) return;
       let moving = false;
       const want = Math.atan2(-dir.z, dir.x) + (fwd ? 0 : Math.PI);
       let d = ((want - yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
