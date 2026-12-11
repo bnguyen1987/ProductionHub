@@ -164,6 +164,27 @@ const leafTex = () => canvasTex('leaf', 256, (x, S, r) => {
   grain(x, S, r, [225, 232, 215], 22, false);
   for (let i = 0; i < 700; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '60,80,40' : '255,255,230'},${0.15 + r() * 0.25})`; const a = r() * S, b = r() * S; x.beginPath(); x.ellipse(a, b, 2 + r() * 3, 1 + r() * 2, r() * 3, 0, Math.PI * 2); x.fill(); }
 });
+// plywood cutting die: wood grain, steel rule (a box layout), rubber strips along the rules
+const dieTex = (k) => canvasTex('die' + k, 256, (x, S, r) => {
+  grain(x, S, r, [214, 186, 140], 10, false);
+  for (let i = 0; i < 40; i++) { x.strokeStyle = `rgba(150,110,60,${0.1 + r() * 0.15})`; x.lineWidth = 1 + r() * 2; x.beginPath(); const y0 = r() * S; x.moveTo(0, y0); x.bezierCurveTo(S / 3, y0 + (r() - 0.5) * 20, S * 2 / 3, y0 + (r() - 0.5) * 20, S, y0 + (r() - 0.5) * 10); x.stroke(); }
+  x.strokeStyle = '#6d737c'; x.lineWidth = 2.5;
+  const cols = 3 + k, w = (S - 30) / cols;
+  for (let c = 0; c <= cols; c++) { x.beginPath(); x.moveTo(15 + c * w, 50); x.lineTo(15 + c * w, S - 50); x.stroke(); }
+  x.strokeRect(15, 50, S - 30, S - 100); x.beginPath(); x.moveTo(15, 90); x.lineTo(S - 15, 90); x.moveTo(15, S - 90); x.lineTo(S - 15, S - 90); x.stroke();
+  for (let i = 0; i < 60; i++) { x.fillStyle = r() < 0.5 ? '#d9452b' : '#f08a24'; x.fillRect(20 + r() * (S - 40), 55 + r() * (S - 110), 8, 4); }
+  x.fillStyle = '#ffffff'; x.fillRect(S - 70, 10, 60, 24); x.fillStyle = '#1d2a4f'; x.font = 'bold 16px Arial'; x.fillText('D-' + (2210 + k * 37), S - 66, 28);
+});
+// flexo plate: translucent polymer with raised artwork (text + a logo) on a clear carrier
+const plateTex = (k) => canvasTex('plate' + k, 256, (x, S, r) => {
+  x.fillStyle = '#e8eef2'; x.fillRect(0, 0, S, S);
+  const col = ['#c9884a', '#5e8f86', '#8a6aa8', '#c99a3c'][k];
+  x.fillStyle = col; x.globalAlpha = 0.85; x.fillRect(18, 18, S - 36, S - 36); x.globalAlpha = 1;
+  x.fillStyle = 'rgba(40,30,20,0.55)'; x.font = 'bold 34px Arial'; x.textAlign = 'center';
+  x.save(); x.scale(-1, 1); x.fillText(['FRAGILE', 'THIS SIDE UP', 'ORGANIC', 'KEEP DRY'][k], -S / 2, S * 0.4); x.restore(); // plates are mirror-image
+  x.beginPath(); x.arc(S / 2, S * 0.66, 36, 0, Math.PI * 2); x.fill();
+  x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(30, S - 40, S - 60, 8);
+});
 const KRAFT = new Set([0xbb8f5c, 0xa67b49]);
 // worn paint: near-white with fine grain and faint smudges; multiplies every painted color
 const grimeTex = () => canvasTex('grime', 512, (x, S, r) => {
@@ -211,7 +232,7 @@ function bake(root, extraMats) {
     if (!o.isMesh || o === root || dynUp(o) || o.children.some(dynDown)) return;
     const m = o.material;
     if (Array.isArray(m)) return;
-    const plain = !m.map && !m.transparent && !(m.emissiveIntensity > 0 && m.emissive && m.emissive.getHex());
+    const plain = (o.userData.merged && m.vertexColors) || (!m.map && !m.transparent && !m.userData.keep && !(m.emissiveIntensity > 0 && m.emissive && m.emissive.getHex())); // an already-merged part merges again
     const key = plain ? 'plain' : m.uuid;
     if (!buckets.has(key)) buckets.set(key, { mat: m, plain, parts: [] });
     buckets.get(key).parts.push(o); victims.push(o);
@@ -409,8 +430,10 @@ function build(wrap, focusId) {
   buildMachines(scene, anims, machines, pickables);
   const crew = buildPeople(scene, anims, machines);
   const fleet = buildForklifts(scene, anims);
-  buildTrucks(scene, anims);
-  buildLandscape(scene, anims);
+  // everything outside sits a truck-dock height (~0.9 m) below the plant floor, like a real loading dock
+  const outside = new THREE.Group(); outside.position.y = -1.0; scene.add(outside);
+  buildTrucks(outside, anims);
+  buildLandscape(outside, anims);
 
   // the reflection map lights everything a little; keep painted parts mostly lit by the sun (colors stay rich), metal reflects fully
   scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if ('envMapIntensity' in m) m.envMapIntensity = m.metalness > 0.5 ? 1 : m.transparent ? 0.9 : 0.35; }); });
@@ -652,9 +675,9 @@ function buildPlant(scene, anims) {
   const g = new THREE.Group(); scene.add(g);
   // ground and floor slab
   const ground = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(600, 600), 16), new THREE.MeshStandardMaterial({ color: 0xe4e1da, map: concreteTex(), roughness: 1 }));
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.31; ground.receiveShadow = true; g.add(ground);
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -1.31; ground.receiveShadow = true; g.add(ground);
   const W = X(1078) - X(35), D = Z(698) - Z(78);
-  const slab = mesh(rbox(W + 1, 0.3, D + 1, 0.25), smat(C.slab), (X(35) + X(1078)) / 2, -0.15, (Z(78) + Z(698)) / 2, false);
+  const slab = mesh(rbox(W + 1, 1.6, D + 1, 0.06), smat(0xbdb8ae, { map: concreteTex(), roughness: 0.9 }), (X(35) + X(1078)) / 2, -0.8, (Z(78) + Z(698)) / 2, false); // floor slab on its foundation (dock height above the yard)
   g.add(slab);
   // sealed concrete floor
   const grid = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(W, D), 8), new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.5, metalness: 0.0, bumpMap: concreteTex(), bumpScale: 0.6 }));
@@ -699,8 +722,8 @@ function buildPlant(scene, anims) {
     g.add(m);
   };
   wall(35, 100, 145, 100); wall(145, 100, 145, 78);
-  { const gaps = [...OPEN_DOORS.map((k) => [186 + ((12 - k) * (620 - 186)) / 11, 16]), [RAMP.x, RAMP.half + 1]].sort((a, b) => a[0] - b[0]);
-    let x = 145; for (const [cx, hw] of gaps) { wall(x, 78, cx - hw, 78); x = cx + hw; } wall(x, 78, 931.5, 78); } // stops at the stairwell: the curved front room is the front of the building
+  { const gaps = [...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((k) => [186 + ((12 - k) * (620 - 186)) / 11, 15]), [RAMP.x, RAMP.half + 1]].sort((a, b) => a[0] - b[0]);
+    let x = 145; for (const [cx, hw] of gaps) { wall(x, 78, cx - hw, 78, DOCK_WALL_H); x = cx + hw; } wall(x, 78, 931.5, 78, DOCK_WALL_H); } // stops at the stairwell: the curved front room is the front of the building
   // wall between the dock yard and the parking lot
   wall(737, 77, 737, -100, 2.6, 0.5);
   wall(1078, 95, 1078, 698); wall(1078, 698, 35, 698);
@@ -770,42 +793,52 @@ function buildPlant(scene, anims) {
   tint(980, OF(0, 965)[1], 1078, 450, 0xeef1fb); tint(700, 85, 745, 150, 0xf4efe6); tint(1032, 452, 1078, 515, 0xf3ece2);
   const tag = (txt, px, py, s = 0.75) => { const l = label(txt, '', s); l.position.copy(V(px, py, 3.2)); g.add(l); };
 
-  // maintenance: workbench, red toolbox, parts shelf
-  g.add(mesh(rbox(5, 1.1, 1.4), smat(C.wood), X(780), 0.55, Z(140)));
-  g.add(mesh(rbox(1.4, 1.6, 0.9), smat(C.red), X(830), 0.8, Z(140)));
-  g.add(mesh(rbox(5.5, 2, 0.8), smat(C.body2), X(800), 1, Z(97)));
-  // lunch tables
-  for (const py of [100, 118, 136]) { g.add(mesh(rbox(2.4, 0.9, 1.1), smat(0xffffff), X(726), 0.45, Z(py))); g.add(mesh(rbox(2.4, 0.5, 0.35), smat(C.blueSoft), X(726), 0.25, Z(py) - 0.9)); }
-  // offices: desks with screens; design room drawing tables
-  const desk = (px, py) => { g.add(mesh(rbox(2.2, 0.9, 1.1), smat(0xffffff), X(px), 0.45, Z(py))); const s = mesh(rbox(0.9, 0.6, 0.08), smat(C.navy, { emissive: 0x2b45d6, emissiveIntensity: 0.35 }), X(px), 1.25, Z(py) - 0.3); g.add(s); };
-  // office desks (east column offices, offices below the restrooms) and Design room drawing tables
-  [[1048, 168], [1048, 222], [868, 102], [918, 275], [975, 275], [918, 348], [1000, 345], [1045, 345]].forEach(([a, b]) => desk(a, b));
-  // big table + chairs (Design room and lunch room)
-  const bigTable = (px, py, w, d, top, chairs) => {
-    g.add(mesh(rbox(w, 0.85, d, 0.3), smat(top), X(px), 0.42, Z(py)));
-    const n = Math.max(2, Math.round(w / 1.3));
-    if (chairs) for (let i = 0; i < n; i++) for (const sz of [-1, 1]) g.add(mesh(rbox(0.6, 0.55, 0.6, 0.12), smat(chairs), X(px) - w / 2 + 0.65 + (i * (w - 1.3)) / (n - 1), 0.28, Z(py) + sz * (d / 2 + 0.45)));
-  };
-  bigTable(1032, 410, 7.0, 2.6, 0xffffff, null);     // Design room (no chairs)
-  bigTable(1048, 284, 4.4, 2.0, C.wood, C.blueSoft); // lunch room
+  // ===== furniture and fittings =====
+  const F = furnishKit(g, anims, scene);
+  // maintenance shop: workbench with vise, pegboard of tools, rolling tool chests, parts shelving with bins, drill press, welder
+  F.workbench(X(780), Z(140), 0);
+  F.pegboard(X(780), Z(147.5), Math.PI);
+  F.toolChest(X(830), Z(140), Math.PI / 2); F.toolChest(X(822), Z(122), 0, 0x1f4f9c);
+  F.partsShelf(X(800), Z(97), 0); F.partsShelf(X(765), Z(97), 0);
+  F.drillPress(X(757), Z(122)); F.welder(X(842), Z(108));
+  // break area by maintenance: tables with chairs, vending machines, microwave counter, water cooler
+  for (const py of [100, 118, 136]) F.lunchTable(X(726), Z(py), 2.4, 1.1, 2);
+  F.vending(X(704), Z(95), Math.PI / 2, 0); F.vending(X(704), Z(104), Math.PI / 2, 1);
+  F.counter(X(704), Z(132), Math.PI / 2, 3.2, true); F.waterCooler(X(742), Z(146));
+  // offices: a full workstation each (desk, two screens, chair, phone, papers, PC, bin) with a filing cabinet and a plant;
+  // the desk faces north (screens at the back edge)
+  const desks = [[1048, 168], [1048, 222], [868, 102], [918, 275], [975, 275], [918, 348], [1000, 345], [1045, 345]];
+  desks.forEach(([a, b], i) => {
+    F.workstation(X(a), Z(b), i);
+    F.fileCab(X(a) + 2.1, Z(b) - 0.9, 0); F.plant(X(a) - 2.0, Z(b) - 1.1, i);
+    if (i % 2 === 0) F.shelf(X(a) - 2.1, Z(b) + 1.6, Math.PI / 2, i); else F.guestChairs(X(a), Z(b) - 2.0);
+    if (i % 3 === 1) F.printer(X(a) + 2.1, Z(b) + 1.4);
+  });
+  // Design room: sample-making cutting table (flatbed with a moving gantry), CAD desk, plotter, sample shelves, big layout table
+  F.bigTable(X(1032), Z(410), 7.0, 2.6, 0xf3f3f1, 0, true);
+  F.sampleCutter(X(1030), Z(380), anims);
+  F.workstation(X(1060), Z(437), 9); F.shelf(X(990), Z(440), 0, 2);
+  // lunch room in the east column: long table with chairs, fridge, counter with sink / microwave / coffee, first-aid station
+  F.bigTable(X(1048), Z(284), 4.4, 2.0, C.wood, 0x5b6b8a);
+  F.fridge(X(1071), Z(310), -Math.PI / 2);
+  F.counter(X(1071), Z(268), -Math.PI / 2, 3.0, true);
+  { const fa = new THREE.Group(); fa.position.set(X(1018) + 0.2, 1.7, Z(266)); fa.rotation.y = Math.PI / 2; fa.add(mesh(rbox(0.75, 0.75, 0.06, 0.04), smat(0xffffff), 0, 0, 0, false)); fa.add(mesh(rbox(0.5, 0.15, 0.08, 0.02), smat(C.red), 0, 0, 0.01, false)); fa.add(mesh(rbox(0.15, 0.5, 0.08, 0.02), smat(C.red), 0, 0, 0.01, false)); g.add(fa); }
   // small shipping desk by the dock doors (east end of the die racks)
-  g.add(mesh(rbox(2.0, 0.85, 1.0, 0.12), smat(0xffffff), X(538), 0.42, Z(98)));
-  g.add(mesh(rbox(0.8, 0.55, 0.08, 0.03), smat(C.navy, { emissive: 0x2b45d6, emissiveIntensity: 0.35 }), X(538), 1.15, Z(98) - 0.3));
-  g.add(mesh(rbox(0.6, 0.5, 0.6, 0.12), smat(C.navy), X(538), 0.25, Z(98) + 0.9));
-  // reception desk in the hall
-  g.add(mesh(rbox(3.2, 1.05, 1.0, 0.2), smat(0xffffff), X(992), 0.52, Z(180))); g.add(mesh(rbox(3.2, 0.1, 0.5, 0.05), smat(C.blue), X(992), 1.1, Z(180) + 0.3));
-  // curved front room: conference table with chairs
-  g.add(mesh(rbox(6, 0.85, 1.8, 0.4), smat(C.wood), X(1022), 0.42, Z(118)));
-  for (let i = 0; i < 4; i++) for (const sz of [-1.3, 1.3]) g.add(mesh(rbox(0.6, 0.55, 0.6, 0.12), smat(C.navy), X(1022) - 2.1 + i * 1.4, 0.28, Z(118) + sz));
+  F.workstation(X(538), Z(98), 11, true);
+  // reception desk in the hall: tall counter with a screen, waiting chairs, plants
+  F.reception(X(992), Z(180)); F.plant(X(975), Z(160), 2); F.plant(X(1010), Z(160), 3);
+  for (let i = 0; i < 3; i++) F.chair(X(965) + i * 0.8, Z(205), Math.PI, 0x5b6b8a);
+  // curved front room: conference table, 8 office chairs, TV on the wall
+  F.bigTable(X(1022), Z(118), 6, 1.8, C.wood, 'office');
+  F.tv(X(1022), Z(132.5), 0);
+  F.plant(X(1052), Z(130), 4);
   // stairs up to the second floor, rising to the north, with a handrail
   { const [sx0, sz0] = OF(235, 400), [sx1, sz1] = OF(357, 236), n = 8, dz = (Z(sz0) - Z(sz1)) / n, w = X(sx1) - X(sx0) - 0.4;
     for (let i = 0; i < n; i++) g.add(mesh(rbox(w, 0.3 * (i + 1), dz, 0.04), smat(i % 2 ? 0xd5dbe5 : 0xe3e7ee), (X(sx0) + X(sx1)) / 2, 0.15 * (i + 1), Z(sz0) - dz * (i + 0.5)));
     g.add(mesh(rbox(0.12, 0.12, Z(sz0) - Z(sz1), 0.04), smat(C.frame), X(OF(297, 0)[0]), 3.0, (Z(sz0) + Z(sz1)) / 2)); }
-  // restrooms: a stall and a sink in each
-  for (const [ax, ay] of [[347, 638], [470, 638], [347, 726], [470, 726]]) { const [a, b] = OF(ax, ay); g.add(mesh(rbox(1.0, 1.9, 1.0, 0.08), smat(0xd9e1ef), X(a) - 0.6, 0.95, Z(b))); g.add(mesh(rbox(0.6, 0.85, 0.45, 0.15), smat(0xffffff), X(a) + 0.9, 0.42, Z(b))); }
-  // lunch room (third room of the east column): fridge and first-aid station
-  g.add(mesh(rbox(0.9, 2.1, 0.9, 0.12), smat(0xe9edf3), X(1071), 1.05, Z(310)));
-  { const fa = new THREE.Group(); fa.position.set(X(1018) + 0.2, 1.7, Z(266)); fa.rotation.y = Math.PI / 2; fa.add(mesh(rbox(0.75, 0.75, 0.06, 0.04), smat(0xffffff), 0, 0, 0, false)); fa.add(mesh(rbox(0.5, 0.15, 0.08, 0.02), smat(C.red), 0, 0, 0.01, false)); fa.add(mesh(rbox(0.15, 0.5, 0.08, 0.02), smat(C.red), 0, 0, 0.01, false)); g.add(fa); }
+  // restrooms: a stall with a door and toilet, a sink on a vanity with a mirror
+  for (const [ax, ay] of [[347, 638], [470, 638], [347, 726], [470, 726]]) { const [a, b] = OF(ax, ay); F.restroom(X(a), Z(b)); }
+  // lunch room fridge moved into the furniture above
   // die cutting materials: rolls of rule and rubber
   for (let i = 0; i < 4; i++) { const r = mesh(cylG(0.55, 1.8, 12), smat(i % 2 ? C.frame : C.red), X(1045 + (i % 2) * 18), 0.55, Z(462 + Math.floor(i / 2) * 28)); r.rotation.z = Math.PI / 2; g.add(r); }
 
@@ -824,48 +857,98 @@ function buildPlant(scene, anims) {
     g.add(mesh(cylG(0.5, 0.02, 24), smat(0x2e333d), cx, 1.0, cz, false));
   });
 
-  // cutting die racks: long steel racks with dies standing in them (two, side by side)
+  // cutting die racks: blue pallet-rack frames with braces, orange beams, wire decks; plywood dies standing in slots
+  const rackBlue = smat(0x1f4f9c, { roughness: 0.5, metalness: 0.3 }), beamOr = smat(0xe2621b, { roughness: 0.5, metalness: 0.3 }), wire = smat(0x9aa1aa, { metalness: 0.6, roughness: 0.4 });
+  const dieMats = [0, 1, 2].map((k) => smat(0xffffff, { map: dieTex(k), roughness: 0.85 }));
   for (const ry of [101, 128]) {
   const rackG = new THREE.Group(); rackG.position.set(X(402), 0, Z(ry)); g.add(rackG);
-  const RL = X(515) - X(288);
-  for (const y of [0.1, 1.4, 2.7]) rackG.add(mesh(rbox(RL, 0.12, 1.7, 0.04), smat(C.blue), 0, y, 0));
-  for (let i = 0; i <= 8; i++) rackG.add(mesh(rbox(0.16, 3.2, 1.8, 0.05), smat(C.frame), -RL / 2 + (i * RL) / 8, 1.6, 0));
-  for (let s = 0; s < 2; s++) for (let i = 0; i < 46; i++) {
-    const h = 0.8 + ((i * 37) % 5) * 0.08;
-    rackG.add(mesh(rbox(0.12, h, 1.4, 0.03), smat([C.wood, C.kraft, C.kraft2][(i + (ry > 101 ? 1 : 0)) % 3]), -RL / 2 + 0.4 + i * (RL - 0.8) / 46, 0.16 + s * 1.3 + h / 2, 0, false));
+  const RL = X(515) - X(288), bays = 8;
+  for (let i = 0; i <= bays; i++) { // upright frames: two posts, foot plates, cross and diagonal braces
+    const x = -RL / 2 + (i * RL) / bays;
+    for (const z of [-0.8, 0.8]) { rackG.add(mesh(boxG(0.12, 3.3, 0.1), rackBlue, x, 1.65, z)); rackG.add(mesh(boxG(0.22, 0.02, 0.2), wire, x, 0.01, z, false)); }
+    for (let k = 0; k < 4; k++) { const br = mesh(boxG(0.04, 0.95, 0.04), rackBlue, x, 0.5 + k * 0.75, 0, false); br.rotation.x = k % 2 ? 1.0 : -1.0; rackG.add(br); }
+    for (const y of [0.2, 3.2]) rackG.add(mesh(boxG(0.04, 0.04, 1.6), rackBlue, x, y, 0, false));
+    rackG.add(mesh(boxG(0.25, 0.25, 0.02), smat(0xfff200), x, 2.95, 0.86, false)); // capacity sign
+  }
+  for (const y of [1.35, 2.65]) for (const z of [-0.8, 0.8]) rackG.add(mesh(boxG(RL, 0.14, 0.07), beamOr, 0, y, z)); // step beams
+  for (const y of [1.42, 2.72]) { rackG.add(mesh(boxG(RL, 0.02, 1.6), wire, 0, y, 0, false)); for (let k = 0; k < 40; k++) rackG.add(mesh(boxG(0.02, 0.03, 1.6), wire, -RL / 2 + (k + 0.5) * RL / 40, y + 0.02, 0, false)); }
+  for (let s2 = 0; s2 < 3; s2++) for (let i = 0; i < 46; i++) {
+    if ((i * 13 + s2 * 7 + ry) % 11 === 0) continue; // a few empty slots: those dies are out on a machine
+    const h = 0.75 + ((i * 37 + s2 * 11) % 5) * 0.08, d = 1.15 + ((i * 17) % 4) * 0.08;
+    const die = mesh(boxG(0.06, h, d), dieMats[(i + s2 + (ry > 101 ? 1 : 0)) % 3], -RL / 2 + 0.3 + i * (RL - 0.6) / 46, (s2 === 0 ? 0.05 : s2 === 1 ? 1.45 : 2.75) + h / 2, ((i * 7) % 3 - 1) * 0.08, false);
+    die.rotation.z = ((i * 31) % 7 - 3) * 0.012; rackG.add(die);
+    rackG.add(mesh(boxG(0.07, 0.08, 0.2), smat([0xffffff, 0xfff3a0, 0xd6ecff][i % 3]), die.position.x, die.position.y + h / 2 - 0.08, die.position.z + d / 2 - 0.2, false)); // die number tag
   }
   }
-  // printing plate racks: slatted, plates hanging
+  // printing plate racks: rolling frames with plates hanging on bars (polymer on clear carrier sheets)
+  const plateMats = [0, 1, 2, 3].map((k) => smat(0xffffff, { map: plateTex(k), roughness: 0.4, metalness: 0.05 }));
   const plateRack = (x1, y1, x2, y2) => {
     const r = new THREE.Group(); r.position.set((X(x1) + X(x2)) / 2, 0, (Z(y1) + Z(y2)) / 2); g.add(r);
     const L = X(x2) - X(x1), Dd = Z(y2) - Z(y1);
-    r.add(mesh(rbox(L, 0.25, Dd, 0.06), smat(C.frame), 0, 0.12, 0));
-    r.add(mesh(rbox(L, 0.15, 0.25, 0.05), smat(C.blue), 0, 2.6, 0));
-    const n = Math.round(L / 0.45);
-    for (let i = 0; i < n; i++) r.add(mesh(rbox(0.06, 2.2, Dd * 0.82, 0.02), smat(i % 4 === 0 ? C.blueSoft : C.plate), -L / 2 + 0.25 + i * (L - 0.5) / (n - 1), 1.35, 0, false));
+    r.add(mesh(boxG(L, 0.12, Dd), smat(0x3a404b), 0, 0.2, 0));                            // base frame
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { r.add(mesh(boxG(0.1, 2.6, 0.1), rackBlue, sx * (L / 2 - 0.05), 1.4, sz * (Dd / 2 - 0.05))); r.add(mesh(cylG(0.1, 0.12, 10), smat(0x1b1d20), sx * (L / 2 - 0.2), 0.1, sz * (Dd / 2 - 0.2), false).rotateX(Math.PI / 2)); }
+    for (const sz of [-1, 1]) r.add(mesh(boxG(L, 0.1, 0.1), rackBlue, 0, 2.65, sz * (Dd / 2 - 0.05)));
+    const n = Math.round(L / 0.3);
+    for (let i = 0; i < n; i++) {
+      const x = -L / 2 + 0.2 + i * (L - 0.4) / (n - 1);
+      r.add(mesh(boxG(0.04, 0.04, Dd), wire, x, 2.62, 0, false));                          // hanging bar
+      if ((i * 5) % 9 === 4) continue;                                                       // empty bar
+      const h = 1.6 + ((i * 7) % 4) * 0.12;
+      r.add(mesh(boxG(0.025, h, Dd * 0.8), plateMats[i % 4], x, 2.58 - h, 0, false));
+    }
   };
   plateRack(305, 213, 355, 245); plateRack(375, 213, 425, 245); plateRack(452, 213, 500, 245); plateRack(508, 213, 556, 245); plateRack(538, 574, 655, 588);
 
-  // dock doors 12 → 1 along the north wall, each with a blinking light
-  const lights = [];
+  // dock doors 12 → 1: 3.0 wide × 3.4 tall roll-up doors (a 9' × 10' door for an 8.5' wide trailer), with dock seals, bumpers,
+  // a leveler plate inside, a dock light, and a red / green signal outside. Doors roll up when a trailer is backed in.
+  DOCKS.clear();
+  const lights = [], seal = smat(0x1c1e21, { roughness: 0.95 }), steelP = smat(0x8e959e, { roughness: 0.45, metalness: 0.6 });
+  const ribM = smat(0xc9d0da, { roughness: 0.5, metalness: 0.3 }), panelM = smat(0xdfe4ea, { roughness: 0.45, metalness: 0.3 });
   for (let i = 0; i < 12; i++) {
-    const px = 186 + (i * (620 - 186)) / 11;
-    const d = mesh(rbox(3, 2.6, 0.2, 0.06), smat(0xcfd6e2), X(px), 1.3, Z(78) + 0.35); g.add(d);
-    if (OPEN_DOORS.includes(12 - i)) { d.scale.y = 0.18; d.position.y = 2.45; } // rolled up: a trailer is being loaded
-    for (let k = 0; k < 4; k++) d.add(mesh(rbox(2.9, 0.05, 0.22, 0.01), smat(0xb3bccb), 0, -0.9 + k * 0.6, 0, false));
-    const lm = new THREE.MeshStandardMaterial({ color: C.amber, emissive: C.amber, emissiveIntensity: 1 });
-    const l = mesh(cylG(0.18, 0.18, 10), lm, X(px), 2.85, Z(78) + 0.4, false); g.add(l); lights.push({ lm, ph: i * 0.7 });
+    const px = 186 + (i * (620 - 186)) / 11, k = 12 - i, cx = X(px), zw = Z(78), DW = 3.0, DH = 3.4;
+    g.add(mesh(boxG(DW + 0.1, DOCK_WALL_H - DH, 0.5), smat(C.wall), cx, DH + (DOCK_WALL_H - DH) / 2, zw));          // header over the door
+    const drum = mesh(boxG(DW + 0.2, 0.55, 0.55), smat(0xb3bccb, { metalness: 0.3, roughness: 0.5 }), cx, DH + 0.3, zw + 0.5); g.add(drum); // coil housing inside
+    for (const sx of [-1, 1]) g.add(mesh(boxG(0.1, DH, 0.12), steelP, cx + sx * (DW / 2 + 0.02), DH / 2, zw + 0.3, false)); // door tracks
+    const panel = new THREE.Group(); panel.userData.dyn = true; panel.position.set(cx, DH / 2, zw + 0.3); g.add(panel);
+    panel.add(mesh(boxG(DW, DH, 0.06), panelM, 0, 0, 0));
+    for (let r = 0; r < 8; r++) panel.add(mesh(boxG(DW, 0.04, 0.09), ribM, 0, -DH / 2 + (r + 0.5) * DH / 8, 0, false));
+    panel.add(mesh(boxG(0.7, 0.25, 0.02), smat(0x2a3138, { roughness: 0.05 }), 0, 0.3, 0.05, false));                 // vision window
+    // outside: foam seals on the sides and head, rubber bumpers, signal light
+    for (const sx of [-1, 1]) { g.add(mesh(boxG(0.35, DH + 0.2, 0.45), seal, cx + sx * (DW / 2 + 0.2), (DH + 0.2) / 2, zw - 0.45)); g.add(mesh(boxG(0.36, 0.06, 0.46), smat(C.yellow), cx + sx * (DW / 2 + 0.2), 1.6, zw - 0.45, false)); }
+    g.add(mesh(boxG(DW + 0.75, 0.45, 0.45), seal, cx, DH + 0.3, zw - 0.45));
+    for (const sx of [-1, 1]) g.add(mesh(boxG(0.3, 0.45, 0.32), seal, cx + sx * 1.1, -0.3, zw - 0.4));
+    const sig = new THREE.Group(); sig.position.set(cx + DW / 2 + 0.65, 2.3, zw - 0.3); g.add(sig);
+    sig.add(mesh(boxG(0.3, 0.6, 0.12), smat(0x1c1e21), 0, 0, 0, false));
+    const red = new THREE.MeshStandardMaterial({ color: 0xff2a1a, emissive: 0xff2a1a, emissiveIntensity: 0 }), grn = new THREE.MeshStandardMaterial({ color: 0x22d46b, emissive: 0x22d46b, emissiveIntensity: 1 });
+    sig.add(mesh(cylG(0.09, 0.04, 12), red, 0, 0.14, -0.07, false).rotateX(Math.PI / 2)); sig.add(mesh(cylG(0.09, 0.04, 12), grn, 0, -0.14, -0.07, false).rotateX(Math.PI / 2));
+    // inside: leveler plate (hinged lip), hazard edge, swing-arm dock light, yellow bollards
+    g.add(mesh(boxG(2.6, 0.05, 2.0), smat(0x7c838c, { roughness: 0.35, metalness: 0.7 }), cx, 0.02, zw + 1.3));
+    g.add(mesh(boxG(2.6, 0.012, 0.18), smat(C.yellow), cx, 0.05, zw + 2.35, false));
+    g.add(mesh(boxG(0.08, 0.08, 1.3), smat(0x2a2d31), cx - DW / 2 - 0.4, 2.6, zw + 0.9, false)); g.add(mesh(cylG(0.14, 0.22, 12), smat(0xf2f2f0, { emissive: 0xfff2cc, emissiveIntensity: 0.4 }), cx - DW / 2 - 0.4, 2.5, zw + 1.55, false));
+    for (const sx of [-1, 1]) g.add(mesh(cylG(0.16, 1.1, 14), smat(C.yellow, { roughness: 0.4 }), cx + sx * (DW / 2 + 0.25), 0.55, zw + 0.9));
+    const st = { panel, open: OPEN_DOORS.includes(k) ? 1 : 0, target: OPEN_DOORS.includes(k) ? 1 : 0, red, grn };
+    DOCKS.set(k, st);
   }
+  anims.push((t, dt) => {
+    for (const d of DOCKS.values()) {
+      d.open += Math.max(-dt * 0.45, Math.min(dt * 0.45, d.target - d.open));         // a roll-up door takes ~2 s
+      const h = 3.4 * (1 - d.open * 0.93);
+      d.panel.scale.y = h / 3.4; d.panel.position.y = 3.4 - h / 2;
+      const busy = d.target > 0.5;
+      d.red.emissiveIntensity = busy ? 0.9 + 0.3 * Math.sin(t * 4) : 0; d.grn.emissiveIntensity = busy ? 0 : 0.9;
+    }
+  });
   // big drive-in door (rolled up) and the truck ramp outside it
   { const cx = X(RAMP.x), w = (RAMP.half * 2) * SC, z = Z(78);
     for (const sx of [-1, 1]) { const post = mesh(rbox(0.4, 3.4, 0.6, 0.06), smat(C.yellow), cx + sx * (w / 2 + 0.2), 1.7, z); g.add(post); for (let k = 0; k < 4; k++) g.add(mesh(rbox(0.42, 0.25, 0.62, 0.02), smat(C.line), cx + sx * (w / 2 + 0.2), 0.4 + k * 0.8, z, false)); }
     g.add(mesh(rbox(w + 1.2, 0.6, 0.7, 0.1), smat(0xd5dbe5), cx, 3.4, z));                 // header
+    g.add(mesh(boxG(w + 1.4, DOCK_WALL_H - 3.4, 0.5), smat(C.wall), cx, 3.4 + (DOCK_WALL_H - 3.4) / 2, z));
     { const roll = mesh(cylG(0.45, w, 14), smat(0xb3bccb), cx, 3.25, z - 0.1); roll.rotation.z = Math.PI / 2; g.add(roll); } // rolled-up door
     // ramp: concrete slope from the yard up to the door, with curbs and yellow edges
     const L = RAMP.len, zc = z - L / 2;
-    const slab = mesh(rbox(w, 0.3, L, 0.05), smat(0xc9ced8), cx, -0.28, zc); slab.rotation.x = -Math.atan2(0.3, L); g.add(slab);
-    for (let i = 0; i < 5; i++) g.add(mesh(rbox(w * 0.7, 0.02, 0.35, 0.01), smat(C.yellow), cx, -0.1 + i * 0.05, z - 1.2 - i * (L - 2) / 5, false));
-    for (const sx of [-1, 1]) { g.add(mesh(rbox(0.5, 0.8, L, 0.08), smat(0xd5dbe5), cx + sx * (w / 2 + 0.25), 0.1, zc)); g.add(mesh(rbox(0.52, 0.08, L, 0.02), smat(C.yellow), cx + sx * (w / 2 + 0.25), 0.52, zc, false)); }
+    const ang = Math.atan2(1.27, L), slab = mesh(boxG(w, 0.3, Math.hypot(L, 1.27)), smat(0xc9ced8, { map: concreteTex() }), cx, -0.63 - 0.15, zc); slab.rotation.x = -ang; g.add(slab);
+    for (let i = 0; i < 5; i++) { const u = (1.2 + i * (L - 2) / 5) / L; g.add(mesh(boxG(w * 0.7, 0.02, 0.35), smat(C.yellow), cx, -u * 1.27 + 0.02, z - u * L, false).rotateX(-ang)); }
+    for (const sx of [-1, 1]) { g.add(mesh(boxG(0.5, 1.5, L), smat(0xd5dbe5, { map: concreteTex() }), cx + sx * (w / 2 + 0.25), -0.55, zc)); g.add(mesh(boxG(0.52, 0.08, L), smat(C.yellow), cx + sx * (w / 2 + 0.25), 0.22, zc, false)); }
   }
   anims.push((t) => lights.forEach((l) => (l.lm.emissiveIntensity = 0.3 + 0.9 * Math.max(0, Math.sin(t * 2.4 + l.ph)))));
 
@@ -892,6 +975,227 @@ function buildPlant(scene, anims) {
       e.add(mesh(rbox(0.5, 0.7, 0.05, 0.02), smat(C.red), 0, 2.1, -0.2, false));               // sign on the wall
     });
   bake(g);
+}
+
+
+// =====================================================================
+// Furniture kit: offices, break rooms, maintenance shop, design room, restrooms
+// =====================================================================
+const officeTex = (k) => canvasTex('office' + k, 256, (x, S, r) => {
+  x.fillStyle = '#f4f6fa'; x.fillRect(0, 0, S, S);
+  x.fillStyle = ['#1f6fd1', '#2b8a3e', '#c0392b', '#6c3fb5'][k % 4]; x.fillRect(0, 0, S, 22);
+  x.fillStyle = '#e1e6ee'; x.fillRect(0, 22, 46, S);
+  if (k % 3 === 0) { // spreadsheet
+    x.strokeStyle = '#cfd6e0'; for (let i = 0; i < 14; i++) { x.beginPath(); x.moveTo(50, 34 + i * 16); x.lineTo(S - 6, 34 + i * 16); x.stroke(); }
+    for (let c = 0; c < 5; c++) { x.beginPath(); x.moveTo(50 + c * 41, 26); x.lineTo(50 + c * 41, S - 6); x.stroke(); }
+    x.fillStyle = '#5a6478'; for (let i = 0; i < 40; i++) x.fillRect(54 + (i % 5) * 41, 38 + Math.floor(i / 5) * 16, 14 + r() * 18, 5);
+  } else if (k % 3 === 1) { // email list
+    for (let i = 0; i < 9; i++) { x.fillStyle = i === 2 ? '#dbe8fb' : '#ffffff'; x.fillRect(50, 28 + i * 24, S - 56, 22); x.fillStyle = '#2e333d'; x.fillRect(56, 33 + i * 24, 60 + r() * 50, 5); x.fillStyle = '#9aa3b5'; x.fillRect(56, 42 + i * 24, 100 + r() * 70, 4); }
+  } else { // chart dashboard
+    x.fillStyle = '#ffffff'; x.fillRect(52, 30, S - 60, 120); x.fillStyle = '#2f5597';
+    for (let i = 0; i < 9; i++) { const h = 20 + r() * 90; x.fillRect(62 + i * 21, 146 - h, 14, h); }
+    x.strokeStyle = '#f0a020'; x.lineWidth = 3; x.beginPath(); for (let i = 0; i < 9; i++) x.lineTo(69 + i * 21, 60 + r() * 60); x.stroke();
+    x.fillStyle = '#ffffff'; x.fillRect(52, 160, S - 60, 88); x.fillStyle = '#9aa3b5'; for (let i = 0; i < 5; i++) x.fillRect(58, 168 + i * 16, 120 + r() * 60, 5);
+  }
+});
+const vendTex = (k) => canvasTex('vend' + k, 128, (x, S, r) => {
+  x.fillStyle = '#1a1c20'; x.fillRect(0, 0, S, S);
+  const cols = k ? ['#c0392b', '#1f6fd1', '#f0a020', '#2b8a3e', '#ffffff'] : ['#d35400', '#8e44ad', '#27ae60', '#e74c3c', '#f1c40f'];
+  for (let row = 0; row < 6; row++) for (let c = 0; c < 6; c++) { x.fillStyle = cols[(row * 3 + c + k) % 5]; x.fillRect(8 + c * 19, 8 + row * 20, k ? 9 : 15, 14); }
+  x.fillStyle = 'rgba(255,255,255,0.15)'; x.fillRect(0, 0, S, 4);
+});
+const tvTex = () => canvasTex('tv', 256, (x, S) => {
+  const gr = x.createLinearGradient(0, 0, S, S); gr.addColorStop(0, '#1d2a4f'); gr.addColorStop(1, '#2f5597'); x.fillStyle = gr; x.fillRect(0, 0, S, S);
+  x.fillStyle = '#ffffff'; x.font = 'bold 28px Arial'; x.textAlign = 'center'; x.fillText('Q4 PRODUCTION', S / 2, 70);
+  x.fillStyle = '#f0a020'; for (let i = 0; i < 6; i++) x.fillRect(40 + i * 30, 200 - (40 + i * 15), 20, 40 + i * 15);
+});
+function furnishKit(g, anims, scene) {
+  const add = (geo, mat, x, y, z, sh = true) => { const o = mesh(geo, mat, x, y, z, sh); g.add(o); return o; };
+  const grp = (x, z, rot = 0) => { const q = new THREE.Group(); q.position.set(x, 0, z); q.rotation.y = rot; g.add(q); return q; };
+  const B = (q, w, h, d, mat, x, y, z, sh = true) => { const o = mesh(boxG(w, h, d), mat, x, y + h / 2, z, sh); q.add(o); return o; };
+  const Cy = (q, r, h, mat, x, y, z, seg = 16) => { const o = mesh(cylG(r, h, seg), mat, x, y + h / 2, z); q.add(o); return o; };
+  const M = {
+    lam: smat(0xb08a62, { roughness: 0.55 }), white: smat(0xf2f2f0, { roughness: 0.5 }), metal: smat(0x5d636b, { roughness: 0.4, metalness: 0.6 }),
+    black: smat(0x1c1e21, { roughness: 0.6 }), fabric: smat(0x2e3440, { roughness: 0.95 }), grey: smat(0x9aa1aa, { roughness: 0.5, metalness: 0.3 }),
+    bezel: smat(0x141518, { roughness: 0.3 }), chrome: smat(0xd6dbe1, { roughness: 0.2, metalness: 0.9 }), paper: smat(0xfbfbf8, { roughness: 0.9 }),
+    red: smat(0xb3221f, { roughness: 0.4, metalness: 0.3 }), porcelain: smat(0xf7f8f9, { roughness: 0.15 }), stall: smat(0x8a97a8, { roughness: 0.4, metalness: 0.3 }),
+    mirror: smat(0xc9d6e3, { roughness: 0.02, metalness: 1, userData: { keep: true } }), wood: smat(0x8a6845, { roughness: 0.7 }),
+  };
+  const screenM = (k) => smat(0xffffff, { map: officeTex(k), emissive: 0xffffff, emissiveMap: officeTex(k), emissiveIntensity: 0.5, roughness: 0.3 });
+  const K = {
+    // office chair: five-star base with casters, gas lift, seat, mesh back, arms
+    chairOffice(x, z, rot, col = 0x2e3440) {
+      const q = grp(x, z, rot), fab = smat(col, { roughness: 0.95 });
+      for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2, leg = mesh(boxG(0.42, 0.05, 0.07), M.black, Math.cos(a) * 0.21, 0.12, Math.sin(a) * 0.21); leg.rotation.y = -a; q.add(leg); q.add(mesh(new THREE.SphereGeometry(0.05, 8, 6), M.black, Math.cos(a) * 0.4, 0.05, Math.sin(a) * 0.4, false)); }
+      Cy(q, 0.04, 0.45, M.chrome, 0, 0.12, 0, 10);
+      q.add(mesh(rbox(0.62, 0.1, 0.6, 0.04, true), fab, 0, 0.62, 0));
+      const back = mesh(rbox(0.08, 0.75, 0.56, 0.04, true), fab, -0.3, 1.05, 0); back.rotation.z = 0.1; q.add(back);
+      for (const zz of [-0.3, 0.3]) { B(q, 0.35, 0.04, 0.06, M.black, 0, 0.88, zz); B(q, 0.04, 0.22, 0.04, M.black, -0.1, 0.66, zz); }
+      return q;
+    },
+    // simple stacking chair (break room, waiting area)
+    chair(x, z, rot, col = 0x5b6b8a) {
+      const q = grp(x, z, rot), sm = smat(col, { roughness: 0.6 });
+      for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) B(q, 0.04, 0.6, 0.04, M.chrome, lx, 0, lz);
+      B(q, 0.5, 0.06, 0.5, sm, 0, 0.6, 0); B(q, 0.06, 0.55, 0.48, sm, -0.24, 0.66, 0);
+      return q;
+    },
+    workstation(x, z, i, compact = false) {
+      const q = grp(x, z, 0), w = compact ? 2.0 : 2.4, d = 1.15, top = i % 2 ? M.lam : M.white;
+      B(q, w, 0.06, d, top, 0, 1.0, 0);                                            // desk top
+      for (const sx of [-1, 1]) B(q, 0.06, 1.0, d - 0.1, M.metal, sx * (w / 2 - 0.08), 0, 0); // side panels
+      B(q, w - 0.2, 0.6, 0.03, M.metal, 0, 0.35, -d / 2 + 0.06);                   // modesty panel
+      // screens on arms, keyboard, mouse, phone, mug, papers, desk lamp
+      const n = compact ? 1 : 2;
+      for (let k = 0; k < n; k++) {
+        const sx = n === 1 ? 0 : (k - 0.5) * 0.95;
+        B(q, 0.06, 0.32, 0.06, M.black, sx, 1.06, -0.4); B(q, 0.3, 0.02, 0.22, M.black, sx, 1.06, -0.4);
+        const mon = new THREE.Group(); mon.position.set(sx, 1.62, -0.36); mon.rotation.y = n === 1 ? 0 : -k * 0.25 + 0.12; q.add(mon);
+        mon.add(mesh(boxG(0.88, 0.52, 0.04), M.bezel, 0, 0, 0));
+        const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.46), screenM(i + k)); sc.position.set(0, 0, 0.025); mon.add(sc);
+      }
+      B(q, 0.75, 0.03, 0.24, M.black, 0, 1.06, 0.12); B(q, 0.1, 0.03, 0.15, M.black, 0.6, 1.06, 0.15);
+      B(q, 0.25, 0.06, 0.2, M.black, -w / 2 + 0.35, 1.06, -0.25);                  // desk phone
+      Cy(q, 0.06, 0.14, smat([0xffffff, 0x2f5597, 0xc0392b][i % 3]), w / 2 - 0.35, 1.06, 0.15, 12); // mug
+      for (let k = 0; k < 3 + (i % 3); k++) { const p = B(q, 0.3, 0.012, 0.4, M.paper, -w / 2 + 0.45 + (k % 2) * 0.02, 1.06 + k * 0.012, 0.15); p.rotation.y = (k - 1) * 0.08; }
+      if (!compact) { B(q, 0.45, 1.0, 0.75, M.black, w / 2 - 0.45, 0, 0.1); B(q, 0.02, 0.06, 0.06, smat(0x37d67a, { emissive: 0x37d67a, emissiveIntensity: 0.8 }), w / 2 - 0.22, 0.85, 0.48); } // PC tower + power light
+      Cy(q, 0.18, 0.4, M.grey, -w / 2 - 0.25, 0, 0.3, 12);                           // waste basket
+      K.chairOffice(x, z + 0.95, Math.PI / 2 + (i % 3 - 1) * 0.2, [0x2e3440, 0x3c4a63, 0x1c1e21][i % 3]);
+      // someone working at most desks: typing, glancing at the second screen, now and then a sip / phone
+      if (i % 3 !== 2) {
+        const p = person(scene, { skin: SKINS[i % SKINS.length], hat: 0xffffff, vest: [0x2f5597, 0xe9e9e6, 0x9b4d5f, 0x3c4656][i % 4], bald: true, office: true });
+        p.g.position.set(x, 0.45, z + 1.0); p.g.rotation.y = Math.PI / 2;
+        p.legL.rotation.z = p.legR.rotation.z = 1.5; p.knL.rotation.z = p.knR.rotation.z = -1.5;
+        const ph = i * 1.7;
+        anims.push((t) => {
+          const u = (t * 0.07 + ph) % 1;
+          const type = u < 0.7, sip = u >= 0.7 && u < 0.8, lean = Math.sin(t * 0.4 + ph) * 0.04;
+          p.up.rotation.z = -0.12 + lean; p.up.rotation.y = type ? Math.sin(t * 0.25 + ph) * 0.18 : 0.35;
+          if (type) { p.armL.rotation.z = p.armR.rotation.z = 0.75; p.elL.rotation.z = 0.75 + Math.max(0, Math.sin(t * 13 + ph)) * 0.08; p.elR.rotation.z = 0.75 + Math.max(0, Math.sin(t * 11 + ph + 1)) * 0.08; }
+          else if (sip) { const k = Math.sin((u - 0.7) / 0.1 * Math.PI); p.armR.rotation.z = 0.5 + k * 0.6; p.elR.rotation.z = 0.6 + k * 1.6; p.armL.rotation.z = 0.7; p.elL.rotation.z = 0.7; }
+          else { p.armL.rotation.z = 0.3; p.elL.rotation.z = 0.5; p.armR.rotation.z = 0.2; p.elR.rotation.z = 0.4; }
+        });
+      }
+      return q;
+    },
+    guestChairs(x, z) { K.chair(x - 0.5, z, -Math.PI / 2, 0x3c4a63); K.chair(x + 0.5, z, -Math.PI / 2, 0x3c4a63); },
+    fileCab(x, z, rot) {
+      const q = grp(x, z, rot); B(q, 0.75, 1.9, 0.9, M.grey, 0, 0, 0);
+      for (let k = 0; k < 4; k++) { B(q, 0.76, 0.02, 0.88, M.black, 0, 0.45 + k * 0.46, 0, false); B(q, 0.3, 0.05, 0.03, M.chrome, 0, 0.25 + k * 0.46, 0.47, false); B(q, 0.12, 0.08, 0.01, M.paper, 0, 0.36 + k * 0.46, 0.46, false); }
+    },
+    shelf(x, z, rot, k) { // bookcase with binders and boxes
+      const q = grp(x, z, rot); B(q, 2.0, 2.2, 0.06, M.lam, 0, 0, -0.27);
+      for (const sx of [-1, 1]) B(q, 0.06, 2.2, 0.6, M.lam, sx * 0.98, 0, 0);
+      const cols = [0x1f6fd1, 0xc0392b, 0x2b8a3e, 0xf0a020, 0x1d2a4f, 0xffffff, 0x6c3fb5];
+      for (let lv = 0; lv < 4; lv++) {
+        B(q, 1.9, 0.04, 0.56, M.lam, 0, 0.05 + lv * 0.55, 0);
+        let px = -0.88; let j = 0;
+        while (px < 0.8) { const bw = 0.08 + ((j * 7 + lv + k) % 3) * 0.02, bh = 0.36 + ((j * 5 + lv) % 3) * 0.05;
+          if ((j + lv + k) % 9 === 4) { B(q, 0.35, 0.28, 0.4, smat(C.kraft), px + 0.18, 0.09 + lv * 0.55, 0); px += 0.4; }
+          else { B(q, bw, bh, 0.42, smat(cols[(j * 3 + lv + k) % cols.length], { roughness: 0.5 }), px + bw / 2, 0.09 + lv * 0.55, 0, false); px += bw + 0.005; }
+          j++; }
+      }
+    },
+    plant(x, z, k) {
+      const q = grp(x, z, k); Cy(q, 0.26, 0.5, smat([0xe8e4dc, 0x3a3f46, 0xb5654a][k % 3], { roughness: 0.6 }), 0, 0, 0, 16);
+      Cy(q, 0.24, 0.02, smat(0x3b2a1e), 0, 0.49, 0, 16);
+      const leaf = smat([0x3f7a34, 0x4d8a3a, 0x356b2c][k % 3], { map: leafTex(), roughness: 0.8 });
+      for (let i = 0; i < 7; i++) { const a = i * 2.4 + k, l = mesh(new THREE.SphereGeometry(0.22, 10, 8), leaf, Math.cos(a) * 0.15, 0.85 + (i % 3) * 0.28, Math.sin(a) * 0.15); l.scale.set(1, 1.4, 0.6); l.rotation.y = a; q.add(l); }
+    },
+    printer(x, z) { const q = grp(x, z, 0); B(q, 0.9, 0.85, 0.7, M.metal, 0, 0, 0); B(q, 0.85, 0.5, 0.65, smat(0xe4e6e9), 0, 0.85, 0); B(q, 0.5, 0.02, 0.35, M.paper, 0, 1.36, 0.1); B(q, 0.2, 0.08, 0.12, smat(0x2f5597, { emissive: 0x2f5597, emissiveIntensity: 0.5 }), 0.25, 1.35, 0.25, false); },
+    bigTable(x, z, w, d, top, chairs, samples = false) {
+      const q = grp(x, z, 0);
+      B(q, w, 0.08, d, smat(top, { roughness: 0.45 }), 0, 0.98, 0);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(q, 0.1, 0.98, 0.1, M.metal, sx * (w / 2 - 0.3), 0, sz * (d / 2 - 0.25));
+      const n = Math.max(2, Math.round(w / 1.3));
+      if (chairs) for (let i = 0; i < n; i++) for (const sz of [-1, 1]) {
+        const cx = x - w / 2 + 0.65 + (i * (w - 1.3)) / (n - 1), cz = z + sz * (d / 2 + 0.5);
+        if (chairs === 'office') K.chairOffice(cx, cz, sz > 0 ? Math.PI / 2 : -Math.PI / 2, 0x1c1e21); else K.chair(cx, cz, sz > 0 ? Math.PI / 2 : -Math.PI / 2, chairs);
+      }
+      if (chairs === 'office') { for (let i = 0; i < 4; i++) { B(q, 0.35, 0.02, 0.45, M.paper, -w / 3 + i * 0.9, 1.06, 0.3 * (i % 2 ? 1 : -1)); } Cy(q, 0.15, 0.08, M.black, 0, 1.06, 0, 16); } // notes + speakerphone
+      if (samples) for (let i = 0; i < 7; i++) { const bw = 0.5 + (i % 3) * 0.2; B(q, bw, 0.3 + (i % 2) * 0.25, 0.45, smat(i % 2 ? C.kraft : 0xf2f2f0), -w / 2 + 0.6 + i * 0.95, 1.06, ((i * 5) % 3 - 1) * 0.6); }
+    },
+    lunchTable(x, z, w, d, n) {
+      const q = grp(x, z, 0); B(q, w, 0.06, d, smat(0xe9e6df, { roughness: 0.4 }), 0, 0.98, 0); Cy(q, 0.06, 0.98, M.chrome, -w / 3, 0, 0, 10); Cy(q, 0.06, 0.98, M.chrome, w / 3, 0, 0, 10);
+      for (let i = 0; i < n; i++) for (const sz of [-1, 1]) K.chair(x - w / 2 + w / (n * 2) + (i * w) / n, z + sz * (d / 2 + 0.4), sz > 0 ? Math.PI / 2 : -Math.PI / 2, [0x2f5597, 0xc0392b][i % 2]);
+      B(q, 0.25, 0.02, 0.35, M.paper, -0.4, 1.04, 0.1); Cy(q, 0.05, 0.16, smat(0xc0392b), 0.3, 1.04, -0.2, 10); // napkin + soda can
+    },
+    vending(x, z, rot, k) {
+      const q = grp(x, z, rot); B(q, 1.3, 2.6, 1.1, smat(k ? 0xb3221f : 0x1f4f9c, { roughness: 0.4, metalness: 0.3 }), 0, 0, 0);
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 1.9), smat(0xffffff, { map: vendTex(k), emissive: 0xffffff, emissiveMap: vendTex(k), emissiveIntensity: 0.35 })); front.position.set(-0.15, 1.45, 0.56); q.add(front);
+      B(q, 0.25, 0.7, 0.02, M.black, 0.45, 1.2, 0.56, false); B(q, 0.7, 0.25, 0.02, M.black, -0.15, 0.25, 0.56, false);
+    },
+    counter(x, z, rot, w, appliances) {
+      const q = grp(x, z, rot); B(q, w, 1.0, 0.8, smat(0x6b7a8f, { roughness: 0.5 }), 0, 0, 0); B(q, w + 0.05, 0.06, 0.85, smat(0xd8d2c6, { roughness: 0.3 }), 0, 1.0, 0);
+      for (let k = 0; k < Math.floor(w / 0.75); k++) B(q, 0.02, 0.9, 0.01, M.black, -w / 2 + (k + 1) * 0.75, 0.05, 0.41, false); // cabinet doors
+      B(q, 0.7, 0.02, 0.5, M.chrome, -w / 2 + 0.6, 1.07, 0); Cy(q, 0.03, 0.35, M.chrome, -w / 2 + 0.6, 1.07, -0.3, 8); // sink + faucet
+      if (appliances) { B(q, 0.75, 0.45, 0.55, smat(0x2a2d31, { roughness: 0.3 }), w / 2 - 0.55, 1.06, 0); B(q, 0.4, 0.3, 0.02, smat(0x111317, { roughness: 0.05 }), w / 2 - 0.65, 1.15, 0.28, false); // microwave
+        B(q, 0.35, 0.5, 0.35, M.black, 0, 1.06, -0.1); Cy(q, 0.09, 0.2, smat(0x3b2a1e, { roughness: 0.1 }), 0, 1.12, 0.05, 12); } // coffee maker + pot
+    },
+    fridge(x, z, rot) { const q = grp(x, z, rot); B(q, 1.0, 2.4, 0.95, smat(0xdfe3e8, { roughness: 0.2, metalness: 0.6 }), 0, 0, 0); B(q, 1.0, 0.02, 0.02, M.black, 0, 1.55, 0.48, false); for (const y of [1.0, 1.85]) B(q, 0.04, 0.5, 0.05, M.chrome, 0.4, y, 0.5, false); },
+    waterCooler(x, z) { const q = grp(x, z, 0); B(q, 0.45, 1.05, 0.45, M.white, 0, 0, 0); Cy(q, 0.18, 0.55, smat(0x6fa8dc, { transparent: true, opacity: 0.6, roughness: 0.05 }), 0, 1.05, 0, 16); B(q, 0.06, 0.06, 0.04, smat(0x1f6fd1), -0.08, 0.8, 0.24, false); B(q, 0.06, 0.06, 0.04, M.red, 0.08, 0.8, 0.24, false); },
+    reception(x, z) {
+      const q = grp(x, z, 0); B(q, 3.4, 1.4, 0.3, M.white, 0, 0, 0.35); B(q, 3.6, 0.06, 0.55, smat(0x2f5597, { roughness: 0.3 }), 0, 1.4, 0.3);
+      B(q, 3.2, 0.06, 0.9, M.lam, 0, 1.0, -0.2); B(q, 3.4, 0.25, 0.04, smat(0xd8d2c6), 0, 0.5, 0.52, false);
+      const mon = new THREE.Group(); mon.position.set(0.5, 1.6, -0.2); q.add(mon); mon.rotation.y = Math.PI; mon.add(mesh(boxG(0.88, 0.52, 0.04), M.bezel, 0, 0, 0)); const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.46), screenM(1)); sc.position.z = 0.025; mon.add(sc);
+      K.chairOffice(x + 0.5, z - 0.9, -Math.PI / 2);
+    },
+    tv(x, z, rot) { const q = grp(x, z, rot); B(q, 2.6, 1.5, 0.08, M.bezel, 0, 1.4, 0); const sc = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.4), smat(0xffffff, { map: tvTex(), emissive: 0xffffff, emissiveMap: tvTex(), emissiveIntensity: 0.6 })); sc.position.set(0, 2.15, -0.045); sc.rotation.y = Math.PI; q.add(sc); },
+    workbench(x, z, rot) {
+      const q = grp(x, z, rot); B(q, 5, 0.12, 1.4, smat(0x9b7a52, { roughness: 0.8 }), 0, 1.0, 0);
+      for (const sx of [-2.3, 0, 2.3]) for (const sz of [-0.6, 0.6]) B(q, 0.12, 1.0, 0.12, M.grey, sx, 0, sz);
+      B(q, 4.8, 0.05, 1.3, M.grey, 0, 0.3, 0);                                         // lower shelf
+      B(q, 0.5, 0.25, 0.3, smat(0x1f4f9c, { metalness: 0.5, roughness: 0.4 }), -1.9, 1.12, 0.5); B(q, 0.08, 0.08, 0.6, M.chrome, -1.9, 1.25, 0.6); // vise
+      for (let k = 0; k < 6; k++) { const t = B(q, 0.35, 0.05, 0.08, [M.red, M.black, smat(0xf0a020)][k % 3], -0.8 + k * 0.4, 1.12, ((k * 7) % 3 - 1) * 0.3, false); t.rotation.y = k; } // tools lying around
+      B(q, 0.5, 0.35, 0.35, M.red, 1.6, 1.12, 0); Cy(q, 0.12, 0.2, smat(0x2b8a3e), 1.1, 1.12, -0.3, 10); // toolbox + parts can
+      for (let k = 0; k < 4; k++) B(q, 0.5, 0.3, 0.4, smat([0x1f4f9c, 0xc0392b, 0xf0a020, 0x2b8a3e][k]), -1.6 + k * 1.1, 0.35, 0, false); // bins on the shelf
+    },
+    pegboard(x, z, rot) {
+      const q = grp(x, z, rot); B(q, 4.6, 1.6, 0.05, smat(0xc8a878, { roughness: 0.9 }), 0, 1.4, 0);
+      const cols = [0xc0392b, 0x1c1e21, 0xf0a020, 0x8e959e, 0x1f4f9c];
+      for (let k = 0; k < 22; k++) { const t = B(q, 0.06 + (k % 3) * 0.04, 0.3 + (k % 4) * 0.12, 0.05, smat(cols[k % 5], { metalness: k % 5 === 3 ? 0.8 : 0.2, roughness: 0.4 }), -2.1 + (k % 11) * 0.42, 1.55 + Math.floor(k / 11) * 0.7, 0.05, false); t.rotation.z = ((k * 13) % 5 - 2) * 0.12; }
+    },
+    toolChest(x, z, rot, col = 0xb3221f) {
+      const q = grp(x, z, rot), cm = smat(col, { roughness: 0.3, metalness: 0.4 });
+      B(q, 1.5, 1.5, 0.8, cm, 0, 0.12, 0); B(q, 1.45, 0.5, 0.75, cm, 0, 1.62, 0);
+      for (let k = 0; k < 8; k++) { B(q, 1.4, 0.015, 0.01, M.black, 0, 0.3 + k * 0.17, 0.41, false); B(q, 1.2, 0.03, 0.04, M.chrome, 0, 0.36 + k * 0.17, 0.42, false); }
+      for (const sx of [-0.6, 0.6]) for (const sz of [-0.3, 0.3]) q.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), M.black, sx, 0.07, sz, false));
+    },
+    partsShelf(x, z, rot) {
+      const q = grp(x, z, rot);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(q, 0.06, 2.4, 0.06, M.grey, sx * 1.6, 0, sz * 0.35);
+      const cols = [0x1f4f9c, 0xc0392b, 0xf0a020, 0x2b8a3e];
+      for (let lv = 0; lv < 5; lv++) { B(q, 3.2, 0.03, 0.75, M.grey, 0, 0.1 + lv * 0.55, 0);
+        for (let k = 0; k < 7; k++) { const bin = B(q, 0.38, 0.25, 0.55, smat(cols[(k + lv) % 4], { roughness: 0.6 }), -1.35 + k * 0.45, 0.13 + lv * 0.55, 0, false); B(q, 0.15, 0.06, 0.005, M.paper, -1.35 + k * 0.45, 0.25 + lv * 0.55, 0.28, false); } }
+    },
+    drillPress(x, z) { const q = grp(x, z, 0); B(q, 0.7, 0.08, 0.5, M.metal, 0, 0, 0); Cy(q, 0.06, 1.9, M.chrome, 0, 0, -0.1, 10); B(q, 0.5, 0.4, 0.4, smat(0x2b6b4a, { metalness: 0.4, roughness: 0.4 }), 0, 1.6, 0); Cy(q, 0.03, 0.3, M.chrome, 0, 1.3, 0.05, 8); B(q, 0.45, 0.04, 0.4, M.metal, 0, 0.9, 0.05); },
+    welder(x, z) { const q = grp(x, z, 0); B(q, 0.7, 0.9, 0.5, smat(0x1f4f9c, { metalness: 0.4, roughness: 0.4 }), 0, 0.15, 0); Cy(q, 0.15, 1.4, smat(0x3a6b3a), 0.45, 0, 0, 12); for (const sx of [-0.25, 0.25]) q.add(mesh(new THREE.SphereGeometry(0.1, 8, 6), M.black, sx, 0.1, 0.2, false)); },
+    restroom(x, z) {
+      const q = grp(x, z, 0);
+      for (const sz of [-0.7, 0.7]) B(q, 1.4, 1.8, 0.04, M.stall, -0.5, 0.15, sz);       // stall walls
+      const dr = B(q, 0.04, 1.6, 1.3, M.stall, 0.22, 0.2, 0); dr.rotation.y = 0.35;     // stall door, ajar
+      B(q, 0.05, 0.08, 0.15, M.chrome, 0.22, 1.0, 0.4, false);
+      B(q, 0.35, 0.6, 0.45, M.porcelain, -0.95, 0.45, 0); q.add(mesh(new THREE.SphereGeometry(0.25, 14, 10), M.porcelain, -0.6, 0.45, 0)); B(q, 0.5, 0.05, 0.42, M.porcelain, -0.55, 0.72, 0); // toilet
+      Cy(q, 0.08, 0.15, M.chrome, -0.6, 1.2, 0.6, 10);                                    // paper holder
+      B(q, 0.55, 0.85, 0.5, smat(0x6b7a8f), 0.95, 0, 0); B(q, 0.6, 0.06, 0.55, smat(0xd8d2c6, { roughness: 0.2 }), 0.95, 0.85, 0); // vanity
+      Cy(q, 0.15, 0.04, M.porcelain, 0.95, 0.91, 0, 14); Cy(q, 0.025, 0.2, M.chrome, 1.12, 0.91, 0, 8);
+      B(q, 0.03, 0.7, 0.55, M.mirror, 1.24, 1.35, 0, false);                              // mirror
+      B(q, 0.12, 0.35, 0.3, M.white, 1.2, 1.15, -0.45, false);                            // towel dispenser
+    },
+    // design room sample maker: flatbed cutting table, gantry with a cutting head that sweeps back and forth
+    sampleCutter(x, z, an) {
+      const q = grp(x, z, 0);
+      B(q, 5.0, 0.95, 2.2, smat(0xe6e8eb, { roughness: 0.5 }), 0, 0, 0); B(q, 5.1, 0.06, 2.3, smat(0x30353c, { roughness: 0.8 }), 0, 0.95, 0); // table + cutting mat
+      for (const sz of [-1.15, 1.15]) B(q, 5.0, 0.12, 0.12, M.metal, 0, 1.0, sz);         // rails
+      const gan = D(new THREE.Group()); q.add(gan);
+      gan.add(mesh(boxG(0.3, 0.35, 2.5), smat(0xe9ebee, { roughness: 0.4 }), 0, 1.35, 0)); for (const sz of [-1.2, 1.2]) gan.add(mesh(boxG(0.35, 0.4, 0.15), M.metal, 0, 1.15, sz));
+      const head = D(mesh(boxG(0.3, 0.4, 0.3), smat(0x2f5597, { metalness: 0.4, roughness: 0.4 }), 0.25, 1.25, 0)); gan.add(head);
+      const sh = B(q, 1.6, 0.01, 1.2, smat(0xf2f2f0), -1.0, 1.02, 0); B(q, 1.2, 0.012, 0.9, smat(C.kraft), 1.3, 1.02, 0.2);
+      B(q, 0.9, 0.8, 0.6, M.metal, 2.8, 0, 1.2); // controller
+      an.push((t) => { gan.position.x = Math.sin(t * 0.6) * 2.1; head.position.z = Math.sin(t * 1.7) * 0.9; });
+    },
+  };
+  return K;
 }
 
 // =====================================================================
@@ -1389,7 +1693,7 @@ function buildMachines(scene, anims, machines, pickables) {
   }, [261, 361]);
   // baler: outside against the north wall, fed through a chute in the wall; bales come out the east end
   machine('Baler', 'Baler', 'Baler', (c) => {
-    const x0 = X(359), x1 = X(449), xc = (x0 + x1) / 2, L = x1 - x0, zc = Z(78) - 2.0, y0 = -0.27;
+    const x0 = X(359), x1 = X(449), xc = (x0 + x1) / 2, L = x1 - x0, zc = Z(78) - 2.0, y0 = -1.27;
     c.box(L, 2.6, 3.0, C.body, xc, y0, zc, 0.25);
     c.box(L + 0.05, 0.35, 3.05, C.blue, xc, y0 + 2.1, zc, 0.1);
     c.box(2.6, 1.6, 2.2, C.body2, xc - L * 0.25, y0 + 2.6, zc, 0.2);          // hopper on top
@@ -1426,34 +1730,52 @@ function buildMachines(scene, anims, machines, pickables) {
 // =====================================================================
 const SHIRTS = [0x8a929c, 0xe9e9e6, 0x3c4656, 0x6b4f3a, 0x2f3f5c];
 let personN = 0;
-function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = false } = {}) {
+// a worker: legs with knees, an upper body that can lean and twist (arms with elbows, head on top).
+// Facing +x. Positive rotation.z swings a limb forward.
+function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = false, office = false } = {}) {
   const g = new THREE.Group(); scene.add(g);
   const n = personN++;
   const pants = smat(n % 3 ? 0x27324a : 0x3d4350, { roughness: 0.95 }), vestM = smat(vest, { roughness: 0.7 }), skinM = smat(skin, { roughness: 0.65 }), hatM = smat(hat, { roughness: 0.35 });
   const shirt = smat(SHIRTS[n % SHIRTS.length], { roughness: 0.9 }), boot = smat(0x3b2a1e, { roughness: 0.8 }), refl = smat(0xdfe4ea, { roughness: 0.25, metalness: 0.6 });
+  const glove = smat(n % 2 ? 0x8a6a3a : 0x3a3f46, { roughness: 0.9 });
   const leg = (s) => { const p = D(new THREE.Group()); p.position.set(0, 1.0, s * 0.13); g.add(p);
-    p.add(mesh(rbox(0.22, 0.9, 0.21, 0.07, true), pants, 0, -0.45, 0));
-    p.add(mesh(rbox(0.32, 0.14, 0.22, 0.05, true), boot, 0.05, -0.93, 0)); bake(p); return p; };
-  const arm = (s) => { const p = D(new THREE.Group()); p.position.set(0, 1.85, s * 0.33); g.add(p);
-    p.add(mesh(rbox(0.16, 0.45, 0.16, 0.06, true), shirt, 0, -0.22, 0));        // sleeve
-    p.add(mesh(rbox(0.13, 0.4, 0.13, 0.05, true), skinM, 0, -0.62, 0));         // forearm
-    p.add(mesh(new THREE.SphereGeometry(0.08, 10, 8), skinM, 0, -0.86, 0)); bake(p); return p; };
-  const legL = leg(1), legR = leg(-1), armL = arm(1), armR = arm(-1);
-  g.add(mesh(rbox(0.34, 0.85, 0.52, 0.12, true), shirt, 0, 1.45, 0));             // torso
-  g.add(mesh(rbox(0.38, 0.62, 0.56, 0.1, true), vestM, 0, 1.5, 0));               // safety vest
-  for (const y of [1.36, 1.56]) g.add(mesh(rbox(0.39, 0.05, 0.57, 0.02, true), refl, 0, y, 0, false)); // reflective stripes
-  g.add(mesh(rbox(0.3, 0.1, 0.46, 0.04, true), pants, 0, 1.02, 0));               // belt line
-  g.add(mesh(cylG(0.08, 0.14, 10), skinM, 0, 1.94, 0));                          // neck
-  g.add(mesh(new THREE.SphereGeometry(0.19, 18, 14), skinM, 0, 2.13, 0));        // head
-  g.add(mesh(new THREE.SphereGeometry(0.05, 8, 6), skinM, 0.18, 2.11, 0, false)); // nose
+    p.add(mesh(rbox(0.23, 0.5, 0.22, 0.08, true), pants, 0, -0.25, 0));                    // thigh
+    const kn = D(new THREE.Group()); kn.position.set(0, -0.48, 0); p.add(kn);
+    kn.add(mesh(rbox(0.2, 0.46, 0.19, 0.07, true), pants, 0, -0.23, 0));                  // shin
+    kn.add(mesh(rbox(0.32, 0.14, 0.22, 0.05, true), boot, 0.05, -0.45, 0));               // boot
+    kn.add(mesh(boxG(0.33, 0.03, 0.23), smat(0x161210), 0.05, -0.52, 0, false));           // sole
+    bake(kn); bake(p); p.userData.knee = kn; return p; };
+  const legL = leg(1), legR = leg(-1);
+  const up = D(new THREE.Group()); up.position.set(0, 1.0, 0); g.add(up);                // hips: lean / twist from here
+  up.add(mesh(rbox(0.34, 0.85, 0.52, 0.12, true), shirt, 0, 0.45, 0));                    // torso
+  if (!office) {
+    up.add(mesh(rbox(0.38, 0.62, 0.56, 0.1, true), vestM, 0, 0.5, 0));                    // safety vest
+    for (const y of [0.36, 0.56]) up.add(mesh(rbox(0.39, 0.05, 0.57, 0.02, true), refl, 0, y, 0, false)); // reflective stripes
+  } else { up.add(mesh(rbox(0.36, 0.8, 0.54, 0.1, true), vestM, 0, 0.45, 0)); up.add(mesh(boxG(0.02, 0.5, 0.04), smat(0xffffff), 0.185, 0.55, 0, false)); } // shirt / blouse, placket
+  up.add(mesh(rbox(0.31, 0.1, 0.47, 0.04, true), smat(0x2a2420), 0, 0.03, 0));            // belt
+  up.add(mesh(boxG(0.03, 0.12, 0.12), smat(0xb0b6bd, { metalness: 0.7, roughness: 0.3 }), 0.17, 0.62, 0.12, false)); // badge clip
+  up.add(mesh(cylG(0.08, 0.14, 10), skinM, 0, 0.94, 0));                                   // neck
+  up.add(mesh(new THREE.SphereGeometry(0.19, 18, 14), skinM, 0, 1.13, 0));                 // head
+  up.add(mesh(new THREE.SphereGeometry(0.045, 8, 6), skinM, 0.18, 1.11, 0, false));        // nose
+  for (const z of [-0.19, 0.19]) up.add(mesh(new THREE.SphereGeometry(0.045, 8, 6), skinM, 0, 1.12, z, false)); // ears
+  for (const z of [-0.07, 0.07]) up.add(mesh(new THREE.SphereGeometry(0.025, 6, 5), smat(0x1a1a1a), 0.17, 1.16, z, false)); // eyes
+  up.add(mesh(boxG(0.04, 0.05, 0.3), smat(0x2a3138, { roughness: 0.2, metalness: 0.4 }), 0.18, 1.17, 0, false)); // safety glasses
   if (!bald) {
-    g.add(mesh(new THREE.SphereGeometry(0.22, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), hatM, 0, 2.2, 0)); // hard hat shell
-    g.add(mesh(cylG(0.25, 0.03, 18), hatM, 0.02, 2.2, 0, false));              // brim
-    g.add(mesh(rbox(0.14, 0.03, 0.26, 0.01, true), hatM, 0.24, 2.21, 0, false)); // peak
-    g.add(mesh(rbox(0.3, 0.04, 0.05, 0.01, true), hatM, 0, 2.39, 0, false));   // ridge
-  } else g.add(mesh(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), smat(0x2a211b, { roughness: 1 }), -0.02, 2.15, 0)); // hair
-  bake(g);
-  return { g, legL, legR, armL, armR };
+    up.add(mesh(new THREE.SphereGeometry(0.22, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), hatM, 0, 1.2, 0)); // hard hat shell
+    up.add(mesh(cylG(0.25, 0.03, 18), hatM, 0.02, 1.2, 0, false));                         // brim
+    up.add(mesh(rbox(0.14, 0.03, 0.26, 0.01, true), hatM, 0.24, 1.21, 0, false));          // peak
+    up.add(mesh(rbox(0.3, 0.04, 0.05, 0.01, true), hatM, 0, 1.39, 0, false));              // ridge
+  } else up.add(mesh(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), smat(0x2a211b, { roughness: 1 }), -0.02, 1.15, 0)); // hair
+  const arm = (s) => { const p = D(new THREE.Group()); p.position.set(0, 0.85, s * 0.33); up.add(p);
+    p.add(mesh(rbox(0.16, 0.45, 0.16, 0.06, true), shirt, 0, -0.22, 0));                    // upper arm (sleeve)
+    const el = D(new THREE.Group()); el.position.set(0, -0.44, 0); p.add(el);
+    el.add(mesh(rbox(0.13, 0.38, 0.13, 0.05, true), skinM, 0, -0.19, 0));                 // forearm
+    el.add(mesh(rbox(0.12, 0.16, 0.1, 0.04, true), glove, 0, -0.44, 0));                  // gloved hand
+    bake(el); bake(p); p.userData.elbow = el; return p; };
+  const armL = arm(1), armR = arm(-1);
+  bake(up);
+  for (const part of [armL, armR, legL.userData.knee, legR.userData.knee, armL.userData.elbow, armR.userData.elbow]) part.traverse((o) => { if (o.isMesh) o.castShadow = false; }); // small parts: no shadow pass (the body's shadow is enough)
+  return { g, legL, legR, armL, armR, up, knL: legL.userData.knee, knR: legR.userData.knee, elL: armL.userData.elbow, elR: armR.userData.elbow };
 }
 const SKINS = [0xe0b48a, 0xc68e5e, 0x8d5a3b, 0xf0c9a0, 0xa8714a];
 function buildPeople(scene, anims) {
@@ -1493,13 +1815,27 @@ function buildPeople(scene, anims) {
       crew.push(p.g);
       let s = (k * 0.5 + i * 0.13) * L;
       const tan = new THREE.Vector3();
+      // what they carry: a box in both hands, a clipboard, or nothing (arms swing)
+      const carry = (i + k) % 3 === 0 ? 'box' : (i + k) % 3 === 1 ? 'clip' : '';
+      if (carry === 'box') { const bx = mesh(boxG(0.55, 0.4, 0.6), smat(C.kraft), 0.5, 0.42, 0); p.up.add(bx); bx.add(mesh(boxG(0.56, 0.06, 0.1), smat(0xd7bf8f), 0, 0.17, 0, false)); }
+      if (carry === 'clip') { const cb = mesh(boxG(0.03, 0.4, 0.3), smat(0x6b4f2a), 0.33, 0.25, -0.33); cb.rotation.z = 0.5; p.up.add(cb); cb.add(mesh(boxG(0.01, 0.34, 0.26), smat(0xffffff), 0.02, -0.01, 0, false)); }
+      let look = 0;
       anims.push((t, dt) => {
-        s += lp.speed * dt * (0.85 + 0.15 * Math.sin(t * 0.3 + i));
+        const v = lp.speed * (0.85 + 0.15 * Math.sin(t * 0.3 + i));
+        s += v * dt;
         const u = (s / L) % 1, pt = path.getPointAt(u); path.getTangentAt(u, tan);
-        p.g.position.set(pt.x, Math.abs(Math.sin(s * 3)) * 0.05, pt.z);
+        const ph = s * 3.1, sw = Math.sin(ph);
+        p.g.position.set(pt.x, Math.abs(Math.cos(ph)) * 0.06, pt.z);              // bob: highest when passing the other foot
         p.g.rotation.y = -Math.atan2(tan.z, tan.x);
-        const sw = Math.sin(s * 3) * 0.55;
-        p.legL.rotation.z = sw; p.legR.rotation.z = -sw; p.armL.rotation.z = -sw * 0.8; p.armR.rotation.z = sw * 0.8;
+        // legs: hip swing, knee bends while the leg comes forward and as the foot lands
+        p.legL.rotation.z = sw * 0.5; p.legR.rotation.z = -sw * 0.5;
+        p.knL.rotation.z = -Math.max(0, Math.cos(ph)) * 0.75 - 0.08; p.knR.rotation.z = -Math.max(0, -Math.cos(ph)) * 0.75 - 0.08;
+        // upper body: small counter-twist and forward lean; now and then a look to the side
+        look += ((Math.sin(t * 0.37 + i * 2) > 0.85 ? 0.6 : 0) - look) * Math.min(1, dt * 3);
+        p.up.rotation.y = -sw * 0.08 + look * 0.4; p.up.rotation.z = -0.05;
+        if (carry === 'box') { p.armL.rotation.z = p.armR.rotation.z = 0.9; p.elL.rotation.z = p.elR.rotation.z = 0.9; p.armL.rotation.x = -0.15; p.armR.rotation.x = 0.15; }
+        else if (carry === 'clip') { p.armR.rotation.z = 0.5; p.elR.rotation.z = 1.2; p.armL.rotation.z = -sw * 0.45; p.elL.rotation.z = 0.25 + Math.max(0, sw) * 0.3; }
+        else { p.armL.rotation.z = -sw * 0.45; p.armR.rotation.z = sw * 0.45; p.elL.rotation.z = 0.2 + Math.max(0, -sw) * 0.35; p.elR.rotation.z = 0.2 + Math.max(0, sw) * 0.35; }
       });
     }
   });
@@ -1513,14 +1849,27 @@ function buildPeople(scene, anims) {
       p.g.position.copy(base);
       // face the machine
       p.g.rotation.y = axis === 'z' ? (face > 0 ? -Math.PI / 2 : Math.PI / 2) : (face > 0 ? 0 : Math.PI);
-      const ph = i * 1.3;
-      anims.push((t) => {
-        const step = Math.sin(t * 0.5 + ph) * 0.7;
-        if (axis === 'z') p.g.position.x = base.x + step; else p.g.position.z = base.z + step;
-        const r = Math.sin(t * 2.2 + ph);
-        p.armL.rotation.z = -0.6 - 0.5 * Math.max(0, r); p.armR.rotation.z = -0.6 - 0.5 * Math.max(0, -r);
-        p.legL.rotation.z = Math.cos(t * 0.5 + ph) * 0.15; p.legR.rotation.z = -Math.cos(t * 0.5 + ph) * 0.15;
-        p.g.position.y = Math.abs(Math.sin(t * 2.2 + ph)) * 0.03;
+      const ph = i * 1.3, sp = 0.055 + (i % 4) * 0.008;
+      const sheet = mesh(boxG(0.9, 0.02, 0.7), smat(C.kraft), 0.6, 0.55, 0); sheet.visible = false; p.up.add(sheet); // a sheet picked up to check
+      const ease = (x) => x * x * (3 - 2 * x), seg = (u, a, b) => ease(Math.max(0, Math.min(1, (u - a) / (b - a))));
+      // a work cycle: feed / adjust at the machine, step along it, bend to pick a sheet, hold it up and check it, step back
+      anims.push((t, dt) => {
+        const u = (t * sp + ph) % 1;
+        let step = 0, lean = 0, kneel = 0, armsL = 0, armsR = 0, elL = 0.3, elR = 0.3, look = 0, walk = 0, hold = 0;
+        if (u < 0.4) { const r = Math.sin(t * 2.4 + ph); armsL = 0.9 + 0.5 * Math.max(0, r); armsR = 0.9 + 0.5 * Math.max(0, -r); elL = 0.5 - 0.3 * Math.max(0, r); elR = 0.5 - 0.3 * Math.max(0, -r); lean = 0.18 + 0.06 * Math.abs(r); }
+        else if (u < 0.5) { step = seg(u, 0.4, 0.5); walk = 1; }
+        else if (u < 0.68) { const k = Math.sin(seg(u, 0.5, 0.68) * Math.PI); lean = 0.95 * k; kneel = 0.75 * k; armsL = armsR = 0.5 + 0.7 * k; hold = u > 0.6 ? 1 : 0; }
+        else if (u < 0.86) { hold = 1; armsL = armsR = 1.15; elL = elR = 0.9; look = Math.sin(t * 1.3 + ph) * 0.25; lean = -0.05; }
+        else { step = 1 - seg(u, 0.86, 0.96); walk = u < 0.96 ? 1 : 0; armsL = armsR = 0.1; }
+        const off = step * 1.6 - 0.8;
+        if (axis === 'z') p.g.position.x = base.x + off; else p.g.position.z = base.z + off;
+        const wph = t * 7 + ph, ws = walk ? Math.sin(wph) : 0;
+        p.legL.rotation.z = ws * 0.4 + kneel * 0.9; p.legR.rotation.z = -ws * 0.4 + kneel * 0.9;
+        p.knL.rotation.z = -kneel * 1.6 - (walk ? Math.max(0, Math.cos(wph)) * 0.6 : 0); p.knR.rotation.z = -kneel * 1.6 - (walk ? Math.max(0, -Math.cos(wph)) * 0.6 : 0);
+        p.g.position.y = -kneel * 0.32 + (walk ? Math.abs(Math.cos(wph)) * 0.05 : 0);
+        p.up.rotation.z = -lean; p.up.rotation.y = look;
+        p.armL.rotation.z = armsL; p.armR.rotation.z = armsR; p.elL.rotation.z = elL; p.elR.rotation.z = elR;
+        sheet.visible = !!hold; sheet.rotation.z = hold && u > 0.68 ? -0.9 : 0; sheet.position.set(hold && u > 0.68 ? 0.55 : 0.6, hold && u > 0.68 ? 0.85 : 0.2, 0);
       });
     });
   return crew;
@@ -1529,31 +1878,82 @@ function buildPeople(scene, anims) {
 // =====================================================================
 // Forklifts: drive their routes, stop to lift and set down loads
 // =====================================================================
+// real pallet: three stringers, seven top deck boards, three bottom boards (1.5 × 1.4, 0.2 high)
+function pallet(parent, x, y, z, tone = 0) {
+  const wd = smat([C.wood, 0xa77a48, 0x9a7a55][tone % 3], { roughness: 0.95 });
+  for (const zz of [-0.62, 0, 0.62]) parent.add(mesh(boxG(1.5, 0.11, 0.1), wd, x, y + 0.035 + 0.055, z + zz));
+  for (let i = 0; i < 7; i++) parent.add(mesh(boxG(0.16, 0.035, 1.4), wd, x - 0.67 + i * 0.223, y + 0.165 + 0.0175, z));
+  for (const xx of [-0.67, 0, 0.67]) parent.add(mesh(boxG(0.18, 0.035, 1.4), wd, x + xx, y + 0.0175, z));
+}
+// stacked corrugated sheets: the sheet edges show as fine lines on the sides
+const stackTex = () => canvasTex('stack', 256, (x, S, r) => {
+  grain(x, S, r, [226, 212, 190], 8, false);
+  for (let i = 0; i < S; i += 4) { x.fillStyle = `rgba(110,80,45,${0.18 + r() * 0.15})`; x.fillRect(0, i, S, 1); }
+  for (let i = 0; i < 30; i++) { x.fillStyle = 'rgba(90,60,30,0.12)'; x.fillRect(0, r() * S, S, 2); }
+});
+const stackMats = () => { const side = smat(C.kraft, { map: stackTex(), roughness: 0.95 }), top = smat(C.kraft, { map: boardTex(), roughness: 0.9 }); return [side, side, top, top, side, side]; };
 function forklift(scene) {
   const g = new THREE.Group(); scene.add(g);
-  const amber = smat(C.amber), dark = smat(C.frame), steel = smat(0x9aa2af);
-  g.add(mesh(rbox(2.3, 0.9, 1.5, 0.22), amber, -0.2, 0.75, 0));
-  g.add(mesh(rbox(0.7, 1.2, 1.5, 0.22), dark, -1.25, 0.9, 0));
-  for (const [x, z] of [[0.7, 0.62], [0.7, -0.62], [-1.0, 0.62], [-1.0, -0.62]]) {
-    const w = D(mesh(cylG(0.38, 0.28, 12), dark, x, 0.38, z)); w.rotation.x = Math.PI / 2; g.add(w); w.userData.wheel = true;
+  const amber = paint(C.amber), dark = smat(0x2a2d31, { roughness: 0.6 }), steel = smat(0x8e959e, { roughness: 0.4, metalness: 0.7, userData: { keep: true } });
+  const black = smat(0x15171a, { roughness: 0.85 }), rubber = smat(0x1b1d20, { roughness: 0.95 }), rim = smat(0xd6d9dd, { roughness: 0.35, metalness: 0.6 });
+  // body (side profile) with a heavy rounded counterweight at the back
+  g.add(mesh(profile('flbody', [[-1.1, 0.28], [0.9, 0.28], [0.98, 0.7], [0.75, 0.95], [-0.55, 0.95], [-0.7, 1.05], [-1.1, 1.05]], 1.32, 0.06), amber, 0, 0, 0));
+  g.add(mesh(profile('flcw', [[-1.65, 0.3], [-1.05, 0.3], [-1.05, 1.32], [-1.5, 1.32], [-1.68, 1.05], [-1.72, 0.6]], 1.36, 0.1), dark, 0, 0, 0));
+  g.add(mesh(boxG(1.0, 0.04, 1.0), black, 0.3, 0.96, 0, false));                         // floor mat
+  // seat, steering column and wheel, hood over the engine
+  g.add(mesh(rbox(0.55, 0.14, 0.62, 0.06, true), black, -0.45, 1.12, 0));
+  g.add(mesh(rbox(0.12, 0.62, 0.6, 0.05, true), black, -0.75, 1.48, 0));
+  const col = mesh(cylG(0.05, 0.75, 8), dark, 0.45, 1.3, 0); col.rotation.z = 0.5; g.add(col);
+  const sw = mesh(new THREE.TorusGeometry(0.2, 0.03, 8, 20), black, 0.27, 1.65, 0); sw.rotation.y = Math.PI / 2; sw.rotation.x = 0.5; g.add(sw);
+  g.add(mesh(boxG(0.3, 0.32, 1.0), amber, 0.7, 0.95, 0));                                  // dash
+  // overhead guard: four posts, roof frame, slats; headlights on the front posts
+  for (const z of [-0.6, 0.6]) {
+    const fp = mesh(boxG(0.09, 2.0, 0.09), black, 0.55, 1.95, z); fp.rotation.z = 0.06; g.add(fp);
+    g.add(mesh(boxG(0.09, 1.65, 0.09), black, -0.98, 2.12, z));
+    g.add(mesh(boxG(0.12, 0.12, 0.12), smat(0xfff7e0, { emissive: 0xfff2cc, emissiveIntensity: 0.6 }), 0.62, 2.55, z * 1.08, false));
+    g.add(mesh(boxG(1.65, 0.08, 0.08), black, -0.2, 2.95, z));
   }
-  // overhead guard
-  for (const [x, z] of [[0.45, 0.62], [0.45, -0.62], [-0.85, 0.62], [-0.85, -0.62]]) g.add(mesh(rbox(0.1, 1.9, 0.1, 0.04), dark, x, 2.1, z, false));
-  g.add(mesh(rbox(1.5, 0.1, 1.4, 0.04), dark, -0.2, 3.05, 0));
+  for (let i = 0; i < 6; i++) g.add(mesh(boxG(0.05, 0.05, 1.25), black, -0.95 + i * 0.29, 2.97, 0, false));
+  // propane tank on its bracket over the counterweight
+  const tank = mesh(cylG(0.2, 0.95, 18), smat(0xdfe3e8, { roughness: 0.35, metalness: 0.5 }), -1.35, 1.62, 0); tank.rotation.x = Math.PI / 2; g.add(tank);
+  for (const z of [-0.3, 0.3]) g.add(mesh(boxG(0.06, 0.32, 0.05), dark, -1.35, 1.38, z, false));
+  g.add(mesh(cylG(0.05, 0.1, 8), smat(0xc9a227, { metalness: 0.7, roughness: 0.3 }), -1.35, 1.66, 0.5, false));
+  g.add(mesh(boxG(0.08, 0.1, 0.18), smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.6 }), -1.72, 1.1, 0.5, false)); // tail light
+  g.add(mesh(boxG(0.08, 0.1, 0.18), smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.6 }), -1.72, 1.1, -0.5, false));
   const beaconM = new THREE.MeshStandardMaterial({ color: C.amber, emissive: 0xff8a00, emissiveIntensity: 1 });
-  g.add(mesh(cylG(0.13, 0.2, 10), beaconM, -0.2, 3.2, 0, false));
+  g.add(mesh(cylG(0.11, 0.2, 14), beaconM, -0.85, 3.1, 0.45, false));
+  // wheels: big drive tires at the front, smaller steer tires at the back
+  for (const [x, z, r] of [[0.65, 0.64, 0.38], [0.65, -0.64, 0.38], [-1.2, 0.6, 0.3], [-1.2, -0.6, 0.3]]) {
+    const w = D(new THREE.Group()); w.position.set(x, r, z); w.rotation.x = Math.PI / 2; g.add(w); w.userData.wheel = true;
+    w.add(mesh(cylG(r, 0.3, 20), rubber, 0, 0, 0)); w.add(mesh(cylG(r * 0.55, 0.32, 14), rim, 0, 0, 0, false));
+    for (let k = 0; k < 6; k++) w.add(mesh(cylG(0.025, 0.34, 6), dark, Math.cos(k) * r * 0.38, 0, Math.sin(k) * r * 0.38, false));
+    bake(w);
+  }
   // driver
-  const d = person(scene); g.add(d.g); d.g.position.set(-0.35, 0.25, 0); d.legL.rotation.z = d.legR.rotation.z = 1.4; d.armL.rotation.z = d.armR.rotation.z = 1.1;
-  // mast + carriage with forks
-  g.add(mesh(rbox(0.14, 3.0, 0.14, 0.04), steel, 1.12, 1.6, 0.42)); g.add(mesh(rbox(0.14, 3.0, 0.14, 0.04), steel, 1.12, 1.6, -0.42));
+  const d = person(scene); g.add(d.g); d.g.position.set(-0.45, 0.25, 0); d.legL.rotation.z = d.legR.rotation.z = 1.5; d.knL.rotation.z = d.knR.rotation.z = -1.45; d.armL.rotation.z = d.armR.rotation.z = 0.9; d.elL.rotation.z = d.elR.rotation.z = 0.6;
+  // mast: outer and inner channels, cross ties, lift cylinder, chains, tilt cylinders
+  for (const z of [-0.45, 0.45]) {
+    g.add(mesh(boxG(0.16, 3.1, 0.05), steel, 1.12, 1.75, z * 1.12));                         // outer channel flange
+    g.add(mesh(boxG(0.05, 3.1, 0.14), steel, 1.18, 1.75, z));                               // web
+    g.add(mesh(boxG(0.12, 3.0, 0.1), steel, 1.08, 1.8, z * 0.82));                          // inner channel
+    g.add(mesh(boxG(0.03, 2.8, 0.05), black, 1.02, 1.8, z * 0.6, false));                   // chain
+    const tc = mesh(cylG(0.05, 0.6, 8), dark, 0.95, 0.95, z * 1.15); tc.rotation.z = 1.2; g.add(tc); // tilt cylinder
+  }
+  for (const y of [0.4, 1.6, 3.25]) g.add(mesh(boxG(0.14, 0.12, 1.1), steel, 1.12, y, 0));
+  g.add(mesh(cylG(0.07, 2.4, 10), smat(0xd9dde2, { metalness: 0.8, roughness: 0.2 }), 1.02, 1.55, 0));
+  // carriage: plate, load backrest, two forks
   const car = D(new THREE.Group()); car.position.set(1.25, 0.25, 0); g.add(car);
-  car.add(mesh(rbox(0.12, 0.9, 1.1, 0.03), dark, 0, 0.45, 0));
-  car.add(mesh(rbox(1.5, 0.07, 0.16, 0.02), steel, 0.75, 0.04, 0.35)); car.add(mesh(rbox(1.5, 0.07, 0.16, 0.02), steel, 0.75, 0.04, -0.35));
-  const load = new THREE.Group(); load.position.set(0.85, 0.1, 0); car.add(load);
-  load.add(mesh(rbox(1.5, 0.2, 1.4, 0.03), smat(C.wood), 0, 0.1, 0));
-  load.add(mesh(rbox(1.4, 1.1, 1.3, 0.08), smat(C.kraft), 0, 0.75, 0));
+  car.add(mesh(boxG(0.1, 0.45, 1.15), dark, 0, 0.3, 0));
+  for (let i = 0; i < 6; i++) car.add(mesh(boxG(0.05, 0.8, 0.05), dark, 0, 0.9, -0.5 + i * 0.2, false));
+  car.add(mesh(boxG(0.06, 0.06, 1.15), dark, 0, 1.3, 0, false));
+  for (const z of [0.35, -0.35]) { car.add(mesh(boxG(0.07, 0.5, 0.14), steel, 0.04, 0.25, z)); car.add(mesh(boxG(1.5, 0.06, 0.14), steel, 0.78, 0.03, z)); }
+  const load = D(new THREE.Group()); load.position.set(0.85, 0.1, 0); car.add(load);
+  pallet(load, 0, 0, 0);
+  const lb = new THREE.Mesh(boxG(1.4, 1.1, 1.3), stackMats()); lb.position.set(0, 0.2 + 0.55, 0); lb.castShadow = true; load.add(lb);
+  for (const xx of [-0.35, 0.35]) load.add(mesh(boxG(0.04, 1.12, 1.32), smat(0x2b3f73), xx, 0.75, 0, false)); // straps
+  bake(load); bake(car);
   const wheels = g.children.filter((c) => c.userData.wheel);
-  d.legL.userData.dyn = d.legR.userData.dyn = d.armL.userData.dyn = d.armR.userData.dyn = false; // seated driver doesn't move
+  d.g.traverse((o) => { o.userData.dyn = false; }); // seated driver doesn't move: merge into the forklift
   bake(g);
   return { g, car, load, beaconM, wheels };
 }
@@ -1562,6 +1962,8 @@ function forklift(scene) {
 // door openings (drawing px on the wall line; last value = which way the door swings)
 const DOORS = [[845, 133, 1], [922, 127, 1], [909, 205, -1], [909, 238, -1], [1018, 302, -1], [980, 412, -1]];
 const OPEN_DOORS = [12, 11, 2];
+const DOCK_WALL_H = 4.6; // the dock wall is tall enough for the 3.4-unit doors and trailers
+const DOCKS = new Map(); // dock door number → { panel, open, target }
 // big drive-in door with a ramp (drawing px: center x, half width; ramp length in units)
 const RAMP = { x: 680, half: 30, len: 9 }; // trailers parked here are loaded by the forklifts
 const FACE = { w: [-1, 0], e: [1, 0], n: [0, -1], s: [0, 1] };
@@ -1572,16 +1974,21 @@ function spot(cx, cy, face) {
 }
 function palletObj(parent, h = 1.1) {
   const g = new THREE.Group(); parent.add(g);
-  g.add(mesh(rbox(1.5, 0.2, 1.4, 0.03), smat(C.wood), 0, 0.1, 0));
-  const load = mesh(rbox(1.4, h, 1.3, 0.08), smat(C.kraft), 0, 0.2 + h / 2, 0); g.add(load);
-  g.add(mesh(rbox(1.42, 0.07, 1.32, 0.02), smat(C.blue), 0, 0.2 + h * 0.72, 0, false));
+  pallet(g, 0, 0, 0, (parent.children.length) % 3);
+  // load: a stack of flat sheets (the side shows each sheet), two straps and corner boards; scales with the load
+  const load = new THREE.Mesh(boxG(1.4, h, 1.3), stackMats()); load.position.set(0, 0.2 + h / 2, 0); load.castShadow = true; load.receiveShadow = true; g.add(load);
+  const strap = smat(0x2b3f73, { roughness: 0.5 }), cb = smat(0xcfb58a, { roughness: 0.9 });
+  for (const xx of [-0.4, 0.4]) { load.add(mesh(boxG(0.05, 1.01, 1.31), strap, xx, 0, 0, false)); load.add(mesh(boxG(0.05, 0.01, 1.31), strap, xx, 0.505, 0, false)); }
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) load.add(mesh(boxG(0.1, 1.0, 0.1), cb, sx * 0.68, 0, sz * 0.63, false)); // corner boards
+  const tag = new THREE.Mesh(boxG(0.3, 0.2, 0.01), smat(0xffffff)); tag.position.set(0.2, 0.1, 0.656); load.add(tag);  // load tag
+  load.userData.dyn = true; bake(load); bake(g);
   g.userData.load = load;
   return g;
 }
 function buildForklifts(scene, anims) {
   // ---- staging areas ----
   const decor = new THREE.Group(); scene.add(decor);
-  const empties = (px, py, n = 6) => { for (let i = 0; i < n; i++) decor.add(mesh(rbox(1.5, 0.2, 1.4, 0.03), smat(i % 2 ? C.wood : 0xa77a48), X(px), 0.1 + i * 0.21, Z(py))); };
+  const empties = (px, py, n = 6) => { for (let i = 0; i < n; i++) pallet(decor, X(px) + ((i * 7) % 3 - 1) * 0.03, i * 0.205, Z(py), i); };
   const full = (px, py, two = false) => { const a = palletObj(decor); a.position.set(X(px), 0, Z(py)); if (two) { const b = palletObj(decor); b.position.set(X(px), 1.32, Z(py)); } };
   const AREAS = {
     A: [290, 350, 380, 410, 440].map((y) => spot(128, y, 'w')),     // west wall
@@ -1723,44 +2130,133 @@ const TRAILER = 14, CAB = 3.4;
 function truck(scene, cabColor, withCab = true) {
   const g = new THREE.Group(); scene.add(g);
   // origin = middle of the trailer; the cab points along +x
-  const white = smat(0xf7f8fb), dark = smat(C.frame), cab = smat(cabColor), blue = smat(C.blue), glass = smat(0x8fb0d9, { roughness: 0.3 });
-  g.add(mesh(rbox(TRAILER, 3.3, 2.6, 0.18), white, 0, 1.0 + 1.65, 0));
-  g.add(mesh(rbox(TRAILER * 0.96, 0.32, 2.64, 0.06), blue, 0, 2.0, 0, false));
-  g.add(mesh(rbox(TRAILER, 0.25, 1.2, 0.05), dark, 0, 0.88, 0));
-  if (withCab) {
-  // cab with windshield
-  g.add(mesh(rbox(CAB, 2.6, 2.5, 0.35), cab, TRAILER / 2 + CAB / 2 + 0.3, 0.6 + 1.3, 0));
-  g.add(mesh(rbox(0.12, 1.0, 2.1, 0.04), glass, TRAILER / 2 + CAB + 0.32, 2.4, 0, false));
-  g.add(mesh(rbox(1.6, 0.9, 2.3, 0.25), cab, TRAILER / 2 + 0.8, 3.2, 0)); // sleeper roof fairing
-  g.add(mesh(rbox(TRAILER / 2 + CAB, 0.3, 1.0, 0.05), dark, TRAILER / 4 + CAB / 2, 0.75, 0));
-  } else {
-    // dropped trailer: landing legs instead of a tractor
-    g.add(mesh(rbox(0.25, 1.0, 2.2, 0.05), dark, TRAILER / 2 - 2.5, 0.5, 0));
-  }
+  const white = smat(0xf3f4f2, { roughness: 0.45, metalness: 0.2, userData: { keep: true } }), dark = smat(0x2b2e33, { roughness: 0.7 }), steel = smat(0x9aa1aa, { roughness: 0.45, metalness: 0.6 });
+  const cab = paint(cabColor), chrome = smat(0xe6e9ee, { roughness: 0.12, metalness: 0.95, userData: { keep: true } }), glass = smat(0x1c2530, { roughness: 0.06, metalness: 0.4, userData: { keep: true } });
+  const tire = smat(0x1b1d20, { roughness: 0.92 }), alu = smat(0xcfd4da, { roughness: 0.2, metalness: 0.9, userData: { keep: true } });
+  const amberL = new THREE.MeshStandardMaterial({ color: C.amber, emissive: 0xff8a00, emissiveIntensity: 1 });
+  const redL = smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.5 });
+  const L = TRAILER, H = 3.6, Wt = 2.7, y0 = 1.27; // trailer floor at dock height (level with the plant floor)
+  // dry-van trailer: smooth white panels, posts every ~1.1 units, top / bottom rails, rear doors
+  g.add(mesh(boxG(L, H, Wt), white, 0, y0 + H / 2, 0));
+  const nP = Math.round(L / 1.1);
+  for (let i = 0; i <= nP; i++) for (const z of [-1, 1]) g.add(mesh(boxG(0.07, H, 0.03), steel, -L / 2 + (i * L) / nP, y0 + H / 2, z * (Wt / 2 + 0.015), false));
+  for (const y of [y0 + 0.06, y0 + H - 0.06]) for (const z of [-1, 1]) g.add(mesh(boxG(L, 0.12, 0.05), steel, 0, y, z * (Wt / 2 + 0.02), false));
+  g.add(mesh(boxG(L * 0.6, 0.32, 0.02), smat(C.blue), 0.4, y0 + H * 0.62, Wt / 2 + 0.04, false));  // company stripe
+  g.add(mesh(boxG(L * 0.6, 0.32, 0.02), smat(C.blue), 0.4, y0 + H * 0.62, -Wt / 2 - 0.04, false));
+  // rear doors: two leaves, hinges and lock rods, tail lights, bumper
+  const rx = -L / 2 - 0.02;
+  g.add(mesh(boxG(0.04, H - 0.2, 0.02), dark, rx, y0 + H / 2, 0, false));
+  for (const z of [-0.95, -0.35, 0.35, 0.95]) g.add(mesh(boxG(0.05, H - 0.4, 0.05), chrome, rx - 0.02, y0 + H / 2, z, false)); // lock rods
+  for (const y of [y0 + 0.5, y0 + H / 2, y0 + H - 0.5]) for (const z of [-1, 1]) g.add(mesh(boxG(0.05, 0.12, 0.3), steel, rx - 0.02, y, z * 1.15, false)); // hinges
+  for (const z of [-1, 1]) { g.add(mesh(cylG(0.09, 0.05, 12), redL, rx - 0.05, y0 - 0.1, z * 1.0, false).rotateZ(Math.PI / 2)); }
+  g.add(mesh(boxG(0.12, 0.14, Wt * 0.85), steel, rx - 0.15, y0 - 0.45, 0, false)); // ICC bumper
+  for (let i = 0; i < 5; i++) for (const z of [-1, 1]) g.add(mesh(cylG(0.04, 0.03, 8), amberL, -L / 2 + 1 + i * (L - 2) / 4, y0 + H - 0.15, z * (Wt / 2 + 0.04), false).rotateX(Math.PI / 2)); // side markers
+  // floor frame, landing gear, tandem axles with dual wheels, mud flaps
+  g.add(mesh(boxG(L, 0.25, 1.1), dark, 0, y0 - 0.12, 0));
+  g.add(mesh(boxG(2.6, 0.3, 1.2), dark, -L / 2 + 1.65, y0 - 0.35, 0)); // slider
+  for (const z of [-0.6, 0.6]) { g.add(mesh(boxG(0.12, y0 - 0.2, 0.12), steel, L / 2 - 2.5, (y0 - 0.2) / 2, z)); g.add(mesh(boxG(0.4, 0.06, 0.4), steel, L / 2 - 2.5, 0.05, z)); g.add(mesh(boxG(0.1, 0.1, 0.3), dark, L / 2 - 2.5, y0 - 0.5, z + 0.1)); } // landing gear + crank
   const wheels = [];
-  for (const x of (withCab ? [-TRAILER / 2 + 1.0, -TRAILER / 2 + 2.3, TRAILER / 2 - 0.2, TRAILER / 2 + 1.0, TRAILER / 2 + CAB - 0.4] : [-TRAILER / 2 + 1.0, -TRAILER / 2 + 2.3])) for (const z of [1.05, -1.05]) {
-    const w0 = mesh(cylG(0.5, 0.45, 12), dark, x, 0.5, z), w = withCab ? D(w0) : w0; w.rotation.x = Math.PI / 2; g.add(w); wheels.push(w); // dropped trailers don't roll
+  const dual = (x, roll) => { for (const z of [1, -1]) {
+    const w0 = new THREE.Group(); w0.position.set(x, 0.5, z * 0.98); w0.rotation.x = Math.PI / 2;
+    for (const dz of [-0.17, 0.17]) w0.add(mesh(cylG(0.5, 0.3, 22), tire, 0, dz, 0));
+    w0.add(mesh(cylG(0.3, 0.64, 16), alu, 0, 0, 0, false));
+    w0.add(mesh(cylG(0.1, 0.7, 10), steel, 0, 0, 0, false));
+    bake(w0); const w = roll ? D(w0) : w0; g.add(w); wheels.push(w); } };
+  for (const x of [-L / 2 + 1.0, -L / 2 + 2.3]) dual(x, withCab);
+  for (const z of [-1, 1]) g.add(mesh(boxG(0.04, 0.6, 0.6), dark, -L / 2 + 0.3, 0.35, z * 1.0, false)); // mud flaps
+  if (withCab) {
+    // conventional tractor: chassis rails, long hood, grille, sleeper cab, stacks, tanks, fifth wheel
+    const cx = L / 2 + 0.3, cl = CAB;
+    g.add(mesh(boxG(cl + 2.4, 0.3, 1.0), dark, L / 2 - 0.5 + cl / 2, 0.85, 0));                       // frame rails
+    g.add(mesh(boxG(1.5, 0.15, 1.5), steel, L / 2 - 1.0, 1.08, 0));                                     // fifth wheel plate
+    const cabP = [[0, 0.75], [cl, 0.75], [cl + 0.05, 1.3], [cl - 0.05, 2.15], [cl - 0.9, 2.3], [cl - 1.3, 3.35], [0.2, 3.45], [0, 3.3]];
+    g.add(mesh(profile('cab', cabP, 2.45, 0.12), cab, cx, 0, 0));
+    g.add(mesh(profile('ws', [[cl - 0.95, 2.32], [cl - 1.32, 3.3], [cl - 1.5, 3.3], [cl - 1.1, 2.3]], 2.2, 0.03), glass, cx, 0, 0)); // windshield
+    for (const z of [-1, 1]) g.add(mesh(boxG(0.8, 0.7, 0.04), glass, cx + cl - 1.9, 2.75, z * 1.235, false));                      // door windows
+    g.add(mesh(boxG(0.06, 1.05, 1.5), chrome, cx + cl + 0.05, 1.65, 0, false));                       // grille
+    for (let i = 0; i < 7; i++) g.add(mesh(boxG(0.07, 0.03, 1.45), dark, cx + cl + 0.08, 1.2 + i * 0.14, 0, false));
+    g.add(mesh(boxG(0.3, 0.35, 2.5), chrome, cx + cl + 0.12, 0.85, 0));                               // bumper
+    for (const z of [-1, 1]) {
+      g.add(mesh(boxG(0.08, 0.2, 0.4), smat(0xfff7e0, { emissive: 0xfff2cc, emissiveIntensity: 0.4 }), cx + cl + 0.02, 1.55, z * 0.95, false)); // headlights
+      g.add(mesh(cylG(0.12, 3.0, 12), chrome, cx + 0.15, 3.0, z * 1.0));                                 // exhaust stacks
+      const tank = mesh(cylG(0.38, 1.4, 20), alu, cx + 1.1, 0.75, z * 1.05); tank.rotation.z = Math.PI / 2; g.add(tank); // fuel tanks
+      g.add(mesh(boxG(0.2, 0.06, 0.12), chrome, cx + cl - 1.4, 2.85, z * 1.4, false));                     // mirror arms
+      g.add(mesh(boxG(0.08, 0.55, 0.22), dark, cx + cl - 1.4, 2.6, z * 1.45, false));                       // mirrors
+      g.add(mesh(boxG(0.5, 0.12, 0.25), steel, cx + 1.6, 1.1, z * 1.35, false));                            // step
+    }
+    g.add(mesh(boxG(0.15, 0.08, 1.8), amberL, cx + cl - 1.25, 3.4, 0, false));                       // cab clearance lights
+    g.add(mesh(profile('fair', [[0, 3.4], [1.6, 3.45], [1.4, 4.1], [0.1, 4.15]], 2.3, 0.1), cab, cx, 0, 0)); // roof fairing
+    // steer axle + drive tandem
+    const steer = (x) => { for (const z of [1, -1]) { const w0 = new THREE.Group(); w0.position.set(x, 0.5, z * 1.05); w0.rotation.x = Math.PI / 2; w0.add(mesh(cylG(0.5, 0.32, 22), tire, 0, 0, 0)); w0.add(mesh(cylG(0.32, 0.34, 16), alu, 0, 0, 0, false)); bake(w0); const w = D(w0); g.add(w); wheels.push(w); } };
+    steer(cx + cl - 0.55);
+    dual(L / 2 - 0.2, true); dual(L / 2 + 1.0, true);
+    for (const z of [-1, 1]) g.add(mesh(boxG(1.9, 0.08, 0.7), dark, L / 2 + 0.4, 1.05, z * 1.0, false)); // drive fenders
   }
   // running lights
-  const lm = new THREE.MeshStandardMaterial({ color: C.amber, emissive: 0xff8a00, emissiveIntensity: 1 });
-  if (withCab) for (const z of [1.2, -1.2]) g.add(mesh(cylG(0.1, 0.12, 8), lm, TRAILER / 2 + CAB + 0.35, 1.2, z, false));
+  const lm = amberL;
+  if (withCab) for (const z of [1.2, -1.2]) g.add(mesh(cylG(0.1, 0.12, 8), lm, L / 2 + CAB + 0.4, 1.2, z, false));
   bake(g);
   return { g, wheels, lm };
 }
 
-function car(scene, color, moving = false) {
+// ---------- vehicles ----------
+// side profile (x along the car, y up) pushed out across the width, with soft edges
+const profCache = new Map();
+function profile(key, pts, depth, bevel = 0.06) {
+  const k = key + '|' + depth.toFixed(3);
+  if (profCache.has(k)) return profCache.get(k);
+  const sh = new THREE.Shape(); sh.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1]);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: depth - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 4 });
+  g.translate(0, 0, -(depth - bevel * 2) / 2); g.computeVertexNormals();
+  profCache.set(k, g); return g;
+}
+const paint = (c) => smat(c, { roughness: 0.28, metalness: 0.55, userData: { keep: true } });
+const CAR_TYPES = {
+  sedan: { body: [[-2.05, 0.3], [2.0, 0.3], [2.08, 0.52], [2.02, 0.8], [1.25, 0.92], [0.6, 1.0], [-1.65, 1.0], [-2.05, 0.92], [-2.12, 0.6]],
+    glass: [[0.62, 0.98], [-0.1, 1.45], [-1.05, 1.45], [-1.7, 0.98]], roofX: [-1.02, -0.12], roofY: 1.45 },
+  suv: { body: [[-2.05, 0.34], [2.0, 0.34], [2.08, 0.6], [2.02, 0.95], [1.3, 1.08], [0.75, 1.12], [-2.0, 1.12], [-2.1, 0.6]],
+    glass: [[0.78, 1.1], [0.1, 1.68], [-1.95, 1.68], [-2.02, 1.1]], roofX: [-1.95, 0.08], roofY: 1.68 },
+  pickup: { body: [[-2.1, 0.36], [2.0, 0.36], [2.08, 0.62], [2.02, 0.98], [1.25, 1.1], [0.7, 1.12], [-0.45, 1.12], [-0.45, 1.05], [-2.1, 1.05], [-2.15, 0.62]],
+    glass: [[0.72, 1.1], [0.12, 1.66], [-0.4, 1.66], [-0.42, 1.1]], roofX: [-0.4, 0.1], roofY: 1.66 },
+};
+function car(scene, color, moving = false, kind) {
   const g = new THREE.Group(); scene.add(g); // scene may also be a parent group
-  const body = smat(color), dark = smat(C.frame), glass = smat(0x9fb6d6, { roughness: 0.3 });
-  g.add(mesh(rbox(4.0, 0.85, 1.9, 0.3), body, 0, 0.75, 0));
-  g.add(mesh(rbox(2.2, 0.7, 1.7, 0.3), glass, -0.25, 1.45, 0));
-  g.add(mesh(rbox(2.0, 0.12, 1.72, 0.06), body, -0.25, 1.82, 0));
+  const T = CAR_TYPES[kind || (['sedan', 'suv', 'sedan', 'pickup', 'suv'][(color >>> 3) % 5])];
+  const body = paint(color), W = 1.84;
+  const glass = smat(0x1c2530, { roughness: 0.06, metalness: 0.4, userData: { keep: true } });
+  const tire = smat(0x1b1d20, { roughness: 0.92 }), rim = smat(0xc9ced6, { roughness: 0.25, metalness: 0.85, userData: { keep: true } });
+  const trim = smat(0x22252a, { roughness: 0.6 }), chrome = smat(0xe1e5ea, { roughness: 0.15, metalness: 0.9, userData: { keep: true } });
+  g.add(mesh(profile(kind + 'b' + T.body.length + T.body[0][1], T.body, W, 0.09), body, 0, 0, 0));
+  g.add(mesh(profile('g' + T.glass[1][1] + T.glass[2][0], T.glass, W * 0.86, 0.05), glass, 0, 0, 0));
+  const rl = T.roofX[1] - T.roofX[0];
+  g.add(mesh(boxG(rl + 0.16, 0.08, W * 0.9), body, (T.roofX[0] + T.roofX[1]) / 2, T.roofY + 0.06, 0)); // roof
+  for (const zz of [-1, 1]) {
+    g.add(mesh(boxG(0.1, T.roofY - T.glass[0][1], 0.04), body, (T.roofX[0] + T.roofX[1]) / 2 + 0.25, (T.roofY + T.glass[0][1]) / 2, zz * W * 0.43, false)); // B pillar
+    g.add(mesh(boxG(0.02, 0.5, 0.02), trim, 0.45, 0.7, zz * (W / 2 + 0.005), false)); g.add(mesh(boxG(0.02, 0.5, 0.02), trim, -0.6, 0.7, zz * (W / 2 + 0.005), false)); // door seams
+    g.add(mesh(boxG(0.18, 0.04, 0.03), chrome, 0.2, 0.86, zz * (W / 2 + 0.01), false)); g.add(mesh(boxG(0.18, 0.04, 0.03), chrome, -0.85, 0.86, zz * (W / 2 + 0.01), false)); // handles
+    g.add(mesh(boxG(0.16, 0.12, 0.2), body, T.glass[0][0] - 0.12, T.glass[0][1] + 0.04, zz * (W / 2 + 0.08), false)); // mirror
+    g.add(mesh(boxG(0.06, 0.1, 0.38), smat(0xfff7e0, { emissive: 0xfff2cc, emissiveIntensity: 0.35, roughness: 0.2 }), T.body[2][0] - 0.03, 0.72, zz * 0.62, false)); // headlights
+    g.add(mesh(boxG(0.06, 0.12, 0.34), smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.4, roughness: 0.25 }), T.body[T.body.length - 1][0] + 0.02, 0.78, zz * 0.64, false)); // tail lights
+  }
+  g.add(mesh(boxG(0.05, 0.22, 0.9), trim, T.body[2][0] + 0.01, 0.55, 0, false));                   // grille
+  g.add(mesh(boxG(0.04, 0.14, 0.42), smat(0xf4f5f2), T.body[2][0] + 0.03, 0.4, 0, false));          // front plate
+  g.add(mesh(boxG(0.04, 0.14, 0.42), smat(0xf4f5f2), T.body[T.body.length - 1][0] - 0.02, 0.55, 0, false)); // rear plate
+  g.add(mesh(boxG(4.1, 0.12, W * 0.9), trim, 0, 0.3, 0, false));                                      // rocker / underbody
+  if (kind === 'pickup' || T === CAR_TYPES.pickup) g.add(mesh(boxG(1.6, 0.05, W * 0.86), smat(0x2a2d32), -1.27, 1.0, 0, false)); // bed liner
   const wheels = [];
-  for (const x of [1.3, -1.3]) for (const z of [0.88, -0.88]) { const w0 = mesh(cylG(0.38, 0.26, 12), dark, x, 0.38, z), w = moving ? D(w0) : w0; /* parked cars' wheels get merged */ w.rotation.x = Math.PI / 2; g.add(w); wheels.push(w); }
+  for (const x of [1.3, -1.32]) for (const z of [0.86, -0.86]) {
+    const w0 = new THREE.Group(); w0.position.set(x, 0.37, z); w0.rotation.x = Math.PI / 2;
+    w0.add(mesh(cylG(0.37, 0.26, 20), tire, 0, 0, 0));
+    w0.add(mesh(cylG(0.24, 0.27, 16), rim, 0, 0, 0, false));
+    for (let k = 0; k < 5; k++) { const sp = mesh(boxG(0.05, 0.28, 0.4), rim, 0, 0, 0, false); sp.rotation.y = (k / 5) * Math.PI; w0.add(sp); }
+    bake(w0); const w = moving ? D(w0) : w0; g.add(w); wheels.push(w);
+  }
   bake(g);
   return { g, wheels };
 }
 
 function buildTrucks(scene, anims) {
+  const TRK = []; // moving trucks (street cars keep their distance)
   const yardLock = { owner: null }; // only one vehicle moves through the yard / junction at a time
   // asphalt yard, lane lines, dock stripes
   const yard = new THREE.Group(); scene.add(yard);
@@ -1782,7 +2278,7 @@ function buildTrucks(scene, anims) {
   // pallet yard on the west side: stacks of empty pallets (roll-up door left clear)
   for (const px of [-36, -13, 10]) for (let py = 445; py <= 605; py += 22) {
     const n = 5 + ((px * 7 + py * 3) % 9 + 9) % 9; // 5–13 pallets high
-    for (let k = 0; k < n; k++) yard.add(mesh(rbox(1.5, 0.2, 1.4, 0.03), smat(k % 3 === 2 ? 0xa77a48 : C.wood), X(px) + ((k * 13) % 3 - 1) * 0.03, -0.18 + k * 0.21, Z(py)));
+    for (let k = 0; k < n; k++) pallet(yard, X(px) + ((k * 13) % 3 - 1) * 0.03, -0.28 + k * 0.205, Z(py), k);
   }
   yard.add(mesh(rbox(NS * SPOT + 1, 0.3, 0.5, 0.08), smat(0xc9ced8), PX0 + (NS * SPOT) / 2, -0.12, YARD.wall - 0.6)); // curb at the building
   const asphalt = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(x1 - x0, z1 - z0), 10), smat(0xffffff, { roughness: 0.95, map: asphaltTex() }));
@@ -1802,12 +2298,12 @@ function buildTrucks(scene, anims) {
   // grass island between the parking lot and the street (narrows the lot entrance), with the company sign
   { const cx0 = X(1080), cx1 = ROAD_X - 5.1, cz0 = Z(-100), cz1 = YARD.wall;
     yard.add(mesh(rbox(cx1 - cx0 + 0.3, 0.16, cz1 - cz0 + 0.3, 0.06), smat(0xc9ced8), (cx0 + cx1) / 2, -0.22, (cz0 + cz1) / 2)); // curb
-    yard.add(mesh(rbox(cx1 - cx0, 0.18, cz1 - cz0, 0.06), smat(0x7fbf5a, { roughness: 1 }), (cx0 + cx1) / 2, -0.19, (cz0 + cz1) / 2));
+    yard.add(mesh(rbox(cx1 - cx0, 0.18, cz1 - cz0, 0.06), smat(0xffffff, { roughness: 1, map: grassTex() }), (cx0 + cx1) / 2, -0.19, (cz0 + cz1) / 2));
     ISLAND.push(cx0, cx1, cz0, cz1); }
   for (let k = 1; k <= 13; k++) { const px = 186 + ((12 - k) * (620 - 186)) / 11 + (620 - 186) / 22; const st = mesh(rbox(0.16, 0.02, TRAILER + 1, 0.01), smat(0xffffff), X(px), -0.26, YARD.wall - (TRAILER + 1) / 2, false); yard.add(st); }
   bake(yard);
   // parked cars (one spot in row A is left open for the car that comes and goes)
-  const CAR_COLORS = [0xffffff, C.blue, C.red, 0x9aa3b5, C.navy, 0xd9dde5, 0x3a404b, C.amber];
+  const CAR_COLORS = [0xf2f2f0, 0x1a1c20, 0xa9aeb5, 0x5d636b, 0x1f3354, 0x8e1c1f, 0xe8e6e0, 0x2c3a2e, 0x6e2230, 0xc7c9cc, 0x0f1012, 0x34507a];
   let ci = 0;
   const parked = new THREE.Group(); scene.add(parked);
   for (const [zc, faceN] of [[rowA, true], [rowB, false]]) for (let i = 0; i < NS; i++) {
@@ -1884,12 +2380,12 @@ function buildTrucks(scene, anims) {
   // yard traffic control: only one truck moves in the yard / at the road junction at a time
   agents.forEach((a) => {
     const tk = truck(scene, a.color);
-    tk.g.visible = false;
+    tk.g.visible = false; TRK.push(tk.g);
     let segs = [], si = 0, s = 0, di = 0, hold = a.delay;
     const tan = new THREE.Vector3();
     const line = (ax, az, bx, bz) => new THREE.LineCurve3(new THREE.Vector3(ax, 0, az), new THREE.Vector3(bx, 0, bz));
     const plan = () => {
-      const door = a.doors[di % a.doors.length], ramp = door === 'R';
+      const door = a.doors[di % a.doors.length], ramp = door === 'R'; a.door = door;
       const xd = ramp ? X(RAMP.x) : doorX(door);
       const fromNorth = di % 2 === 0, toNorth = (di + (a.color === C.red ? 1 : 0)) % 3 !== 0; di++;
       const dock = ramp ? YARD.wall + 1 - TRAILER / 2 : YARD.wall - 0.35 - TRAILER / 2, turnX = xd - 15; // ramp: back up the ramp, rear just inside the door
@@ -1931,6 +2427,8 @@ function buildTrucks(scene, anims) {
         si++; s = 0; if (si >= segs.length) plan();
         return;
       }
+      const dk = DOCKS.get(a.door);
+      if (dk) { if (g.docked || (g.rev && s / g.len > 0.55)) { dk.target = 1; a.atDock = true; } else if (a.atDock && g.c && !g.rev && s / g.len > 0.05) { dk.target = 0; a.atDock = false; } }
       if (g.wait !== undefined) {
         tk.g.visible = !g.hidden;
         s += dt;
@@ -1944,13 +2442,37 @@ function buildTrucks(scene, anims) {
       const p = g.c.getPointAt(u); g.c.getTangentAt(u, tan);
       if (g.rev) tan.multiplyScalar(-1);
       const onRamp = Math.abs(p.x - X(RAMP.x)) < 4 && p.z > YARD.wall - RAMP.len - 4 ? Math.min(1, Math.max(0, (p.z - (YARD.wall - RAMP.len - 4)) / (RAMP.len + 4))) : 0;
-      tk.g.position.set(p.x, -0.27 + onRamp * 0.27, p.z);
+      tk.g.position.set(p.x, -0.27 + onRamp * 1.27, p.z);
       tk.g.rotation.y = -Math.atan2(tan.z, tan.x);
       tk.wheels.forEach((w) => (w.rotation.y += (g.rev ? -1 : 1) * dt * g.v * 2));
       tk.lm.emissiveIntensity = g.rev ? 0.6 + 0.6 * Math.max(0, Math.sin(t * 9)) : 0.8;
       if (u >= 1) { si++; s = 0; if (si >= segs.length) plan(); }
     });
   });
+  // street traffic: cars drive both ways on the side road, slow down and stop behind a truck
+  { const SB = ROAD_X - 2.2, NB = ROAD_X + 2.2, zN = rz0 + 1, zS = rz1 - 1, cols = [0xf2f2f0, 0x1a1c20, 0x8e1c1f, 0xa9aeb5, 0x1f3354, 0x5d636b];
+    const cars = [];
+    for (let i = 0; i < 6; i++) {
+      const south = i % 2 === 0, c = car(scene, cols[i], true);
+      c.g.rotation.y = south ? -Math.PI / 2 : Math.PI / 2; // nose along the lane
+      const st = { c, south, x: south ? SB : NB, z: zN + ((i * 37) % 60) / 60 * (zS - zN), v: 5 + (i % 3), vNow: 0 };
+      cars.push(st);
+    }
+    anims.push((t, dt) => {
+      for (const st of cars) {
+        const dir = st.south ? 1 : -1;
+        let gap = 99;
+        for (const g of TRK) if (g.visible && Math.abs(g.position.x - st.x) < 2.6) { const d = (g.position.z - st.z) * dir; if (d > 0) gap = Math.min(gap, d - 9); }
+        for (const o of cars) if (o !== st && o.south === st.south) { const d = (o.z - st.z) * dir; if (d > 0) gap = Math.min(gap, d - 4.5); }
+        const want = gap < 1 ? 0 : Math.min(st.v, gap * 0.9);
+        st.vNow += Math.max(-dt * 8, Math.min(dt * 3, want - st.vNow));
+        st.z += dir * st.vNow * dt;
+        if (st.south && st.z > zS) st.z = zN; if (!st.south && st.z < zN) st.z = zS;
+        st.c.g.position.set(st.x, -0.27, st.z);
+        st.c.wheels.forEach((w) => (w.rotation.y -= dt * st.vNow * 2.6));
+      }
+    });
+  }
 }
 
 // =====================================================================
@@ -1982,6 +2504,20 @@ function buildLandscape(scene, anims) {
     const [ix0, ix1, iz0, iz1] = ISLAND;
     for (let i = 0; i < 5; i++) bush(ix0 + 0.9 + i * ((ix1 - ix0 - 1.8) / 4), iz0 + 0.9, k++);
     for (const [tx, tz] of [[ix0 + (ix1 - ix0) * 0.62, iz0 + 4.2], [ix0 + (ix1 - ix0) * 0.3, iz0 + 9.5]]) spots.push([tx, tz, 0.1]);
+    // flagpole beside the sign, flag waving in the breeze
+    { const fx = (ix0 + ix1) / 2 - 4.2, fz = iz1 - 3.0;
+      g.add(mesh(cylG(0.08, 9, 12), smat(0xd6dbe1, { metalness: 0.9, roughness: 0.2 }), fx, -0.29 + 4.5, fz));
+      g.add(mesh(new THREE.SphereGeometry(0.16, 12, 8), smat(0xd4af37, { metalness: 0.9, roughness: 0.25 }), fx, -0.29 + 9.1, fz));
+      const fc = document.createElement('canvas'); fc.width = 380; fc.height = 200; const fk = fc.getContext('2d');
+      for (let i = 0; i < 13; i++) { fk.fillStyle = i % 2 ? '#ffffff' : '#b22234'; fk.fillRect(0, (i * 200) / 13, 380, 200 / 13 + 1); }
+      fk.fillStyle = '#3c3b6e'; fk.fillRect(0, 0, 152, 108); fk.fillStyle = '#ffffff';
+      for (let r = 0; r < 9; r++) for (let c = 0; c < (r % 2 ? 5 : 6); c++) { fk.beginPath(); fk.arc(13 + c * 25 + (r % 2 ? 12 : 0), 8 + r * 11, 3.2, 0, Math.PI * 2); fk.fill(); }
+      const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace;
+      const fg = new THREE.PlaneGeometry(3.0, 1.6, 24, 8); fg.translate(1.5, 0, 0);
+      const flag = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: ft, side: THREE.DoubleSide, roughness: 0.8 }));
+      flag.position.set(fx + 0.08, -0.29 + 8.1, fz); flag.castShadow = true; scene.add(flag);
+      const p0 = fg.attributes.position.array.slice();
+      anims.push((t) => { const p = fg.attributes.position; for (let i = 0; i < p.count; i++) { const x = p0[i * 3], y = p0[i * 3 + 1]; const k = x / 3; p.setZ(i, Math.sin(x * 2.2 - t * 5) * 0.22 * k + Math.sin(y * 3 + t * 3) * 0.04 * k); p.setY(i, y - k * k * 0.12); } p.needsUpdate = true; fg.computeVertexNormals(); }); }
     // monument sign: stone base, white panel with the company name on both faces
     const sx = (ix0 + ix1) / 2 + 0.6, sz = iz1 - 3.2;
     g.add(mesh(rbox(5.2, 0.7, 1.0, 0.12), smat(0x9aa2af), sx, -0.1 + 0.35, sz));
