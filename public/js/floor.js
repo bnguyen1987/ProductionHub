@@ -3684,7 +3684,7 @@ function car(scene, color, moving = false, kind) {
 }
 
 function buildTrucks(scene, anims) {
-  const TRK = []; // moving trucks (street cars keep their distance)
+  const TRK = []; if (/[?&]debug\b/.test(location.search)) window.__TRK = TRK; // moving trucks (street cars keep their distance)
   const yardLock = { owner: null }; // only one vehicle moves through the yard / junction at a time
   // asphalt yard, lane lines, dock stripes
   const yard = new THREE.Group(); scene.add(yard);
@@ -3851,7 +3851,7 @@ function buildTrucks(scene, anims) {
       const door = a.doors[di % a.doors.length], ramp = door === 'R'; a.door = door;
       const xd = ramp ? X(RAMP.x) : doorX(door);
       const fromNorth = di % 2 === 0, toNorth = (di + (a.color === C.red ? 1 : 0)) % 3 !== 0; di++;
-      const dock = ramp ? YARD.wall + 1 - TRAILER / 2 : YARD.wall - 0.35 - TRAILER / 2, turnX = xd - 15; // ramp: back up the ramp, rear just inside the door
+      const dock = ramp ? Z(296) - TRAILER / 2 : YARD.wall - 0.35 - TRAILER / 2, turnX = xd - 15; // ramp: back up the ramp and right into the plant down the drive-in aisle, to be unloaded inside
       const SB = ROAD_X - 2.2, NB = ROAD_X + 2.2, northEnd = YARD.far - 16, southEnd = Z(698) + 6;
       const bez = (ax, az, cx, cz, bx, bz) => new THREE.QuadraticBezierCurve3(new THREE.Vector3(ax, 0, az), new THREE.Vector3(cx, 0, cz), new THREE.Vector3(bx, 0, bz));
       // arriving trucks only drive in (appear at the street end) once the yard is clear, so they never queue on the short street
@@ -3892,7 +3892,7 @@ function buildTrucks(scene, anims) {
         return;
       }
       const dk = DOCKS.get(a.door);
-      if (dk) { if (g.docked || (g.rev && s / g.len > 0.55)) { dk.target = 1; a.atDock = true; } else if (a.atDock && g.c && !g.rev && s / g.len > 0.05) { dk.target = 0; a.atDock = false; } }
+      if (dk) { if (g.docked || (g.rev && s / g.len > (a.door === 'R' ? 0.02 : 0.55))) { dk.target = 1; a.atDock = true; } else if (a.atDock && g.c && !g.rev && (a.door === 'R' ? tk.g.position.z + TRAILER / 2 + 1 < YARD.wall - 1 : s / g.len > 0.05)) { dk.target = 0; a.atDock = false; } /* the ramp door waits until the whole truck is out */ }
       drv.g.visible = !!g.docked;
       if (drv.g.visible) { drv.up.rotation.y = Math.sin(t * 0.4) * 0.5; drv.armR.rotation.z = 0.5; drv.elR.rotation.z = 1.2; }
       if (g.wait !== undefined) {
