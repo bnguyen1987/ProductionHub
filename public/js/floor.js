@@ -1225,7 +1225,25 @@ function buildPlant(scene, anims) {
     });
     r.add(mesh(boxG(0.5, 0.25, 0.02), smat(0xffffff, { map: rackLabelTex(Math.round(x1 / 40)) }), 0, 2.05, Dd / 2 + 0.01, false)); // rack sign
   };
-  plateRack(305, 213, 355, 245); plateRack(375, 213, 425, 245); plateRack(452, 213, 500, 245); plateRack(508, 213, 556, 245); plateRack(538, 574, 655, 588);
+  // printing plate racks: rolling frames with plates hanging on bars (polymer on clear carrier sheets)
+  const plateMats = [0, 1, 2, 3].map((k) => smat(0xffffff, { map: plateTex(k), roughness: 0.4, metalness: 0.05 }));
+  const platePlateRack = (x1, y1, x2, y2) => {
+    const r = new THREE.Group(); r.position.set((X(x1) + X(x2)) / 2, 0, (Z(y1) + Z(y2)) / 2); g.add(r);
+    const L = X(x2) - X(x1), Dd = Z(y2) - Z(y1);
+    r.add(mesh(boxG(L, 0.12, Dd), smat(0x3a404b), 0, 0.2, 0));                            // base frame
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { r.add(mesh(boxG(0.1, 2.6, 0.1), rackBlue, sx * (L / 2 - 0.05), 1.4, sz * (Dd / 2 - 0.05))); r.add(mesh(cylG(0.1, 0.12, 10), smat(0x1b1d20), sx * (L / 2 - 0.2), 0.1, sz * (Dd / 2 - 0.2), false).rotateX(Math.PI / 2)); }
+    for (const sz of [-1, 1]) r.add(mesh(boxG(L, 0.1, 0.1), rackBlue, 0, 2.65, sz * (Dd / 2 - 0.05)));
+    const n = Math.round(L / 0.3);
+    for (let i = 0; i < n; i++) {
+      const x = -L / 2 + 0.2 + i * (L - 0.4) / (n - 1);
+      r.add(mesh(boxG(0.04, 0.04, Dd), wire, x, 2.62, 0, false));                          // hanging bar
+      if ((i * 5) % 9 === 4) continue;                                                       // empty bar
+      const h = 1.6 + ((i * 7) % 4) * 0.12;
+      r.add(mesh(boxG(0.025, h, Dd * 0.8), plateMats[i % 4], x, 2.58 - h, 0, false));
+    }
+  };
+  platePlateRack(305, 213, 355, 245); platePlateRack(375, 213, 425, 245); platePlateRack(452, 213, 500, 245); platePlateRack(508, 213, 556, 245); // print plate racks
+  plateRack(538, 574, 655, 588); // ink rack
 
   // dock doors 12 → 1: 3.0 wide × 3.4 tall roll-up doors (a 9' × 10' door for an 8.5' wide trailer), with dock seals, bumpers,
   // a leveler plate inside, a dock light, and a red / green signal outside. Doors roll up when a trailer is backed in.
