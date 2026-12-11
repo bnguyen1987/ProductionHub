@@ -587,8 +587,11 @@ export function render(v) {
   const mid = () => { const lp = nums(L.lengthPanels), tl = lp.length ? sum(lp) : pin(L.blankL); return isFinite(tl) && tl > 0 ? fx(Math.max(0, tl / 2 - 3)) : '10'; };
   const addItem = (it) => { L.plates.push(it); sel = L.plates.length - 1; undo = null; paintPlates(); update(); };
   $('#lAddPlate').onclick = () => addItem({ kind: 'plate', panel: L.printPanels[0] || 1, start: '', width: '', text: '', flip: false });
-  $('#lAddBmc').onclick = () => addItem({ kind: 'bmc', panel: L.printPanels[0] || 1, start: mid(), ...bmcFromBoard(L.board), flip: false });
-  $('#lAddText').onclick = () => addItem({ kind: 'text', panel: 1, start: mid(), text: '', size: 'M', flip: false });
+  // the plant's usual spot for a BMC and text: the 1st length panel (past the glue tab) on P3
+  const usualSpot = (wIn) => { const g = geom(); const panel = g.rows.length >= 3 ? 3 : g.rows.length; if (!g.lp.length) return { panel, start: mid() };
+    const k = g.tab && g.lp.length > 1 ? 1 : 0, a = g.scores[k], len = g.lp[k]; return { panel, start: fx(Math.round(Math.max(a, a + (len - wIn) / 2) * 16) / 16) }; };
+  $('#lAddBmc').onclick = () => addItem({ kind: 'bmc', ...usualSpot(BMC_IN), ...bmcFromBoard(L.board), flip: false });
+  $('#lAddText').onclick = () => { const u = usualSpot(4); const besideBmc = L.plates.some((q) => q.kind === 'bmc' && q.panel === u.panel); addItem({ kind: 'text', panel: u.panel, start: fx(pin(u.start)), text: '', size: 'M', flip: false, ...(besideBmc ? { dy: 0.35 } : {}) }); }; // under the BMC when there is one
   // ---- die-cut sheet buttons ----
   $('#lSheetAuto').onclick = () => { L.sheetAuto = ''; if (autoSheet()) { syncDiePanels(); paintDie(); update(); } else flashMsg('Type the die blank width and length first.'); };
   $('#lDieImg').onchange = async (e) => {
@@ -1612,15 +1615,16 @@ async function readLayout(input) {
       const ps = placeStart(bm, bmcIn, lp);
       const hasPos = ps !== null || (bm.start_in !== null && bm.start_in !== undefined && isFinite(+bm.start_in));
       const bp = parseInt(bm.panel, 10);
-      const panel = bp >= 1 && (!n || bp <= n) ? bp : (Array.from({ length: n || 1 }, (_, k) => k + 1).find((k) => !pp.includes(k)) || 1);
-      const bStart = ps !== null ? ps : hasPos ? +bm.start_in : Math.max(0, (isFinite(tl) ? tl : 60) / 2 - 3);
+      const panel = bp >= 1 && (!n || bp <= n) ? bp : n >= 3 ? 3 : (n || 1); // not on the sheet: the plant's usual spot, P3
+      const tabK = lp.length >= 4 && lp[0] <= 2.5 ? 1 : 0; // past the glue tab
+      const bStart = ps !== null ? ps : hasPos ? +bm.start_in : lp.length ? Math.round((sum(lp.slice(0, tabK)) + Math.max(0, (lp[tabK] - bmcIn) / 2)) * 16) / 16 : Math.max(0, (isFinite(tl) ? tl : 60) / 2 - 3);
       const extra = str(bm.extra_text);
       L.plates.push({ kind: 'bmc', panel, start: fx(bStart), test: tst, wall, rating: String(parseInt(bm.value, 10) || def.rating), flip: !!bm.upside_down, nodim: !!extra, dy: extra ? (bm.upside_down ? 0.2 : -0.2) : 0 });
       // size text written with the BMC goes centered under the stamp (above it when upside down)
       if (extra) L.plates.push({ kind: 'text', panel, start: fx(Math.round(Math.max(lp.reduce((a, v) => (a + v <= bStart + 1e-6 ? a + v : a), 0) + 0.25, bStart + 0.5 - textIn(extra) / 2) * 16) / 16), text: extra, size: 'M', flip: !!bm.upside_down, dy: bm.upside_down ? -0.24 : 0.24 });
       const line = `Handwritten BMC note converted to a BMC stamp${bm.written ? ` (old sheet: "${str(bm.written)}")` : ''}.`;
       L.changes = (L.changes ? L.changes + '\n' : '') + line;
-      bmcMsg = ` <br>Found a BMC note and made a stamp (${esc(bmcLabel(L.plates.find((x) => x.kind === 'bmc')))}).${hasPos && bm.panel ? '' : ' Its spot was not on the sheet, so it is in the middle of a panel. Move it if needed.'}`;
+      bmcMsg = ` <br>Found a BMC note and made a stamp (${esc(bmcLabel(L.plates.find((x) => x.kind === 'bmc')))}).${hasPos && bm.panel ? '' : ' Its spot was not on the sheet, so it is in the usual place (1st length panel on P3). Move it if needed.'}`;
     }
     // die-cut job: the sheet becomes the layout; the drawing's own panels place the print on the die blank, then shift by the trim
     if (r.die_cut === true) {
