@@ -2639,7 +2639,7 @@ function navPath(x0, z0, x1, z1) {
   return pts.map((k) => { const x = NAV.x0 + ((k % N) + 0.5) * NAV.cs, z = NAV.z0 + (Math.floor(k / N) + 0.5) * NAV.cs; return [x, groundY(x, z), z]; });
 }
 const groundY = (x, z) => inPlant(x, z) || (x > X(931) && x < X(967) && z > Z(78) - 0.5) ? 0 : (Math.abs(x - X(RAMP.x)) < RAMP.half * SC && z > Z(78) - RAMP.len ? -0.27 * (Z(78) - z) / RAMP.len : -0.27);
-const ASM = () => ({ x: X(772) + 5 * 2.9, z: YARD.far + 2 }); // assembly point (the X in the front lot)
+const ASM = () => ({ x: X(772) + 5 * 2.9, z: YARD.wall - 8 }); // assembly point (the X painted in the front lot's drive aisle)
 const pxOf = (x, z) => [x / SC + OX, z / SC + OY];
 // open aisles on the plant floor (drawing px): people walk these instead of through machines
 const AISLE = { A: [170, 195], B: [440, 195], C: [620, 195], D: [760, 200], E: [760, 400], F: [760, 597], G: [705, 597], H: [420, 597], I: [340, 528], J: [170, 528] };
@@ -3387,6 +3387,7 @@ function buildForklifts(scene, anims) {
 // Truck yard north of the dock wall. Door k (1–12) sits at drawing x = 186 + (12 − k) × 39.45.
 const YARD = { wall: Z(78), near: Z(78) - 24, far: Z(78) - 24 }; // one lane in and out (vehicles take turns)
 const ROAD_X = X(1205); // north–south road past the east end of the yard
+const LOT_TREES = []; // trees in the parking lot planters: [x, z], filled in by buildTrucks, planted by buildLandscape
 const ISLAND = []; // grass island by the lot entrance: [x0, x1, z0, z1], filled in by buildTrucks
 const doorX = (k) => X(186 + ((12 - k) * (620 - 186)) / 11);
 const TRAILER = 14, CAB = 3.4;
@@ -3768,12 +3769,29 @@ function buildTrucks(scene, anims) {
   road.rotation.x = -Math.PI / 2; road.position.set(ROAD_X, -0.28, (rz0 + rz1) / 2); road.receiveShadow = true; yard.add(road);
   for (let z = rz0 + 2; z < rz1 - 2; z += 4) if (z < z0 - 1 || z > z1 + 1) yard.add(mesh(rbox(0.18, 0.02, 2, 0.01), smat(0xffd257), ROAD_X, -0.26, z, false));
   // employee parking in front of maintenance and the offices: two rows, nose to the building and to the aisle
+  LOT_TREES.length = 0;
   const PX0 = X(772), SPOT = 2.9, NS = 10, rowA = YARD.wall - 2.6, rowB = YARD.wall - 13.4, aisle = YARD.wall - 8;
-  for (const [zc, n] of [[rowA, NS], [rowB, NS - 1]]) for (let i = 0; i <= n; i++) yard.add(mesh(rbox(0.14, 0.02, 4.6, 0.01), smat(0xffffff), PX0 + i * SPOT, -0.26, zc, false));
-  for (const [zc, n] of [[rowA - 2.3, NS], [rowB + 2.3, NS - 1]]) yard.add(mesh(rbox(n * SPOT, 0.02, 0.14, 0.01), smat(0xffffff), PX0 + (n * SPOT) / 2, -0.26, zc, false));
+  // front lot laid out like the aerial photo: row A nose to the building, a tree island in the middle with row B nosed into it,
+  // a short column of spaces along the dock-yard wall, and the accessible spaces + a planter at the west end of the north row
+  const RB0 = 3, RB1 = 9, isl = [PX0 + RB0 * SPOT, PX0 + RB1 * SPOT, rowB - 2.3 - 4.6, rowB - 2.3]; // island: x0, x1, z0, z1
+  const COLX = X(737) + 1.5 + 2.3, COLZ = [aisle - 4.6, aisle - 7.5, aisle - 10.4];                    // column spaces (nose west, to the wall)
+  for (let i = 0; i <= NS; i++) yard.add(mesh(rbox(0.14, 0.02, 4.6, 0.01), smat(0xffffff), PX0 + i * SPOT, -0.26, rowA, false));
+  for (let i = RB0; i <= RB1; i++) yard.add(mesh(rbox(0.14, 0.02, 4.6, 0.01), smat(0xffffff), PX0 + i * SPOT, -0.26, rowB, false));
+  yard.add(mesh(rbox(NS * SPOT, 0.02, 0.14, 0.01), smat(0xffffff), PX0 + (NS * SPOT) / 2, -0.26, rowA - 2.3, false));
+  yard.add(mesh(rbox((RB1 - RB0) * SPOT, 0.02, 0.14, 0.01), smat(0xffffff), (isl[0] + isl[1]) / 2, -0.26, rowB + 2.3, false));
+  for (const z of [COLZ[0] + 1.45, ...COLZ.map((zz) => zz - 1.45)]) yard.add(mesh(rbox(4.6, 0.02, 0.14, 0.01), smat(0xffffff), COLX, -0.26, z, false));
+  { const cm = smat(0xc9ced8), gm = smat(0xffffff, { roughness: 1, map: grassTex() });                    // the tree island: curb and grass
+    yard.add(mesh(rbox(isl[1] - isl[0], 0.18, isl[3] - isl[2], 0.08), cm, (isl[0] + isl[1]) / 2, -0.2, (isl[2] + isl[3]) / 2));
+    yard.add(mesh(rbox(isl[1] - isl[0] - 0.4, 0.2, isl[3] - isl[2] - 0.4, 0.06), gm, (isl[0] + isl[1]) / 2, -0.18, (isl[2] + isl[3]) / 2));
+    for (const x of [isl[0] + 3.2, (isl[0] + isl[1]) / 2, isl[1] - 3.2]) LOT_TREES.push([x, (isl[2] + isl[3]) / 2]); }
   // parking row along the top of the truck yard (north of the lane)
   const NPX0 = X(100), NNS = Math.floor((X(1060) - X(100)) / SPOT), nRow = Z(-208);
-  for (let i = 0; i <= NNS; i++) yard.add(mesh(rbox(0.14, 0.02, 4.6, 0.01), smat(0xffffff), NPX0 + i * SPOT, -0.26, nRow, false));
+  const NG = Math.round((X(737) - NPX0) / SPOT), NACC = NG + 3, NCAR = NG + 6; // east of the gate: planter (3 spaces wide), 3 accessible spaces, then cars
+  for (let i = 0; i <= NNS; i++) if (i <= NG || i >= NACC) yard.add(mesh(rbox(0.14, 0.02, 4.6, 0.01), smat(0xffffff), NPX0 + i * SPOT, -0.26, nRow, false));
+  { const x0 = NPX0 + NG * SPOT + 0.4, x1 = NPX0 + NACC * SPOT - 0.2;                                  // landscaped planter in the corner by the gate
+    yard.add(mesh(rbox(x1 - x0, 0.18, 4.8, 0.08), smat(0xc9ced8), (x0 + x1) / 2, -0.2, nRow - 0.1));
+    yard.add(mesh(rbox(x1 - x0 - 0.4, 0.2, 4.4, 0.06), smat(0xffffff, { roughness: 1, map: grassTex() }), (x0 + x1) / 2, -0.18, nRow - 0.1));
+    LOT_TREES.push([(x0 + x1) / 2, nRow - 0.3]); }
   yard.add(mesh(rbox(NNS * SPOT, 0.02, 0.14, 0.01), smat(0xffffff), NPX0 + (NNS * SPOT) / 2, -0.26, nRow + 2.3, false));
   yard.add(mesh(rbox(NNS * SPOT + 1, 0.3, 0.5, 0.08), smat(0xc9ced8), NPX0 + (NNS * SPOT) / 2, -0.12, nRow - 2.6)); // curb at the back
   // pallet yard on the west side: stacks of empty pallets (roll-up door left clear)
@@ -3841,19 +3859,18 @@ function buildTrucks(scene, anims) {
   const CAR_COLORS = [0xf2f2f0, 0x1a1c20, 0xa9aeb5, 0x5d636b, 0x1f3354, 0x8e1c1f, 0xe8e6e0, 0x2c3a2e, 0x6e2230, 0xc7c9cc, 0x0f1012, 0x34507a];
   let ci = 0;
   const parked = new THREE.Group(); scene.add(parked); OFFICE.spots.length = 0;
-  for (const [zc, faceN] of [[rowA, true], [rowB, false]]) for (let i = 0; i < NS; i++) {
-    if (zc === rowA && i === 6) continue;
-    if (i === NS - 1) continue; // end spots stay open next to the lane into the lot
-    if ((i * 7 + (faceN ? 1 : 3)) % 5 === 0) continue; // a few empty spots
-    const col = CAR_COLORS[ci++ % CAR_COLORS.length], c = car(parked, col);
-    c.g.position.set(PX0 + (i + 0.5) * SPOT, -0.27, zc); c.g.rotation.y = -Math.PI / 2; // nose south: row A to the building, row B to the aisle
-    OFFICE.spots.push({ x: PX0 + (i + 0.5) * SPOT, z: zc, rowA: faceN, col, rot: -Math.PI / 2, need: 0, arrived: 0, delay: 0 });
-  }
+  const park = (x, z, rot, kind) => { const col = CAR_COLORS[ci++ % CAR_COLORS.length], c = car(parked, col); c.g.position.set(x, -0.27, z); c.g.rotation.y = rot;
+    OFFICE.spots.push({ x, z, kind, col, rot, need: 0, arrived: 0, delay: 0 }); };
+  for (let i = 0; i < NS; i++) {                                                   // row A: nose south, to the building
+    if (i === 6 || i === NS - 1 || (i * 7 + 1) % 5 === 0) continue;                // the visitor's spot, the end spot by the lane, a few empty
+    park(PX0 + (i + 0.5) * SPOT, rowA, -Math.PI / 2, 'A'); }
+  for (let i = RB0; i < RB1; i++) if ((i * 7 + 3) % 5) park(PX0 + (i + 0.5) * SPOT, rowB, Math.PI / 2, 'B'); // row B: nose north, into the island
+  COLZ.forEach((z, k) => { if (k !== 1) park(COLX, z, Math.PI, 'C'); });         // along the wall: nose west
   bake(parked);
   // north row: the warehouse crew's cars (their own group, so it can be swapped for cars that drive off between shifts)
   const crewCars = new THREE.Group(); scene.add(crewCars); SHIFT.spots.length = 0;
   for (let i = 0; i < NNS; i++) {
-    if ((i * 5 + 2) % 7 === 0 || (i * 3) % 11 === 4) continue; // some open spots
+    if ((i * 5 + 2) % 7 === 0 || (i * 3) % 11 === 4 || (i >= NG && i < NCAR)) continue; // some open spots; the planter and the accessible spaces
     const col = CAR_COLORS[ci++ % CAR_COLORS.length], c = car(crewCars, col);
     c.g.position.set(NPX0 + (i + 0.5) * SPOT, -0.27, nRow); c.g.rotation.y = Math.PI / 2; // nose north, away from the lane
     SHIFT.spots.push({ x: NPX0 + (i + 0.5) * SPOT, z: nRow, col, rot: Math.PI / 2, need: 0, arrived: 0, delay: 0 });
@@ -3866,9 +3883,10 @@ function buildTrucks(scene, anims) {
     const toStreet = [{ c: bz(NB - 6, lane, NB, lane, NB, lane - 6), v: 3.5 }, { c: ln(NB, lane - 6, NB, nEnd), v: 7 }];   // left onto the street, north
     const crewRoute = (sp) => [{ c: bz(sp.x, sp.z, sp.x, lane, sp.x - 4.5, lane), v: 1.6, rev: true },                     // north row: back out, ending pointed east
       { c: ln(sp.x - 4.5, lane, NB - 6, lane), v: 6 }, ...toStreet];
-    const officeRoute = (sp) => [sp.rowA ? { c: bz(sp.x, sp.z, sp.x, aisle, sp.x - 4, aisle), v: 1.6, rev: true }           // row A: back out of the spot
-                                         : { c: bz(sp.x, sp.z, sp.x, aisle, sp.x + 4, aisle), v: 2 },                       // row B: pull forward into the aisle
-      { c: ln(sp.rowA ? sp.x - 4 : sp.x + 4, aisle, xe - 4, aisle), v: 4 }, { c: bz(xe - 4, aisle, xe, aisle, xe, aisle - 4), v: 3 },
+    const officeRoute = (sp) => [...(sp.kind === 'C'
+        ? [{ c: bz(sp.x, sp.z, sp.x + 4.4, sp.z, sp.x + 4.4, sp.z - 3), v: 1.4, rev: true },                                 // wall column: back out, ending pointed south
+           { c: ln(sp.x + 4.4, sp.z - 3, sp.x + 4.4, aisle - 3), v: 3 }, { c: bz(sp.x + 4.4, aisle - 3, sp.x + 4.4, aisle, sp.x + 7.4, aisle), v: 2.5 }, { c: ln(sp.x + 7.4, aisle, xe - 4, aisle), v: 4 }]
+        : [{ c: bz(sp.x, sp.z, sp.x, aisle, sp.x - 4, aisle), v: 1.6, rev: true }, { c: ln(sp.x - 4, aisle, xe - 4, aisle), v: 4 }]), // rows A and B: back out into the aisle { c: bz(xe - 4, aisle, xe, aisle, xe, aisle - 4), v: 3 },
       { c: ln(xe, aisle - 4, xe, lane + 4), v: 4 }, { c: bz(xe, lane + 4, xe, lane, xe + 5, lane), v: 3 }, { c: ln(xe + 5, lane, NB - 6, lane), v: 5 }, ...toStreet];
     const inLot = (o) => o.state === 'drive' && o.si < o.segs.length - 2;
     const fleetFor = (G, baked, route) => {
@@ -4049,15 +4067,19 @@ function buildTrucks(scene, anims) {
       ext.add(mesh(cylG(0.1, 8.5, 10), pole, x, -0.27 + 0.8 + 4.25, z));
       for (let k = 0; k < arms; k++) { const s2 = k ? -1 : 1; ext.add(mesh(boxG(1.4, 0.08, 0.08), pole, x + s2 * 0.7, 8.95, z)); ext.add(mesh(boxG(0.8, 0.2, 0.5), smat(0x2a2d31, { metalness: 0.4 }), x + s2 * 1.5, 8.85, z)); ext.add(mesh(boxG(0.7, 0.02, 0.42), lamp, x + s2 * 1.5, 8.74, z, false)); }
     };
-    for (let i = 0; i <= NS - 1; i += 3) lightPole(PX0 + i * SPOT, rowB - 2.9, 2);           // behind row B, out of the drive aisle
+    for (const x of [isl[0] + 5.8, isl[1] - 5.8]) lightPole(x, (isl[2] + isl[3]) / 2, 2);        // on the tree island, out of the drive aisle
     for (let i = 2; i < NNS; i += 6) lightPole(NPX0 + i * SPOT, nRow - 2.9, 1);
     // wheel stops in every parking spot
-    for (const [zc, n, dir] of [[rowA, NS, 1], [rowB, NS - 1, 1]]) for (let i = 0; i < n; i++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, PX0 + (i + 0.5) * SPOT, -0.2, zc + dir * 1.95));
-    for (let i = 0; i < NNS; i++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, NPX0 + (i + 0.5) * SPOT, -0.2, nRow - 1.95));
+    for (let i = 0; i < NS; i++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, PX0 + (i + 0.5) * SPOT, -0.2, rowA + 1.95));
+    for (let i = RB0; i < RB1; i++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, PX0 + (i + 0.5) * SPOT, -0.2, rowB - 1.95));
+    for (const z of COLZ) ext.add(mesh(boxG(0.22, 0.14, 1.6), conc, COLX - 1.95, -0.2, z));
+    for (let i = 0; i < NNS; i++) if (i < NG || i >= NACC) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, NPX0 + (i + 0.5) * SPOT, -0.2, nRow - 1.95));
     // accessible spot next to the walkway: blue paint and the sign
-    { const ax = PX0 + 0.5 * SPOT; const p = new THREE.Mesh(new THREE.PlaneGeometry(SPOT - 0.3, 4.4), smat(0x1f5fbf)); p.rotation.x = -Math.PI / 2; p.position.set(ax, -0.255, rowA); ext.add(p);
-      const c = new THREE.Mesh(new THREE.CircleGeometry(0.7, 24), smat(0xffffff)); c.rotation.x = -Math.PI / 2; c.position.set(ax, -0.25, rowA); ext.add(c);
-      ext.add(mesh(cylG(0.05, 2.6, 8), pole, ax, -0.27 + 1.3, rowA + 2.5)); ext.add(mesh(boxG(0.6, 0.6, 0.04), smat(0x1f5fbf), ax, 2.2, rowA + 2.5)); }
+    for (let i = NACC; i < NCAR; i++) { const ax = NPX0 + (i + 0.5) * SPOT;                  // three accessible spaces in the north row (blue, with the hatched aisle between)
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(SPOT - 0.3, 4.4), smat(0x1f5fbf)); p.rotation.x = -Math.PI / 2; p.position.set(ax, -0.255, nRow); ext.add(p);
+      const c = new THREE.Mesh(new THREE.CircleGeometry(0.6, 24), smat(0xffffff)); c.rotation.x = -Math.PI / 2; c.position.set(ax, -0.25, nRow + 0.6); ext.add(c);
+      if (i === NACC + 1) for (let k = 0; k < 6; k++) { const h = mesh(boxG(0.1, 0.02, 1.4), smat(0xffffff), ax - 1.0 + k * 0.4, -0.25, nRow - 0.6, false); h.rotation.y = 0.6; ext.add(h); }
+      ext.add(mesh(cylG(0.05, 2.6, 8), pole, ax, -0.27 + 1.3, nRow - 2.5)); ext.add(mesh(boxG(0.6, 0.6, 0.04), smat(0x1f5fbf), ax, 2.2, nRow - 2.47)); }
     // fire hydrant on the grass by the street; trash and recycle bins by the entrance
     { const hx = ROAD_X - 6.2, hz = Z(420), red = smat(0xc8302e, { roughness: 0.4, metalness: 0.2 });
       ext.add(mesh(cylG(0.25, 0.9, 16), red, hx, -0.27 + 0.45, hz)); ext.add(mesh(new THREE.SphereGeometry(0.27, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), red, hx, 0.63 - 0.27 + 0.02, hz));
@@ -4093,12 +4115,12 @@ function buildTrucks(scene, anims) {
       }); }
     // emergency assembly point: a big painted X in the front lot and a green sign
     { const { x: ax, z: az } = ASM(), paintG = smat(0x2fae6a, { roughness: 0.8 });
-      for (const r of [Math.PI / 4, -Math.PI / 4]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 0.7), paintG); st.rotation.x = -Math.PI / 2; st.rotation.z = r; st.position.set(ax, -0.255, az); ext.add(st); }
-      const ring = new THREE.Mesh(new THREE.RingGeometry(3.3, 3.6, 48), smat(0xffffff)); ring.rotation.x = -Math.PI / 2; ring.position.set(ax, -0.256, az); ext.add(ring);
+      for (const r of [Math.PI / 4, -Math.PI / 4]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.6), paintG); st.rotation.x = -Math.PI / 2; st.rotation.z = r; st.position.set(ax, -0.255, az); ext.add(st); }
+      const ring = new THREE.Mesh(new THREE.RingGeometry(2.55, 2.8, 48), smat(0xffffff)); ring.rotation.x = -Math.PI / 2; ring.position.set(ax, -0.256, az); ext.add(ring);
       const at = canvasTex('asm', 256, (c, S) => { c.fillStyle = '#0b8a4a'; c.fillRect(0, 0, S, S); c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.font = 'bold 40px Arial'; c.fillText('EMERGENCY', S / 2, 70); c.fillText('ASSEMBLY', S / 2, 118); c.fillText('POINT', S / 2, 166);
         c.beginPath(); for (const [dx, dy] of [[-30, 0], [30, 0]]) { c.arc(S / 2 + dx, 210 + dy, 14, 0, Math.PI * 2); } c.fill(); });
-      ext.add(mesh(cylG(0.06, 3.2, 8), pole, ax + 3.9, -0.27 + 1.6, az));
-      const sg = mesh(boxG(1.3, 1.3, 0.05), smat(0xffffff, { map: at }), ax + 3.9, 2.6, az + 0.04); ext.add(sg); }
+      ext.add(mesh(cylG(0.06, 3.2, 8), pole, ax + 1.2, -0.27 + 1.6, isl[3] - 0.6));                          // the sign stands on the tree island
+      const sg = mesh(boxG(1.3, 1.3, 0.05), smat(0xffffff, { map: at }), ax + 1.2, 2.6, isl[3] - 0.56); ext.add(sg); }
     // outdoor break area on the east lawn: picnic tables, a bench, an ashtray stand; bike rack by the entrance
     for (const [k, zz] of [[0, Z(470)], [1, Z(520)]]) { const px = X(1078) + 3.0; const wood = smat(0x8a6845, { roughness: 0.9 });
       ext.add(mesh(boxG(2.2, 0.08, 1.0), wood, px, 0.55, zz)); for (const sz of [-0.85, 0.85]) ext.add(mesh(boxG(2.2, 0.06, 0.35), wood, px, 0.18, zz + sz));
@@ -4282,6 +4304,7 @@ function buildLandscape(scene, anims) {
     const panel = new THREE.Mesh(new THREE.BoxGeometry(3.9, 1.37, 0.3), [side, side, side, side, face, face]); // front (+z) and back (−z) carry the name
     panel.position.set(sx, 0.25 + 1.25, sz); panel.castShadow = true; scene.add(panel);
   }
+  for (const [x, z] of LOT_TREES) spots.push([x, z, 0.1]);                       // parking-lot planters
   for (let z = Z(160); z < Z(700); z += 8.5) spots.push([(east0 + east1) / 2 + 1.2, z]);
   for (let x = X(-60); x < X(1060); x += 10.5) spots.push([x, (south0 + south1) / 2 + 0.8]);
   spots.forEach(([x, z], i) => {
