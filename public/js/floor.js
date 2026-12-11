@@ -1057,6 +1057,49 @@ function buildPlant(scene, anims) {
     const ph = px * 0.01;
     anims.push((t) => { head.rotation.y = face + Math.sin(t * 0.25 + ph) * 0.6; head.rotation.z = -0.35; });
   }
+  // ink room corner: steel shelving of 5-gal ink pails (by color), two ink totes in cages, spill pallet with drums
+  { const ix = X(90), iz = Z(235);
+    const sh = new THREE.Group(); sh.position.set(ix - 1.2, 0, iz); g.add(sh);
+    for (const sx of [-1.5, 1.5]) for (const sz of [-0.45, 0.45]) sh.add(mesh(boxG(0.07, 2.4, 0.07), smat(0x1f4f9c, { metalness: 0.4 }), sx, 1.2, sz));
+    const inkC = [0x1f4fbf, 0xd0312d, 0x23262d, 0x1f8f4e, 0xf0a020, 0x6c3fb5, 0x00a3c4, 0x8a5a2b];
+    for (let lv = 0; lv < 4; lv++) { sh.add(mesh(boxG(3.1, 0.04, 0.95), smat(0x9aa1aa, { metalness: 0.5 }), 0, 0.12 + lv * 0.6, 0));
+      for (let k = 0; k < 5; k++) { const c = inkC[(k + lv * 3) % inkC.length]; sh.add(mesh(cylG(0.2, 0.42, 14), smat(0xf1f3f7), -1.2 + k * 0.6, 0.35 + lv * 0.6, 0)); sh.add(mesh(cylG(0.21, 0.04, 14), smat(c), -1.2 + k * 0.6, 0.58 + lv * 0.6, 0, false)); sh.add(mesh(boxG(0.18, 0.14, 0.01), smat(c), -1.2 + k * 0.6, 0.38 + lv * 0.6, 0.205, false)); } }
+    for (const [dx, col] of [[1.6, 0x1f4fbf], [2.9, 0x23262d]]) { // IBC totes: white bottle in a steel cage on a pallet
+      g.add(mesh(boxG(1.15, 0.15, 1.15), smat(0x5d636b), ix + dx, 0.07, iz)); g.add(mesh(boxG(1.0, 1.0, 1.0), smat(0xf2f2f0, { transparent: true, opacity: 0.75, roughness: 0.3 }), ix + dx, 0.65, iz));
+      g.add(mesh(boxG(0.98, 0.55, 0.98), smat(col), ix + dx, 0.45, iz));                                    // ink level inside
+      for (const sx of [-0.52, 0.52]) for (const sz of [-0.52, 0.52]) g.add(mesh(boxG(0.04, 1.1, 0.04), smat(0x9aa1aa, { metalness: 0.6 }), ix + dx + sx, 0.7, iz + sz, false));
+      for (const y of [0.5, 0.85, 1.2]) for (const s2 of [-1, 1]) { g.add(mesh(boxG(1.06, 0.03, 0.03), smat(0x9aa1aa, { metalness: 0.6 }), ix + dx, y, iz + s2 * 0.52, false)); g.add(mesh(boxG(0.03, 0.03, 1.06), smat(0x9aa1aa, { metalness: 0.6 }), ix + dx + s2 * 0.52, y, iz, false)); }
+      g.add(mesh(cylG(0.08, 0.1, 10), smat(0x1c1e21), ix + dx, 1.22, iz, false)); }
+    g.add(mesh(boxG(1.4, 0.3, 1.4), smat(0xf2c200, { roughness: 0.5 }), ix + 0.5, 0.15, iz + 1.9));          // spill containment pallet
+    for (const [dx, dz] of [[-0.33, -0.33], [0.33, -0.33], [-0.33, 0.33], [0.33, 0.33]]) g.add(mesh(cylG(0.28, 0.9, 16), smat(0x2f5597, { metalness: 0.3, roughness: 0.4 }), ix + 0.5 + dx, 0.75, iz + 1.9 + dz));
+    const lbl = canvasTex('inkroom', 128, (x, S) => { x.fillStyle = '#fff'; x.fillRect(0, 0, S, S); x.fillStyle = '#c8302e'; x.fillRect(0, 0, S, 36); x.fillStyle = '#fff'; x.font = 'bold 22px Arial'; x.textAlign = 'center'; x.fillText('INK', S / 2, 26); x.fillStyle = '#111'; x.font = 'bold 15px Arial'; ['STORAGE', 'NO SMOKING', 'SDS ON FILE'].forEach((t, i) => x.fillText(t, S / 2, 62 + i * 24)); });
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshStandardMaterial({ map: lbl })); sg.position.set(ix - 1.2, 2.7, iz - 0.5); sg.rotation.y = Math.PI; g.add(sg); }
+  // gas unit heaters hung high on the walls (louvered fronts, gas pipe and flue)
+  for (const [a, b] of [[48, 330], [48, 560], [200, 690], [450, 690], [700, 690], [160, 85], [880, 690]]) {
+    const e = mountOn(a, b, false);
+    e.add(mesh(boxG(1.0, 0.7, 0.7), smat(0xb9bec6, { metalness: 0.4, roughness: 0.4 }), 0, 1.65, 0.45));          // on brackets just under the top of the wall
+    for (let k = 0; k < 5; k++) e.add(mesh(boxG(0.9, 0.03, 0.06), smat(0x5d636b), 0, 1.42 + k * 0.11, 0.81, false));
+    for (const sx of [-0.4, 0.4]) e.add(mesh(boxG(0.05, 0.05, 0.4), smat(0x2a2d31), sx, 1.95, 0.2, false));
+    e.add(mesh(cylG(0.06, 0.3, 8), smat(0x2a2d31), 0.35, 2.12, 0.35, false)); e.add(mesh(boxG(0.05, 0.05, 0.5), smat(0xd6a400), -0.35, 1.9, 0.25, false));
+  }
+  // offices: a whiteboard (with notes) and a framed picture on the walls of each office
+  { const wb = canvasTex('wb', 256, (x, S, r) => { x.fillStyle = '#fbfbf8'; x.fillRect(0, 0, S, S); const cols = ['#1f4fbf', '#c8302e', '#1c1e21', '#1f8f4e'];
+      for (let i = 0; i < 9; i++) { x.strokeStyle = cols[i % 4]; x.lineWidth = 3; x.beginPath(); let px = 20, py = 30 + i * 24; x.moveTo(px, py); for (let k = 0; k < 10; k++) { px += 12 + r() * 10; x.lineTo(px, py + (r() - 0.5) * 6); } x.stroke(); }
+      x.strokeStyle = '#c8302e'; x.strokeRect(150, 150, 80, 60); });
+    const art = (k) => canvasTex('art' + k, 128, (x, S, r) => { const g2 = x.createLinearGradient(0, 0, 0, S); g2.addColorStop(0, ['#7fb3d5', '#f5cba7', '#a9dfbf'][k % 3]); g2.addColorStop(1, ['#2e86c1', '#dc7633', '#27ae60'][k % 3]); x.fillStyle = g2; x.fillRect(0, 0, S, S); x.fillStyle = 'rgba(30,40,50,0.5)'; x.beginPath(); x.moveTo(0, S * 0.7); for (let i = 0; i <= 8; i++) x.lineTo(i * S / 8, S * (0.55 + r() * 0.2)); x.lineTo(S, S); x.lineTo(0, S); x.fill(); });
+    [[1048, 168], [1048, 222], [868, 102], [918, 275], [975, 275], [918, 348], [1000, 345], [1045, 345]].forEach(([a, b], i) => {
+      const w1 = mountOn(a - 28, b - 4, false); w1.add(mesh(boxG(1.8, 1.1, 0.04), smat(0xffffff, { map: wb, roughness: 0.2 }), 0, 1.6, 0.03)); w1.add(mesh(boxG(1.9, 0.05, 0.1), smat(0xb9bec6, { metalness: 0.6 }), 0, 1.03, 0.06));
+      const w2 = mountOn(a + 26, b + 8, false); w2.add(mesh(boxG(0.8, 0.6, 0.04), smat(0x1c1e21), 0, 1.7, 0.02)); w2.add(mesh(boxG(0.7, 0.5, 0.01), smat(0xffffff, { map: art(i) }), 0, 1.7, 0.045, false));
+    }); }
+  // entrance: concrete planters with flowers and two light bollards
+  for (const px of [936, 962]) { g.add(mesh(boxG(1.4, 0.7, 1.4), smat(0xbdb8ae, { map: concreteTex() }), X(px), 0.35, Z(92))); g.add(mesh(boxG(1.3, 0.05, 1.3), smat(0x3b2a1e), X(px), 0.71, Z(92)));
+    for (let k = 0; k < 14; k++) g.add(mesh(new THREE.SphereGeometry(0.12, 8, 6), smat([0xd63c6b, 0xf4d03f, 0xffffff, 0x4d8a3a][k % 4]), X(px) - 0.5 + (k % 4) * 0.33, 0.8 + (k % 3) * 0.05, Z(92) - 0.5 + Math.floor(k / 4) * 0.33, false)); }
+  for (const px of [940, 958]) { g.add(mesh(cylG(0.12, 1.0, 12), smat(0x2a2d31, { metalness: 0.4 }), X(px), 0.5, Z(84))); g.add(mesh(cylG(0.11, 0.12, 12), smat(0xfff6dd, { emissive: 0xfff2cc, emissiveIntensity: 0.8 }), X(px), 0.95, Z(84), false)); }
+  // die carts parked by the flatbed die cutters (a cutting die standing in each)
+  for (const [px, py] of [[1010, 612], [650, 385]]) { const cx = X(px), cz = Z(py);
+    g.add(mesh(boxG(1.6, 0.08, 0.8), smat(0x5d636b, { metalness: 0.5 }), cx, 0.35, cz)); for (const sx of [-0.7, 0.7]) for (const sz of [-0.3, 0.3]) { g.add(mesh(boxG(0.06, 0.3, 0.06), smat(0x5d636b), cx + sx, 0.2, cz + sz)); g.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), smat(0x1c1e21), cx + sx, 0.07, cz + sz)); }
+    for (const sz of [-0.25, 0.25]) g.add(mesh(boxG(1.6, 0.6, 0.05), smat(0x5d636b, { metalness: 0.5 }), cx, 0.7, cz + sz));
+    g.add(mesh(boxG(1.5, 1.2, 0.06), smat(0xffffff, { map: dieTex(1), roughness: 0.8 }), cx, 1.0, cz)); }
   // ===== floor safety markings: crosswalks over the main aisle, forklift arrows, STOP at the intersection =====
   { const white = smat(0xf4f4f0, { roughness: 0.7 });
     for (const py of [300, 470]) for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.28, 0.012, 1.8), white, X(760) - 1.4 + k * 0.56, 0.01, Z(py), false)); // zebra crossings over the main aisle
@@ -1760,6 +1803,19 @@ function buildMachines(scene, anims, machines, pickables) {
     lineMachine(c, { x0: 960, x1: 1036, yc: 662, wpx: 42, flow: 1, units: [{ t: 'feeder', len: 2 }, { t: 'die', len: 2.4 }, { t: 'stack', len: 1.6 }] });
     conveyor(c, [[1049, 576], [1049, 668]], 17);
   });
+  // finished bundles stacking up on a pallet at the end of each outfeed conveyor (a forklift takes it away when full)
+  machine('Outfeed', 'Outfeed pallets', 'Outfeed', (c) => {
+    for (const [px, py] of [[416, 333], [386, 474], [250, 678]]) {
+      const x = X(px), z = Z(py);
+      pallet(c.g, x, 0, z, 1);
+      const st = D(new THREE.Group()); st.position.set(x, 0.2, z); c.g.add(st);
+      const layers = [];
+      for (let r = 0; r < 6; r++) { const ly = new THREE.Group(); ly.position.y = r * 0.3; st.add(ly); for (const bz of [-0.33, 0.33]) { ly.add(mesh(boxG(1.38, 0.28, 0.62), smat(C.kraft, { map: stackTex(), roughness: 0.9 }), 0, 0.14, bz)); ly.add(mesh(boxG(0.05, 0.29, 0.63), smat(0xf2f2f0), 0.3, 0.145, bz, false)); } layers.push(ly); }
+      const ph = px * 0.013;
+      c.anims.push((t) => { const n = Math.floor(((t * 0.06 + ph) % 1) * 7); layers.forEach((ly, i) => { ly.visible = i < n; }); });
+    }
+  });
+  machines.delete('Outfeed'); for (let i = pickables.length - 1; i >= 0; i--) if (pickables[i].userData.mid === 'Outfeed') pickables.splice(i, 1); // scenery, not a machine card
   // two slitters side by side, running east: feed table → slitter head → outfeed conveyor toward the Design room
   const slitter = (id, name, yc) => machine(id, name, 'Slitter', (c) => {
     const z = Z(yc);
