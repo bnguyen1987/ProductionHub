@@ -2851,7 +2851,7 @@ function buildPeople(scene, anims) {
   });
   // operators: standing at a machine, reaching and stepping side to side
   [[600, 274, 'z', 1], [590, 412, 'z', 1], [520, 478, 'z', 1], [520, 614, 'z', 1], [380, 318, 'z', 1], [570, 342, 'z', 1], [300, 586, 'z', 1],
-    [930, 560, 'z', 1], [990, 634, 'z', 1], [856, 432, 'x', 1], [856, 472, 'x', 1], [1035, 259, 'z', 1], [546, 109, 'z', -1], [236, 361, 'x', 1], [72, 520, 'z', -1], [378, 545, 'z', 1], [240, 555, 'z', 1], [118, 512, 'x', -1], [767, 676, 'x', -1]]
+    [930, 560, 'z', 1], [990, 634, 'z', 1], [856, 432, 'x', 1], [1035, 259, 'z', 1], [546, 109, 'z', -1], [236, 361, 'x', 1], [72, 520, 'z', -1], [378, 545, 'z', 1], [240, 555, 'z', 1], [118, 512, 'x', -1], [767, 676, 'x', -1]]
     .forEach(([a, b, axis, face], i) => {
       const p = person(scene, { skin: SKINS[i % SKINS.length], hat: i % 2 ? C.blue : 0xffffff, vest: i % 5 === 2 ? 0xc6e03a : C.amber });
       crew.push(p.g);
@@ -3043,7 +3043,7 @@ function forklift(scene) {
   g.add(mesh(cylG(0.05, 0.1, 8), smat(0xc9a227, { metalness: 0.7, roughness: 0.3 }), -1.35, 1.66, 0.5, false));
   g.add(mesh(boxG(0.08, 0.1, 0.18), smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.6 }), -1.72, 1.1, 0.5, false)); // tail light
   g.add(mesh(boxG(0.08, 0.1, 0.18), smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.6 }), -1.72, 1.1, -0.5, false));
-  const beaconM = new THREE.MeshStandardMaterial({ color: C.amber, emissive: 0xff8a00, emissiveIntensity: 1 });
+  const beaconM = new THREE.MeshStandardMaterial({ color: 0x2a6bff, emissive: 0x1e5bff, emissiveIntensity: 1 }); // blue safety beacon
   g.add(mesh(cylG(0.11, 0.2, 14), beaconM, -0.85, 3.1, 0.45, false));
   // wheels: big drive tires at the front, smaller steer tires at the back
   for (const [x, z, r] of [[0.65, 0.64, 0.38], [0.65, -0.64, 0.38], [-1.2, 0.6, 0.3], [-1.2, -0.6, 0.3]]) {
@@ -3089,7 +3089,7 @@ function forklift(scene) {
 // face = the way a forklift points when it picks from the slot.
 // door openings (drawing px on the wall line; last value = which way the door swings)
 // machines switched off (no motion, status Stopped): the Isowa and the Juer Mini FFG
-const OFF = new Set(['130', '149']);
+const OFF = new Set(['130', '149', '111']);
 const CABS = []; // file cabinets waiting to be pushed against a wall
 const WALLS_EXTRA = []; // partitions (drawing px segments)
 const DOORS = [[1078, 530, 1], [845, 133, 1], [922, 127, 1], [909, 205, -1], [909, 238, -1], [1018, 302, -1], [980, 412, -1]];
@@ -3118,7 +3118,7 @@ function palletObj(parent, h = 1.1, sheets = false) { // sheets: a WIP stack of 
   pallet(g, 0, 0, 0, (parent.children.length) % 3);
   // load: a stack of flat sheets (the side shows each sheet), two straps and corner boards; scales with the load
   const strap = smat(0x2b3f73, { roughness: 0.5 }), cb = smat(0xcfb58a, { roughness: 0.9 });
-  const n = palletN++, bundled = !sheets && n % 3 !== 0;
+  const n = palletN++, bundled = sheets === 'fg' || (!sheets && n % 3 !== 0); // 'fg' = finished goods: always bundles
   let load;
   if (!bundled) { load = new THREE.Mesh(stackBox(1.4, h, 1.3), stackMats()); load.castShadow = true; load.receiveShadow = true; }
   else { // finished goods: layers of tied bundles of folded boxes, each layer turned the other way, slightly uneven
@@ -3152,17 +3152,19 @@ function buildForklifts(scene, anims) {
     B: [735, 760, 785, 810, 835].map((x) => spot(x, 205, 'n')),     // by maintenance
     C: [353, 378, 403, 428].map((y) => spot(830, y, 'e')),  // clear of the column at (791, 330)           // east aisle, by the slitter
   };
-  [290, 350, 380, 410, 440].forEach((y, i) => full(100, y, i % 2 === 0));
+  [290, 350, 380, 410, 440].forEach((y, i) => full(100, y, i % 2 === 0, 'fg'));
   empties(72, 300); empties(72, 360, 5); empties(72, 420, 7);
   [735, 760, 810, 835].forEach((x, i) => full(x, 184, i % 2 === 1, true));
   // WIP: flat sheets from the corrugator waiting for their machine, stacked on pallets in the open floor east of the presses
   // (two blocks with a walkway between, clear of the forklift aisles at x 708 and 760)
   for (const [x0, x1, y0, y1] of [[722, 748, 232, 318], [774, 822, 232, 318], [726, 748, 498, 556], [774, 798, 498, 556]])
     for (let px = x0; px <= x1; px += 17) for (let py = y0; py <= y1; py += 17) full(px, py, ((px + py) / 17 | 0) % 3 !== 0, true);
+  // finished orders waiting to ship: stretch-wrapped bundles, rows by the west wall (clear of the forklift lanes at x 172 and 193)
+  for (let px = 205; px <= 239; px += 17) for (let py = 250; py <= 470; py += 17) { if (py > 352 && py < 370) continue; /* cross aisle */ full(px, py, ((px * 3 + py) / 17 | 0) % 3 !== 1, 'fg'); }
   empties(852, 230, 5); empties(805, 448, 6); empties(830, 448, 4);
   bake(decor);
   for (const slots of Object.values(AREAS)) for (const sl of slots) {
-    sl.obj = palletObj(scene, 1.1, slots !== AREAS.A); sl.obj.position.set(X(sl.p[0]), 0, Z(sl.p[1])); // B and C hold WIP sheets; A (west wall) finished goods
+    sl.obj = palletObj(scene, 1.1, slots !== AREAS.A ? true : 'fg'); sl.obj.position.set(X(sl.p[0]), 0, Z(sl.p[1])); // B and C hold WIP sheets; A (west wall) finished goods
     sl.full = true; sl.reserved = false; sl.restockAt = 0;
   }
   // ---- where the pallets go ----
