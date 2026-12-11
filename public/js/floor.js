@@ -1153,8 +1153,25 @@ function buildPlant(scene, anims) {
   for (let i = 0; i < 3; i++) F.chair(X(965) + i * 0.8, Z(205), Math.PI, 0x5b6b8a);
   // curved front room: conference table, 8 office chairs, TV on the wall
   F.workstation(X(1050), Z(114), 16, false, { rot: Math.PI / 2, person: true });   // person on the east side, faces west
-  F.workstation(X(984), Z(145), 17, false, { rot: Math.PI, person: true });         // person on the north side, faces south
-  F.plant(X(1068), Z(128), 4); F.fileCab(X(1022), Z(108), 0);
+  F.workstation(X(984), Z(145), 17, false, { rot: Math.PI, person: true, back: 0.4 }); // person on the north side, faces south (chair pulled back)
+  // grey office partitions (fabric lower panel, glass band on top, aluminium frame) between the two desks
+  { const fab = smat(0xb4b8bd, { map: canvasTex('fabric', 64, (x, S, r) => grain(x, S, r, [185, 189, 194], 18, true)), roughness: 0.95 });
+    const alu = smat(0xd9dde2, { metalness: 0.6, roughness: 0.35 }), gl = smat(0xe8f0f4, { transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.1 }), H = 1.7;
+    const part = (x1, y1, x2, y2) => {
+      const a = V(x1, y1), b = V(x2, y2), len = a.distanceTo(b), q = new THREE.Group(); q.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2); q.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x); g.add(q);
+      const n = Math.max(1, Math.round(len / 1.2)), pw = len / n;
+      for (let i = 0; i < n; i++) { const cx = -len / 2 + (i + 0.5) * pw;
+        q.add(mesh(boxG(pw - 0.06, H - 0.5, 0.05), fab, cx, 0.05 + (H - 0.5) / 2, 0));                 // fabric panel
+        q.add(mesh(boxG(pw - 0.06, 0.38, 0.02), gl, cx, H - 0.24, 0, false));                         // glass band
+        q.add(mesh(boxG(pw - 0.06, 0.04, 0.06), alu, cx, H - 0.43, 0, false)); }                       // rail under the glass
+      for (let i = 0; i <= n; i++) { const px = -len / 2 + i * pw; q.add(mesh(boxG(0.06, H, 0.07), alu, px, H / 2, 0)); q.add(mesh(boxG(0.08, 0.03, 0.35), alu, px, 0.015, 0, false)); } // posts + feet
+      q.add(mesh(boxG(len, 0.04, 0.07), alu, 0, H - 0.02, 0, false));                                  // top cap
+      WALLS_EXTRA.push([x1, y1, x2, y2]);
+    };
+    part(1018, 102, 1018, 141);   // continues the office wall north, between the two front desks
+    part(996, 117, 996, 155); part(996, 155, 967.5, 155); // L around the west desk
+  }
+  F.plant(X(1068), Z(128), 4); F.fileCab(X(1018) - 0.52, Z(106), -Math.PI / 2, false); // against the partition
   // stairs up to the second floor, rising to the north, with a handrail
   { const [sx0, sz0] = OF(235, 400), [sx1, sz1] = OF(357, 236), n = 8, dz = (Z(sz0) - Z(sz1)) / n, w = X(sx1) - X(sx0) - 0.4;
     for (let i = 0; i < n; i++) g.add(mesh(rbox(w, 0.3 * (i + 1), dz, 0.04), smat(i % 2 ? 0xd5dbe5 : 0xe3e7ee), (X(sx0) + X(sx1)) / 2, 0.15 * (i + 1), Z(sz0) - dz * (i + 0.5)));
@@ -1322,6 +1339,10 @@ function buildPlant(scene, anims) {
       if (cols) for (const [cx, cy] of COLS) { const d = Math.hypot(a - cx, b - cy) - 4; if (d < best.d) { const n = Math.hypot(a - cx, b - cy) || 1; best = { px: cx, py: cy, nx: (a - cx) / n, ny: (b - cy) / n, d, gap: 6.2 }; } }
       const e = new THREE.Group(); e.position.set(X(best.px + best.nx * best.gap), 0, Z(best.py + best.ny * best.gap)); e.rotation.y = Math.atan2(best.nx, best.ny); g.add(e); return e; // +z points away from the wall
     };
+  // file cabinets: back against the nearest wall, drawers facing the room
+  CABS.forEach((q) => { const e = mountOn(q.position.x / SC + OX, q.position.z / SC + OY, false); g.remove(e);
+    q.rotation.y = e.rotation.y; q.position.set(e.position.x + Math.sin(e.rotation.y) * 0.47, 0, e.position.z + Math.cos(e.rotation.y) * 0.47); });
+  CABS.length = 0;
   // wall fittings: fire alarm pulls, electrical panels, safety boards, eyewash, time clock, clocks
   const wallItems = [
     ['panel', 48, 250], ['panel', 48, 290], ['panel', 160, 85], ['panel', 640, 85], ['panel', 300, 690], ['panel', 900, 690], ['panel', 848, 200],
@@ -1660,11 +1681,11 @@ function furnishKit(g, anims, scene) {
       for (let k = 0; k < 3 + (i % 3); k++) { const p = B(q, 0.3, 0.012, 0.4, M.paper, -w / 2 + 0.45 + (k % 2) * 0.02, 1.06 + k * 0.012, 0.15); p.rotation.y = (k - 1) * 0.08; }
       if (!compact) { B(q, 0.45, 1.0, 0.75, M.black, w / 2 - 0.45, 0, 0.1); B(q, 0.02, 0.06, 0.06, smat(0x37d67a, { emissive: 0x37d67a, emissiveIntensity: 0.8 }), w / 2 - 0.22, 0.85, 0.48); } // PC tower + power light
       Cy(q, 0.18, 0.4, M.grey, -w / 2 - 0.25, 0, 0.3, 12);                           // waste basket
-      { const [cx, cz] = W(0, 0.95); K.chairOffice(cx, cz, Math.PI / 2 + rot + (i % 3 - 1) * 0.2, [0x2e3440, 0x3c4a63, 0x1c1e21][i % 3]); }
+      { const [cx, cz] = W(0, 0.95 + (o.back || 0)); K.chairOffice(cx, cz, Math.PI / 2 + rot + (i % 3 - 1) * 0.2, [0x2e3440, 0x3c4a63, 0x1c1e21][i % 3]); }
       // someone working at most desks: typing, glancing at the second screen, now and then a sip / phone
       if (o.person !== undefined ? o.person : i % 3 !== 2) {
         const p = person(scene, { skin: SKINS[i % SKINS.length], hat: 0xffffff, vest: [0x2f5597, 0xe9e9e6, 0x9b4d5f, 0x3c4656][i % 4], bald: true, office: true });
-        { const [px, pz] = W(0, 1.0); p.g.position.set(px, -0.27, pz); } p.g.rotation.y = Math.PI / 2 + rot;
+        { const [px, pz] = W(0, 1.0 + (o.back || 0)); p.g.position.set(px, -0.27, pz); } p.g.rotation.y = Math.PI / 2 + rot;
         p.legL.rotation.z = p.legR.rotation.z = 1.5; p.knL.rotation.z = p.knR.rotation.z = -1.5;
         const ph = i * 1.7;
         anims.push((t) => {
@@ -1679,8 +1700,8 @@ function furnishKit(g, anims, scene) {
       return q;
     },
     guestChairs(x, z) { K.chair(x - 0.5, z, -Math.PI / 2, 0x3c4a63); K.chair(x + 0.5, z, -Math.PI / 2, 0x3c4a63); },
-    fileCab(x, z, rot) {
-      const q = grp(x, z, rot); B(q, 0.75, 1.9, 0.9, M.grey, 0, 0, 0);
+    fileCab(x, z, rot, snap = true) {
+      const q = grp(x, z, rot); if (snap) CABS.push(q); // pushed back against the nearest wall once the walls are known B(q, 0.75, 1.9, 0.9, M.grey, 0, 0, 0);
       for (let k = 0; k < 4; k++) { B(q, 0.76, 0.02, 0.88, M.black, 0, 0.45 + k * 0.46, 0, false); B(q, 0.3, 0.05, 0.03, M.chrome, 0, 0.25 + k * 0.46, 0.47, false); B(q, 0.12, 0.08, 0.01, M.paper, 0, 0.36 + k * 0.46, 0.46, false); }
     },
     shelf(x, z, rot, k) { // bookcase with binders and boxes
@@ -3008,6 +3029,8 @@ function forklift(scene) {
 // door openings (drawing px on the wall line; last value = which way the door swings)
 // machines switched off (no motion, status Stopped): the Isowa and the Juer Mini FFG
 const OFF = new Set(['130', '149']);
+const CABS = []; // file cabinets waiting to be pushed against a wall
+const WALLS_EXTRA = []; // partitions (drawing px segments)
 const DOORS = [[1078, 530, 1], [845, 133, 1], [922, 127, 1], [909, 205, -1], [909, 238, -1], [1018, 302, -1], [980, 412, -1]];
 const OPEN_DOORS = [12, 11, 2];
 // truck well: the strip in front of dock doors 12–1 is sunk 1.0 below grade so trailer floors meet the dock; a ramp leads down
