@@ -1417,8 +1417,8 @@ function buildPlant(scene, anims) {
     g.add(mesh(boxG(1.5, 1.2, 0.06), smat(0xffffff, { map: dieTex(1), roughness: 0.8 }), cx, 1.0, cz)); }
   // rotary cutting die rack along the south wall: blue upright frames dividing bays, cross bars at every level,
   // curved plywood rotary dies lying on the bars like half pipes (arch up), two per bay on each level
-  { const x0 = X(862) - 0.3, L = 7.6, zc = Z(698) - 0.75, Dd = 1.1, H = 2.7, bays = 4, levels = 5, frame = smat(0x1f4fbf, { roughness: 0.45, metalness: 0.35 });
-    const r = new THREE.Group(); r.position.set(x0 + L / 2, 0, zc); g.add(r);
+  const dieRack = (cx, cz, rot, L, bays) => { const Dd = 1.1, H = 2.7, levels = 5, frame = smat(0x1f4fbf, { roughness: 0.45, metalness: 0.35 });
+    const r = new THREE.Group(); r.position.set(cx, 0, cz); r.rotation.y = rot; g.add(r); // front (sign side) faces local -z
     for (let b = 0; b <= bays; b++) { const x = -L / 2 + (b * L) / bays;
       for (const sz of [-1, 1]) r.add(mesh(boxG(0.08, H, 0.08), frame, x, H / 2, sz * (Dd / 2 - 0.04)));               // uprights
       for (const y of [0.08, H - 0.05]) r.add(mesh(boxG(0.06, 0.06, Dd), frame, x, y, 0));                             // frame ties
@@ -1439,7 +1439,9 @@ function buildPlant(scene, anims) {
       }
     }
     const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), smat(0xffffff, { map: canvasTex('rdcrack', 128, (x, S) => { x.fillStyle = '#1d2a4f'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.font = 'bold 22px Arial'; x.textAlign = 'center'; x.fillText('ROTARY DIES', S / 2, S / 2 + 8); }) }));
-    sg.position.set(0, H + 0.25, -Dd / 2 + 0.02); sg.rotation.y = Math.PI; r.add(sg); }
+    sg.position.set(0, H + 0.25, -Dd / 2 + 0.02); sg.rotation.y = Math.PI; r.add(sg); };
+  dieRack(X(862) - 0.3 + 3.8, Z(698) - 0.75, 0, 7.6, 4);                       // south wall, by the break area
+  dieRack(X(1075.5) - 0.6, Z(620), Math.PI / 2, 12.0, 6);                     // east wall, south of the man door (faces west)
   // fire sprinkler risers (red pipe, control valve, gauges, alarm bell) and an AED cabinet in the hall
   for (const [a, b] of [[48, 220], [840, 690], [300, 86]]) { const e = mountOn(a, b, false);
     e.add(mesh(cylG(0.16, 3.6, 14), smat(0xc8302e, { roughness: 0.4, metalness: 0.3 }), 0, 1.8, 0.35));
