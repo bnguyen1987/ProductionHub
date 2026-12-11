@@ -2861,7 +2861,7 @@ const ISLAND = []; // grass island by the lot entrance: [x0, x1, z0, z1], filled
 const doorX = (k) => X(186 + ((12 - k) * (620 - 186)) / 11);
 const TRAILER = 14, CAB = 3.4;
 
-function truck(scene, cabColor, withCab = true) {
+function truck(scene, cabColor, withCab = true, open = !withCab) {
   const g = new THREE.Group(); scene.add(g);
   // origin = middle of the trailer; the cab points along +x
   const white = smat(0xf3f4f2, { roughness: 0.45, metalness: 0.2, userData: { keep: true } }), dark = smat(0x2b2e33, { roughness: 0.7 }), steel = smat(0x9aa1aa, { roughness: 0.45, metalness: 0.6 });
@@ -2871,7 +2871,7 @@ function truck(scene, cabColor, withCab = true) {
   const redL = smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.5 });
   const L = TRAILER, H = 3.6, Wt = 2.7, y0 = 1.27; // trailer floor at dock height (level with the plant floor)
   // dry-van trailer: smooth white panels, posts every ~1.1 units, top / bottom rails, rear doors
-  if (withCab) g.add(mesh(boxG(L, H, Wt), white, 0, y0 + H / 2, 0));
+  if (!open) g.add(mesh(boxG(L, H, Wt), white, 0, y0 + H / 2, 0));
   else { // a dropped trailer being loaded: open box (roof, floor, walls, nose), plywood lining, doors swung back, pallets inside
     g.add(mesh(boxG(L, 0.08, Wt), white, 0, y0 + H - 0.04, 0)); g.add(mesh(boxG(L, 0.1, Wt), smat(0x6b5038, { roughness: 0.9 }), 0, y0 + 0.05, 0));
     for (const z of [-1, 1]) { g.add(mesh(boxG(L, H, 0.06), white, 0, y0 + H / 2, z * (Wt / 2 - 0.03))); g.add(mesh(boxG(L - 0.2, 1.2, 0.02), smat(0xb08a62, { roughness: 0.9 }), 0, y0 + 0.7, z * (Wt / 2 - 0.08), false)); }
@@ -2893,7 +2893,7 @@ function truck(scene, cabColor, withCab = true) {
   g.add(mesh(boxG(L * 0.6, vk === 0 ? 0.1 : 0.32, 0.02), smat(stripe), 0.4, y0 + H * (vk === 0 ? 0.3 : 0.62), -Wt / 2 - 0.04, false));
   // rear doors: two leaves, hinges and lock rods, tail lights, bumper
   const rx = -L / 2 - 0.02;
-  if (withCab) { g.add(mesh(boxG(0.04, H - 0.2, 0.02), dark, rx, y0 + H / 2, 0, false));
+  if (!open) { g.add(mesh(boxG(0.04, H - 0.2, 0.02), dark, rx, y0 + H / 2, 0, false));
   for (const z of [-0.95, -0.35, 0.35, 0.95]) g.add(mesh(boxG(0.05, H - 0.4, 0.05), chrome, rx - 0.02, y0 + H / 2, z, false)); } // lock rods
   for (const y of [y0 + 0.5, y0 + H / 2, y0 + H - 0.5]) for (const z of [-1, 1]) g.add(mesh(boxG(0.05, 0.12, 0.3), steel, rx - 0.02, y, z * 1.15, false)); // hinges
   for (const z of [-1, 1]) { g.add(mesh(cylG(0.09, 0.05, 12), redL, rx - 0.05, y0 - 0.1, z * 1.0, false).rotateZ(Math.PI / 2)); }
@@ -3060,6 +3060,14 @@ function buildTrucks(scene, anims) {
     yard.add(mesh(rbox(3.0, 0.16, 4.0, 0.06), smat(C.frame), dx, 1.8, dz));
     for (const ox of [-1.1, 1.1]) for (const oz of [-1.5, 1.5]) yard.add(mesh(cylG(0.18, 0.15, 10), smat(C.frame), dx + ox, -0.1, dz + oz));
   }
+  // trailer drop lot on the west side: empty trailers parked nose-in on their landing gear, and the yard tractor that moves them
+  [[-48, 0x1f8f4e], [-13, C.blue], [22, 0x2a2d31]].forEach(([px, col], k) => { const t = truck(yard, col + k, false, false); t.g.rotation.y = Math.PI / 2; t.g.position.set(X(px), -0.27, Z(-60)); });
+  { const yt = new THREE.Group(); yt.position.set(X(-80), -0.27, Z(-60)); yt.rotation.y = -Math.PI / 2; yard.add(yt); // yard tractor (single-seat cab, lift fifth wheel)
+    yt.add(mesh(boxG(4.2, 0.35, 1.2), smat(0x2a2d31), 0, 0.8, 0)); yt.add(mesh(rbox(1.6, 1.9, 2.2, 0.1), smat(0xf0a020, { roughness: 0.4, metalness: 0.2 }), 1.3, 0.9, 0));
+    yt.add(mesh(boxG(0.04, 0.8, 1.9), smat(0x1c2530, { roughness: 0.05, metalness: 0.4 }), 2.11, 2.2, 0, false)); yt.add(mesh(boxG(1.6, 0.08, 0.04), smat(0x1c2530, { roughness: 0.05 }), 1.3, 2.3, 1.11, false));
+    yt.add(mesh(boxG(1.5, 0.15, 1.5), smat(0x8e959e, { metalness: 0.6 }), -1.1, 1.05, 0)); yt.add(mesh(cylG(0.1, 1.8, 10), smat(0xd6dbe1, { metalness: 0.9 }), 0.6, 2.3, 0.9));
+    for (const [x, z] of [[1.4, 0.75], [1.4, -0.75], [-1.2, 0.75], [-1.2, -0.75]]) yt.add(mesh(cylG(0.5, 0.35, 18), smat(0x1b1d20), x, 0.5, z).rotateX(Math.PI / 2));
+    yt.add(mesh(cylG(0.11, 0.18, 10), new THREE.MeshStandardMaterial({ color: C.amber, emissive: 0xff8a00, emissiveIntensity: 0.8 }), 1.3, 2.95, 0, false)); }
   // trash enclosure around the dumpsters: split-face block walls on three sides, steel gates on the open side
   { const cmu = canvasTex('cmu', 128, (x, S, r) => { grain(x, S, r, [176, 170, 160], 14); x.strokeStyle = 'rgba(90,86,80,0.8)'; x.lineWidth = 2; for (let row = 0; row < 4; row++) { const y = row * 32; x.beginPath(); x.moveTo(0, y); x.lineTo(S, y); x.stroke(); for (let c = 0; c < 2; c++) { const xx = c * 64 + (row % 2) * 32; x.beginPath(); x.moveTo(xx, y); x.lineTo(xx, y + 32); x.stroke(); } } });
     const bm = smat(0xffffff, { map: cmu, roughness: 0.95 }), dx = X(-82), za = Z(-186) - 2.6, zb = Z(-144) + 2.6, xa = dx - 2.1, xb = dx + 2.1, hh = 2.4;
