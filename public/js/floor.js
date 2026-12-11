@@ -1237,15 +1237,15 @@ function buildPlant(scene, anims) {
     const dm = smat(0xffffff, { map: spiral, metalness: 0.75, roughness: 0.35, userData: { keep: true } }), hy = 5.6, hz = Z(92);
     const seg = (a, b, r) => { const v = new THREE.Vector3().subVectors(b, a), L = v.length(); const m = mesh(cylG(r, L, 16), dm, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, false); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); g.add(m); g.add(mesh(new THREE.SphereGeometry(r * 1.05, 12, 8), dm, b.x, b.y, b.z, false)); };
     const P = (x, y, z) => new THREE.Vector3(x, y, z);
-    seg(P(X(170), hy, hz), P(X(1000), hy, hz), 0.42);                                                  // main header along the dock wall
+    seg(P(X(170), hy, hz), P(X(820), hy, hz), 0.42);                                                  // main header along the dock wall
     seg(P(X(404), hy, hz), P(X(404), hy, Z(78) - 3.2), 0.55);                                         // through the wall to the cyclone
-    for (const [px, py, w] of [[470, 291, 2.9], [480, 430, 3.6], [560, 520, 5.6], [570, 650, 5.0], [280, 621, 4.0], [560, 361, 2.2], [930, 580, 2.4], [903, 418, 3.2], [903, 458, 3.2]]) {
+    for (const [px, py, w] of [[470, 291, 2.9], [480, 430, 3.6], [560, 520, 5.6], [570, 650, 5.0], [280, 621, 4.0], [560, 361, 2.2]]) { // (the slitters and the big Marumatsu bin their trim: no duct runs over the offices)
       const x = X(px), z = Z(py) + w / 2 + 1.4;
       g.add(mesh(boxG(0.9, 0.6, 0.7), smat(0x9aa1aa, { metalness: 0.6 }), x, 1.3, z));                // pickup hood at the scrap point
       seg(P(x, 1.6, z), P(x, hy - 0.4, z), 0.22); seg(P(x, hy - 0.4, z), P(x, hy, hz), 0.22);          // riser, then across to the header
       for (let k = 1; k < 4; k++) g.add(mesh(boxG(0.05, 0.05, 0.6), smat(0x5d636b), x, hy - 0.4 + 0.35, z - k * (z - hz) / 4, false)); // hanger straps
     }
-    for (let x = X(190); x < X(1000); x += 6) g.add(mesh(boxG(0.05, DOCK_WALL_H + 1.2 - hy, 0.05), smat(0x5d636b), x, (hy + DOCK_WALL_H + 1.2) / 2, hz, false)); // hangers to the structure
+    for (let x = X(190); x < X(820); x += 6) g.add(mesh(boxG(0.05, DOCK_WALL_H + 1.2 - hy, 0.05), smat(0x5d636b), x, (hy + DOCK_WALL_H + 1.2) / 2, hz, false)); // hangers to the structure
     // cyclone separator on steel legs over the baler, with its blower
     const cx = X(404), cz = Z(78) - 3.2, cy = 7.0;
     g.add(mesh(cylG(1.4, 2.6, 24), dm, cx, cy + 1.3, cz)); g.add(mesh(new THREE.ConeGeometry(1.4, 2.8, 24, 1, true), dm, cx, cy - 1.4, cz).rotateX(Math.PI));
@@ -1271,6 +1271,20 @@ function buildPlant(scene, anims) {
     const roller = mesh(cylG(0.12, 1.5, 16), smat(0x1c1e21, { roughness: 0.8 }), mx + 1.1, 1.1, mz); roller.rotation.x = Math.PI / 2; g.add(roller);
     g.add(mesh(boxG(0.06, 0.6, 0.9), smat(0x141518), mx - 1.7, 1.6, mz - 0.4)); const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.5), smat(0xffffff, { map: officeTex(2), emissive: 0xffffff, emissiveMap: officeTex(2), emissiveIntensity: 0.5 })); sc.position.set(mx - 1.66, 1.6, mz - 0.4); sc.rotation.y = Math.PI / 2; g.add(sc);
     g.add(mesh(boxG(0.08, 0.7, 0.08), smat(0x5d636b), mx - 1.75, 1.05, mz - 0.4)); }
+  // tilt-up wall panels: reveal joints and a navy accent band on the north (dock / lot) face; big company sign over the lot
+  { const zf = Z(78) - 0.27;
+    for (let px = 150; px <= 925; px += 38) g.add(mesh(boxG(0.06, DOCK_WALL_H, 0.02), smat(0xa9aaa8), X(px), DOCK_WALL_H / 2, zf, false));
+    g.add(mesh(boxG(X(931) - X(145), 0.35, 0.03), smat(0x1d2a4f), (X(145) + X(931)) / 2, DOCK_WALL_H - 0.6, zf - 0.01, false));
+    const sgT = canvasTex('bldgsign', 512, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#1d2a4f'; x.font = 'bold 64px Arial'; x.textAlign = 'left'; x.fillText('GOLDENWEST', 70, 150); x.fillStyle = '#f0a020'; x.fillRect(10, 100, 46, 56); x.fillStyle = '#1d2a4f'; x.font = '600 30px Arial'; x.fillText('PACKAGING GROUP', 72, 196); });
+    sgT.repeat.set(1, 0.4); sgT.offset.set(0, 0.55);
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(12, 4.8 * 0.4 * 2.5 / 2.5), new THREE.MeshStandardMaterial({ map: sgT, transparent: true })); sg.position.set(X(835), 3.0, zf - 0.03); sg.rotation.y = Math.PI; g.add(sg); }
+  // front entrance: aluminium-and-glass storefront with a flat canopy and the company name over the door
+  { const cx = X(949), z0 = Z(118), al = smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 });
+    g.add(mesh(boxG(3.6, 0.25, 3.0), smat(0xe9ebee, { roughness: 0.5 }), cx, 3.1, z0 - 1.0)); g.add(mesh(boxG(3.6, 0.08, 0.08), smat(0x1d2a4f), cx, 3.0, z0 - 2.5));
+    for (const sx of [-1.7, 1.7]) g.add(mesh(cylG(0.1, 3.0, 12), al, cx + sx, 1.5, z0 - 2.3));
+    const nt = canvasTex('entr', 256, (x, S) => { x.fillStyle = '#1d2a4f'; x.fillRect(0, 0, S, 48); x.fillStyle = '#fff'; x.font = 'bold 24px Arial'; x.textAlign = 'center'; x.fillText('GOLDENWEST', S / 2, 32); });
+    nt.repeat.set(1, 48 / 256); nt.offset.set(0, 1 - 48 / 256);
+    const np = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.64), new THREE.MeshStandardMaterial({ map: nt })); np.position.set(cx, 3.1, z0 - 2.51); np.rotation.y = Math.PI; g.add(np); }
   // ===== floor safety markings: crosswalks over the main aisle, forklift arrows, STOP at the intersection =====
   { const white = smat(0xf4f4f0, { roughness: 0.7 });
     for (const py of [300, 470]) for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.28, 0.012, 1.8), white, X(760) - 1.4 + k * 0.56, 0.01, Z(py), false)); // zebra crossings over the main aisle
@@ -3264,6 +3278,31 @@ function buildTrucks(scene, anims) {
       const om = new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false });
       for (let i = 0; i < 26; i++) { const o = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), om); o.rotation.x = -Math.PI / 2; o.rotation.z = i; o.position.set(i < 18 ? PX0 + ((i * 7) % NS + 0.5) * SPOT : X(200 + i * 30), -0.262, i < 18 ? (i % 2 ? rowA : rowB) + 0.4 : YARD.far - 1); ext.add(o); }
       for (const [px, pz, w, d] of [[X(900), aisle, 4, 2.2], [X(300), YARD.far + 3, 6, 3], [X(1100), YARD.far, 3, 5]]) { const p = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(w, d), 10), smat(0x6e737b, { map: asphaltTex(), roughness: 0.9 })); p.rotation.x = -Math.PI / 2; p.position.set(px, -0.264, pz); ext.add(p); } }
+    // solar carport over the north parking row (common on California plants): steel columns, tilted panel canopy
+    { const x0 = NPX0 - 0.3, x1 = NPX0 + NNS * SPOT + 0.3, zc = nRow, steel = smat(0xe6e8eb, { metalness: 0.5, roughness: 0.4 });
+      const panelT = canvasTex('solar', 128, (x, S) => { x.fillStyle = '#1b2a44'; x.fillRect(0, 0, S, S); x.strokeStyle = '#9aa7bd'; x.lineWidth = 1.5; for (let i = 0; i <= S; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.stroke(); } for (let i = 0; i <= S; i += 21) { x.beginPath(); x.moveTo(0, i); x.lineTo(S, i); x.stroke(); } x.fillStyle = 'rgba(255,255,255,0.06)'; x.fillRect(0, 0, S, S / 2); });
+      panelT.repeat.set(Math.round((x1 - x0) / 3), 2);
+      for (let x = x0 + 1; x < x1; x += 6) { ext.add(mesh(boxG(0.3, 4.3, 0.3), steel, x, -0.27 + 2.15, zc - 1.2)); ext.add(mesh(boxG(0.25, 0.25, 6.4), steel, x, 4.0, zc - 0.2).rotateX(-0.1)); ext.add(mesh(cylG(0.4, 0.35, 12), smat(0xcfcbc3), x, -0.27 + 0.18, zc - 1.2)); }
+      const pn = mesh(boxG(x1 - x0, 0.1, 6.6), smat(0xffffff, { map: panelT, roughness: 0.25, metalness: 0.5, userData: { keep: true } }), (x0 + x1) / 2, 4.25, zc - 0.2); pn.rotation.x = -0.1; ext.add(pn);
+      ext.add(mesh(boxG(x1 - x0, 0.25, 0.2), steel, (x0 + x1) / 2, 3.95, zc - 3.4)); ext.add(mesh(boxG(x1 - x0, 0.25, 0.2), steel, (x0 + x1) / 2, 4.6, zc + 3.0)); }
+    // EV chargers at the two spaces nearest the entrance
+    for (let k = 0; k < 2; k++) { const x = PX0 + (NS - 1.5 - k) * SPOT + SPOT * 0.45, z = rowA + 2.5;
+      ext.add(mesh(boxG(0.45, 1.5, 0.35), smat(0xf2f2f0, { roughness: 0.4 }), x, -0.27 + 0.75, z)); ext.add(mesh(boxG(0.3, 0.3, 0.02), smat(0x22c55e, { emissive: 0x22c55e, emissiveIntensity: 0.6 }), x, 1.1, z - 0.18, false));
+      const cord = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 6, 14), smat(0x1c1e21)); cord.position.set(x + 0.25, 0.6, z); cord.rotation.y = Math.PI / 2; ext.add(cord);
+      const ev = new THREE.Mesh(new THREE.PlaneGeometry(SPOT - 0.4, 4.2), smat(0x2f8f5b)); ev.rotation.x = -Math.PI / 2; ev.position.set(PX0 + (NS - 1.5 - k) * SPOT, -0.258, rowA); ext.add(ev); }
+    // California landscaping: Mexican fan palms along the street, agaves and boulders in gravel beds
+    { const trunk = smat(0x8a7356, { roughness: 1 }), frond = smat(0x4f7a3a, { roughness: 0.8, side: THREE.DoubleSide });
+      const palm = (x, z, h) => { ext.add(mesh(cylG(0.22, h, 10), trunk, x, -0.27 + h / 2, z)); ext.add(mesh(cylG(0.35, 0.6, 10), smat(0x6b5a44), x, -0.27 + h - 0.2, z));
+        for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2 + (k % 2) * 0.2, arm = new THREE.Group(); arm.rotation.order = 'YZX'; arm.position.set(x, -0.27 + h + 0.05, z); arm.rotation.y = a; arm.rotation.z = -0.25 - (k % 3) * 0.18 + (k % 4 === 0 ? 0.5 : 0); ext.add(arm);
+          const fg = new THREE.PlaneGeometry(2.6, 0.7, 4, 1); { const p = fg.attributes.position; for (let i = 0; i < p.count; i++) { const u = (p.getX(i) + 1.3) / 2.6; p.setY(i, p.getY(i) * (1 - u * 0.8)); } } fg.translate(1.3, 0, 0); fg.rotateX(-Math.PI / 2);
+          const f2 = new THREE.Mesh(fg, frond); f2.castShadow = true; arm.add(f2); } };
+      for (let z = YARD.far - 18; z < Z(690); z += 13) palm(ROAD_X + 8.6, z, 9 + ((z * 7) | 0) % 3);
+      const gravel = smat(0xcbbfa8, { map: concreteTex(), roughness: 1 }), agave = smat(0x7d9b8a, { roughness: 0.7 });
+      for (const [bx, bz] of [[X(1078) + 4.2, Z(150)], [X(1078) + 4.2, Z(330)], [X(1078) + 4.2, Z(620)]]) {
+        const bed = new THREE.Mesh(new THREE.CircleGeometry(1.8, 28), gravel); bed.rotation.x = -Math.PI / 2; bed.position.set(bx, -0.27, bz); ext.add(bed);
+        for (let k = 0; k < 3; k++) { const ax = bx + Math.cos(k * 2.1) * 0.9, az2 = bz + Math.sin(k * 2.1) * 0.9;
+          for (let l = 0; l < 9; l++) { const lf = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.8, 5), agave); lf.position.set(ax + Math.cos(l * 0.7) * 0.12, -0.27 + 0.3, az2 + Math.sin(l * 0.7) * 0.12); lf.rotation.set(Math.sin(l * 0.7) * 0.7, 0, -Math.cos(l * 0.7) * 0.7); ext.add(lf); } }
+        ext.add(mesh(new THREE.DodecahedronGeometry(0.45, 0), smat(0x9a8f80, { roughness: 1 }), bx - 0.6, -0.1, bz + 0.8)); } }
     // storm drains in the yard
     for (const x of [X(200), X(400), X(600)]) ext.add(mesh(boxG(1.0, 0.02, 0.7), smat(0x2a2d31, { metalness: 0.6 }), x, -0.265, YARD.far - 2));
     bake(ext); }
