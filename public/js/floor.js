@@ -1099,30 +1099,45 @@ function buildPlant(scene, anims) {
   // offices: a full workstation each (desk, two screens, chair, phone, papers, PC, bin) with a filing cabinet and a plant;
   // the desk faces north (screens at the back edge)
   const desks = [[1048, 168], [1048, 222], [868, 102], [918, 275], [975, 275], [918, 348], [1000, 345], [1045, 345]];
+  const CUSTOM = new Set([0, 1, 3, 4]); // laid out by hand below
   desks.forEach(([a, b], i) => {
+    if (CUSTOM.has(i)) return;
     F.workstation(X(a), Z(b), i);
     F.fileCab(X(a) + 2.1, Z(b) - 0.9, 0); F.plant(X(a) - 2.0, Z(b) - 1.1, i);
     if (i % 2 === 0) F.shelf(X(a) - 2.1, Z(b) + 1.6, Math.PI / 2, i); else F.guestChairs(X(a), Z(b) - 2.0);
     if (i % 3 === 1) F.printer(X(a) + 2.1, Z(b) + 1.4);
   });
+  // office 0: desk turned around: the person sits with their back to the north wall, facing the room and the door
+  F.workstation(X(1048), Z(162), 0, false, { rot: Math.PI });
+  F.fileCab(X(1070), Z(147), 0); F.plant(X(1025), Z(147), 0); F.shelf(X(1048), Z(191) - 0.45, Math.PI, 0);
+  // office 1: L desk (return on the east end, beside the chair); person and screens where they were
+  F.workstation(X(1048), Z(222), 1, false, { L: 'right' });
+  F.fileCab(X(1069), Z(222) - 0.9, 0); F.plant(X(1027), Z(222) - 1.1, 1); F.guestChairs(X(1040), Z(242)); F.printer(X(1070), Z(244));
+  // office 3: two L desks, two people: one on the north wall, one on the south wall, returns along the west wall (door stays clear)
+  F.workstation(X(905), Z(260.4), 3, false, { L: 'left', Llen: 1.1, person: true });
+  F.workstation(X(905), Z(292.8), 13, false, { rot: Math.PI, L: 'right', Llen: 1.1, person: true });
+  F.fileCab(X(941), Z(257), 0); F.plant(X(942), Z(276), 3);
+  // office 4: desk moved to the north wall, a second desk on the east wall
+  F.workstation(X(962), Z(260.4), 4, false, { person: true });
+  F.workstation(X(993.5), Z(284), 15, false, { rot: -Math.PI / 2, person: true });
+  F.fileCab(X(984), Z(257), 0); F.plant(X(997), Z(257), 4); F.shelf(X(949.2) + 0.35, Z(286), Math.PI / 2, 4);
   // Design room: sample-making cutting table (flatbed with a moving gantry), CAD desk, plotter, sample shelves, big layout table
   F.bigTable(X(1032), Z(410), 7.0, 2.6, 0xf3f3f1, 0, true);
   F.sampleCutter(X(1030), Z(380), anims);
   F.workstation(X(1060), Z(437), 9); F.shelf(X(990), Z(440), 0, 2);
   // lunch room in the east column: long table with chairs, fridge, counter with sink / microwave / coffee, first-aid station
-  F.bigTable(X(1048), Z(284), 4.4, 2.0, C.wood, 0x5b6b8a);
+  F.bigTable(X(1046), Z(285), 4.4, 2.0, C.wood, 0x5b6b8a, false, Math.PI / 2); // runs north–south
   F.fridge(X(1071), Z(310), -Math.PI / 2);
   F.counter(X(1071), Z(268), -Math.PI / 2, 3.0, true);
   { const fa = new THREE.Group(); fa.position.set(X(1018) + 0.2, 1.7, Z(266)); fa.rotation.y = Math.PI / 2; fa.add(mesh(rbox(0.75, 0.75, 0.06, 0.04), smat(0xffffff), 0, 0, 0, false)); fa.add(mesh(rbox(0.5, 0.15, 0.08, 0.02), smat(C.red), 0, 0, 0.01, false)); fa.add(mesh(rbox(0.15, 0.5, 0.08, 0.02), smat(C.red), 0, 0, 0.01, false)); g.add(fa); }
   // small shipping desk by the dock doors (east end of the die racks)
   F.workstation(X(538), Z(98), 11, true);
   // reception desk in the hall: tall counter with a screen, waiting chairs, plants
-  F.reception(X(992), Z(180)); F.plant(X(975), Z(160), 2); F.plant(X(1010), Z(160), 3);
+  F.plant(X(975), Z(160), 2); F.plant(X(1010), Z(160), 3);
   for (let i = 0; i < 3; i++) F.chair(X(965) + i * 0.8, Z(205), Math.PI, 0x5b6b8a);
   // curved front room: conference table, 8 office chairs, TV on the wall
-  F.bigTable(X(1022), Z(118), 6, 1.8, C.wood, 'office');
-  F.tv(X(1022), Z(132.5), 0);
-  F.plant(X(1052), Z(130), 4);
+  F.workstation(X(1045), Z(114), 16, false, { person: true }); F.workstation(X(997), Z(114), 17, false, { person: true });
+  F.plant(X(1068), Z(128), 4); F.fileCab(X(1022), Z(108), 0);
   // stairs up to the second floor, rising to the north, with a handrail
   { const [sx0, sz0] = OF(235, 400), [sx1, sz1] = OF(357, 236), n = 8, dz = (Z(sz0) - Z(sz1)) / n, w = X(sx1) - X(sx0) - 0.4;
     for (let i = 0; i < n; i++) g.add(mesh(rbox(w, 0.3 * (i + 1), dz, 0.04), smat(i % 2 ? 0xd5dbe5 : 0xe3e7ee), (X(sx0) + X(sx1)) / 2, 0.15 * (i + 1), Z(sz0) - dz * (i + 0.5)));
@@ -1586,10 +1601,17 @@ function furnishKit(g, anims, scene) {
       B(q, 0.5, 0.06, 0.5, sm, 0, 0.6, 0); B(q, 0.06, 0.55, 0.48, sm, -0.24, 0.66, 0);
       return q;
     },
-    workstation(x, z, i, compact = false) {
-      const q = grp(x, z, 0), w = compact ? 2.0 : 2.4, d = 1.15, top = i % 2 ? M.lam : M.white;
+    workstation(x, z, i, compact = false, o = {}) {
+      // o.rot: turn the whole desk (0 = the person faces north); o.L: 'left' / 'right' adds a return wing on that end (an L desk)
+      const rot = o.rot || 0, q = grp(x, z, rot), w = compact ? 2.0 : 2.4, d = 1.15, top = i % 2 ? M.lam : M.white;
+      const W = (lx, lz) => [x + lx * Math.cos(rot) + lz * Math.sin(rot), z - lx * Math.sin(rot) + lz * Math.cos(rot)]; // local → world
       B(q, w, 0.06, d, top, 0, 1.0, 0);                                            // desk top
       for (const sx of [-1, 1]) B(q, 0.06, 1.0, d - 0.1, M.metal, sx * (w / 2 - 0.08), 0, 0); // side panels
+      if (o.L) { const sx = o.L === 'left' ? -1 : 1, wl = o.Llen || 1.5;           // L return: same top, along the side of the chair
+        B(q, 0.65, 0.06, wl, top, sx * (w / 2 - 0.325), 1.0, d / 2 + wl / 2 - 0.02);
+        B(q, 0.6, 1.0, 0.06, M.metal, sx * (w / 2 - 0.325), 0, d / 2 + wl - 0.05);
+        B(q, 0.4, 0.6, 0.5, M.metal, sx * (w / 2 - 0.3), 0.05, d / 2 + wl - 0.4);     // drawer pedestal under the return
+        B(q, 0.3, 0.012, 0.4, M.paper, sx * (w / 2 - 0.35), 1.06, d / 2 + 0.6); }
       B(q, w - 0.2, 0.6, 0.03, M.metal, 0, 0.35, -d / 2 + 0.06);                   // modesty panel
       // screens on arms, keyboard, mouse, phone, mug, papers, desk lamp
       const n = compact ? 1 : 2;
@@ -1606,11 +1628,11 @@ function furnishKit(g, anims, scene) {
       for (let k = 0; k < 3 + (i % 3); k++) { const p = B(q, 0.3, 0.012, 0.4, M.paper, -w / 2 + 0.45 + (k % 2) * 0.02, 1.06 + k * 0.012, 0.15); p.rotation.y = (k - 1) * 0.08; }
       if (!compact) { B(q, 0.45, 1.0, 0.75, M.black, w / 2 - 0.45, 0, 0.1); B(q, 0.02, 0.06, 0.06, smat(0x37d67a, { emissive: 0x37d67a, emissiveIntensity: 0.8 }), w / 2 - 0.22, 0.85, 0.48); } // PC tower + power light
       Cy(q, 0.18, 0.4, M.grey, -w / 2 - 0.25, 0, 0.3, 12);                           // waste basket
-      K.chairOffice(x, z + 0.95, Math.PI / 2 + (i % 3 - 1) * 0.2, [0x2e3440, 0x3c4a63, 0x1c1e21][i % 3]);
+      { const [cx, cz] = W(0, 0.95); K.chairOffice(cx, cz, Math.PI / 2 + rot + (i % 3 - 1) * 0.2, [0x2e3440, 0x3c4a63, 0x1c1e21][i % 3]); }
       // someone working at most desks: typing, glancing at the second screen, now and then a sip / phone
-      if (i % 3 !== 2) {
+      if (o.person !== undefined ? o.person : i % 3 !== 2) {
         const p = person(scene, { skin: SKINS[i % SKINS.length], hat: 0xffffff, vest: [0x2f5597, 0xe9e9e6, 0x9b4d5f, 0x3c4656][i % 4], bald: true, office: true });
-        p.g.position.set(x, 0.45, z + 1.0); p.g.rotation.y = Math.PI / 2;
+        { const [px, pz] = W(0, 1.0); p.g.position.set(px, 0.45, pz); } p.g.rotation.y = Math.PI / 2 + rot;
         p.legL.rotation.z = p.legR.rotation.z = 1.5; p.knL.rotation.z = p.knR.rotation.z = -1.5;
         const ph = i * 1.7;
         anims.push((t) => {
@@ -1649,14 +1671,14 @@ function furnishKit(g, anims, scene) {
       for (let i = 0; i < 7; i++) { const a = i * 2.4 + k, l = mesh(new THREE.SphereGeometry(0.22, 10, 8), leaf, Math.cos(a) * 0.15, 0.85 + (i % 3) * 0.28, Math.sin(a) * 0.15); l.scale.set(1, 1.4, 0.6); l.rotation.y = a; q.add(l); }
     },
     printer(x, z) { const q = grp(x, z, 0); B(q, 0.9, 0.85, 0.7, M.metal, 0, 0, 0); B(q, 0.85, 0.5, 0.65, smat(0xe4e6e9), 0, 0.85, 0); B(q, 0.5, 0.02, 0.35, M.paper, 0, 1.36, 0.1); B(q, 0.2, 0.08, 0.12, smat(0x2f5597, { emissive: 0x2f5597, emissiveIntensity: 0.5 }), 0.25, 1.35, 0.25, false); },
-    bigTable(x, z, w, d, top, chairs, samples = false) {
-      const q = grp(x, z, 0);
+    bigTable(x, z, w, d, top, chairs, samples = false, rot = 0) {
+      const q = grp(x, z, rot), Wt = (lx, lz) => [x + lx * Math.cos(rot) + lz * Math.sin(rot), z - lx * Math.sin(rot) + lz * Math.cos(rot)];
       B(q, w, 0.08, d, smat(top, { roughness: 0.45 }), 0, 0.98, 0);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(q, 0.1, 0.98, 0.1, M.metal, sx * (w / 2 - 0.3), 0, sz * (d / 2 - 0.25));
       const n = Math.max(2, Math.round(w / 1.3));
       if (chairs) for (let i = 0; i < n; i++) for (const sz of [-1, 1]) {
-        const cx = x - w / 2 + 0.65 + (i * (w - 1.3)) / (n - 1), cz = z + sz * (d / 2 + 0.5);
-        if (chairs === 'office') K.chairOffice(cx, cz, sz > 0 ? Math.PI / 2 : -Math.PI / 2, 0x1c1e21); else K.chair(cx, cz, sz > 0 ? Math.PI / 2 : -Math.PI / 2, chairs);
+        const [cx, cz] = Wt(-w / 2 + 0.65 + (i * (w - 1.3)) / (n - 1), sz * (d / 2 + 0.5)), cr = (sz > 0 ? Math.PI / 2 : -Math.PI / 2) + rot;
+        if (chairs === 'office') K.chairOffice(cx, cz, cr, 0x1c1e21); else K.chair(cx, cz, cr, chairs);
       }
       if (chairs === 'office') { for (let i = 0; i < 4; i++) { B(q, 0.35, 0.02, 0.45, M.paper, -w / 3 + i * 0.9, 1.06, 0.3 * (i % 2 ? 1 : -1)); } Cy(q, 0.15, 0.08, M.black, 0, 1.06, 0, 16); } // notes + speakerphone
       if (samples) for (let i = 0; i < 7; i++) { const bw = 0.5 + (i % 3) * 0.2; B(q, bw, 0.3 + (i % 2) * 0.25, 0.45, smat(i % 2 ? C.kraft : 0xf2f2f0), -w / 2 + 0.6 + i * 0.95, 1.06, ((i * 5) % 3 - 1) * 0.6); }
