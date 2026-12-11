@@ -1110,8 +1110,9 @@ function buildPlant(scene, anims) {
     if (i % 3 === 1) F.printer(X(a) + 2.1, Z(b) + 1.4);
   });
   // office 0: desk turned around: the person sits with their back to the north wall, facing the room and the door
-  F.workstation(X(1048), Z(162), 0, false, { rot: Math.PI });
-  F.fileCab(X(1070), Z(147), 0); F.plant(X(1025), Z(147), 0); F.shelf(X(1048), Z(191) - 0.45, Math.PI, 0);
+  // office 0: L desk on the east wall (return along the north side), the person faces east at the screens
+  F.workstation(X(1070), Z(161), 0, false, { rot: -Math.PI / 2, L: 'left', Llen: 1.3 });
+  F.fileCab(X(1071), Z(185), -Math.PI / 2); F.plant(X(1025), Z(186), 0); F.shelf(X(1046), Z(191) - 0.45, Math.PI, 0);
   // office 1: L desk (return on the east end, beside the chair); person and screens where they were
   F.workstation(X(1048), Z(222), 1, false, { L: 'right' });
   F.fileCab(X(1069), Z(222) - 0.9, 0); F.plant(X(1027), Z(222) - 1.1, 1); F.guestChairs(X(1040), Z(242)); F.printer(X(1070), Z(244));
@@ -1138,7 +1139,8 @@ function buildPlant(scene, anims) {
   F.plant(X(975), Z(160), 2); F.plant(X(1010), Z(160), 3);
   for (let i = 0; i < 3; i++) F.chair(X(965) + i * 0.8, Z(205), Math.PI, 0x5b6b8a);
   // curved front room: conference table, 8 office chairs, TV on the wall
-  F.workstation(X(1045), Z(114), 16, false, { person: true }); F.workstation(X(997), Z(114), 17, false, { person: true });
+  F.workstation(X(1050), Z(114), 16, false, { rot: -Math.PI / 2, person: true }); // faces east
+  F.workstation(X(984), Z(145), 17, false, { person: true });                       // south part of the room, faces north
   F.plant(X(1068), Z(128), 4); F.fileCab(X(1022), Z(108), 0);
   // stairs up to the second floor, rising to the north, with a handrail
   { const [sx0, sz0] = OF(235, 400), [sx1, sz1] = OF(357, 236), n = 8, dz = (Z(sz0) - Z(sz1)) / n, w = X(sx1) - X(sx0) - 0.4;
