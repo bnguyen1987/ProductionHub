@@ -1125,9 +1125,9 @@ function buildPlant(scene, anims) {
   F.workstation(X(993.5), Z(284), 15, false, { rot: -Math.PI / 2, person: true });
   F.fileCab(X(984), Z(257), 0); F.plant(X(997), Z(257), 4); F.shelf(X(949.2) + 0.35, Z(286), Math.PI / 2, 4);
   // Design room: sample-making cutting table (flatbed with a moving gantry), CAD desk, plotter, sample shelves, big layout table
-  F.bigTable(X(1032), Z(410), 7.0, 2.6, 0xf3f3f1, 0, true);
-  F.sampleCutter(X(1030), Z(380), anims);
-  F.workstation(X(1060), Z(437), 9); F.shelf(X(990), Z(440), 0, 2);
+  F.bigTable(X(1032), Z(380), 7.0, 2.6, 0xf3f3f1, 0, true);   // layout table (swapped with the cutting table)
+  F.sampleCutter(X(1030), Z(412), anims);                       // CAD sample cutting table
+  F.shelf(X(990), Z(440), 0, 2);
   // lunch room in the east column: long table with chairs, fridge, counter with sink / microwave / coffee, first-aid station
   F.bigTable(X(1046), Z(285), 4.4, 2.0, C.wood, 0x5b6b8a, false, Math.PI / 2); // runs north–south
   F.fridge(X(1071), Z(310), -Math.PI / 2);
@@ -1755,8 +1755,8 @@ function furnishKit(g, anims, scene) {
       B(q, 0.12, 0.35, 0.3, M.white, 1.2, 1.15, -0.45, false);                            // towel dispenser
     },
     // design room sample maker: flatbed cutting table, gantry with a cutting head that sweeps back and forth
-    sampleCutter(x, z, an) {
-      const q = grp(x, z, 0);
+    sampleCutter(x, z, an, rot = 0) {
+      const q = grp(x, z, rot);
       B(q, 5.0, 0.95, 2.2, smat(0xe6e8eb, { roughness: 0.5 }), 0, 0, 0); B(q, 5.1, 0.06, 2.3, smat(0x30353c, { roughness: 0.8 }), 0, 0.95, 0); // table + cutting mat
       for (const sz of [-1.15, 1.15]) B(q, 5.0, 0.12, 0.12, M.metal, 0, 1.0, sz);         // rails
       const gan = D(new THREE.Group()); q.add(gan);
@@ -2627,7 +2627,7 @@ function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = f
   const n = personN++;
   const pants = smat(n % 3 ? 0x27324a : 0x3d4350, { roughness: 0.95 }), vestM = smat(vest, { roughness: 0.7 }), skinM = smat(skin, { roughness: 0.6 }), hatM = smat(hat, { roughness: 0.3, metalness: 0.05 });
   const shirt = smat(SHIRTS[n % SHIRTS.length], { roughness: 0.9 }), boot = smat(0x3b2a1e, { roughness: 0.75 }), refl = smat(0xe6eaef, { roughness: 0.3, metalness: 0.5 });
-  const glove = smat(n % 2 ? 0x8a6a3a : 0x3a3f46, { roughness: 0.9 }), hair = smat([0x1d1712, 0x3b2a1e, 0x5a4632, 0x121212][n % 4], { roughness: 1 });
+  const glove = smat(n % 2 ? 0x8a6a3a : 0x3a3f46, { roughness: 0.9 }), hair = smat([0x1d1712, 0x3b2a1e, 0x5a4632, 0x121212, 0x7a5a32, 0x5e5e5e][(n * 5) % 6], { roughness: 0.9 });
   const leg = (s) => { const p = D(new THREE.Group()); p.position.set(0, 1.0, s * 0.11); g.add(p);
     p.add(mesh(capG(0.09, 0.3), pants, 0, -0.24, 0));                                         // thigh
     const kn = D(new THREE.Group()); kn.position.set(0, -0.48, 0); p.add(kn);
@@ -2657,12 +2657,13 @@ function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = f
   for (const z of [-0.055, 0.055]) { up.add(mesh(new THREE.SphereGeometry(0.022, 8, 6), smat(0xf6f6f2), 0.148, 1.13, z, false)); up.add(mesh(new THREE.SphereGeometry(0.012, 6, 5), smat(0x1a1a1a), 0.166, 1.13, z, false)); up.add(mesh(boxG(0.02, 0.012, 0.05), hair, 0.155, 1.168, z, false)); } // eyes, brows
   up.add(mesh(boxG(0.01, 0.012, 0.07), smat(0x9a5a50), 0.15, 1.035, 0, false));             // mouth
   if (!office) up.add(mesh(rbox(0.03, 0.045, 0.26, 0.015, true), smat(0x9fb4c2, { roughness: 0.08, metalness: 0.6 }), 0.178, 1.13, 0, false)); // safety glasses
-  if (!bald) {
-    up.add(mesh(new THREE.SphereGeometry(0.16, 16, 10, -Math.PI * 0.6, Math.PI * 1.2, 0, Math.PI * 0.62), hair, -0.012, 1.1, 0, false)); // hair at the back and sides, below the hat
-    up.add(mesh(hatG(), hatM, 0.01, 1.19, 0));                                                // hard hat shell + brim
-    up.add(mesh(rbox(0.13, 0.02, 0.2, 0.01, true), hatM, 0.21, 1.195, 0, false));          // front peak
-    up.add(mesh(boxG(0.005, 0.05, 0.07), smat(0xffffff), 0.185, 1.27, 0, false));            // hat sticker
-  } else { up.add(mesh(new THREE.SphereGeometry(0.16, 16, 10, -Math.PI * 0.62, Math.PI * 1.24, 0, Math.PI * 0.62), hair, -0.012, 1.1, 0)); up.add(mesh(new THREE.SphereGeometry(0.158, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.3), hair, -0.01, 1.11, 0, false)); up.children[up.children.length - 1].scale.set(1.04, 1.15, 0.95); } // hair
+  { // hair (no hard hats): a cap over the top and a band around the back and sides, styles vary by person
+    const style = bald ? 3 : n % 4, hs = (o) => { o.scale.set(1.05, 1.18, 0.92); return o; }, r = style === 2 ? 0.172 : style === 3 ? 0.155 : 0.162;
+    up.add(hs(mesh(new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.36), hair, 0.0, 1.1, 0, false)));                 // top
+    up.add(hs(mesh(new THREE.SphereGeometry(r, 16, 10, -Math.PI * 0.5, Math.PI, 0, Math.PI * (style === 1 ? 0.7 : 0.6)), hair, -0.005, 1.1, 0, false))); // back and sides
+    if (style === 1) { up.add(mesh(new THREE.SphereGeometry(0.06, 10, 8), hair, -0.17, 1.12, 0, false)); const pt = mesh(new THREE.CylinderGeometry(0.045, 0.02, 0.22, 8), hair, -0.2, 1.0, 0, false); pt.rotation.z = -0.3; up.add(pt); } // ponytail
+    if (style === 2) for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2; up.add(mesh(new THREE.SphereGeometry(0.05, 8, 6), hair, -0.02 + Math.cos(a) * 0.09, 1.27, Math.sin(a) * 0.1, false)); } // curls on top
+  }
   const arm = (s) => { const p = D(new THREE.Group()); p.position.set(0, 0.84, s * 0.29); up.add(p);
     p.add(mesh(new THREE.SphereGeometry(0.075, 12, 8), shirt, 0, -0.02, 0, false)); // shoulder
     p.add(mesh(capG(0.068, 0.3), shirt, 0, -0.21, 0));                                       // upper arm (sleeve)
