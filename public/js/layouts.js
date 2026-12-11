@@ -2105,17 +2105,19 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       return;
     }
     if (p.kind === 'bmc') {
-      // A BMC is 2" round. Drawn to scale when that is big enough to read, never smaller than 22 px; measured as 2".
-      const D = BMC_IN, rr = Math.min(r.h * 0.45, Math.max(11, (D * pxIn) / 2)), cx = X(p.s + D / 2), xa = cx - rr;
+      // A BMC is 2" round: drawn exactly 2" across and 2" up and down at this drawing's scale (the panel rows can be drawn
+      // taller or shorter than the length, so the stamp follows each direction's own scale, like the text and the plates)
+      const D = BMC_IN, rowIn0 = rows[p.panel - 1], rx = (D * pxIn) / 2, ry = rowIn0 > 0 ? Math.min(r.h / 2, ((D / rowIn0) * r.h) / 2) : Math.min(r.h / 2, rx);
+      const rr = Math.min(rx, ry), cx = X(p.s + D / 2), xa = cx - rx;
       const b = bmcOf(p), big = rr >= 15;
-      o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><g${rot(cx)}><circle cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" r="${rr.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" stroke="${INK}" stroke-width="1.2"/><circle cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" r="${(rr - 2).toFixed(1)}" fill="none" stroke="${INK}" stroke-width=".5"/>${big ? t(cx, m - 1, 'BMC', { size: 7.5, weight: 700 }) + t(cx, m + 7, `${b.v} ${b.tst === 'ECT' ? 'ECT' : 'LB'}`, { size: 6 }) : t(cx, m + 2.2, 'BMC', { size: 6, weight: 700 })}</g></g>`);
-      selBox(xa, m - rr, rr * 2, rr * 2);
-      p.xa = Math.min(xa, X(p.s)); p.xb = Math.max(cx + rr, X(p.s + D)); p.e = p.s + D;
-      // blue up / down distances to the panel's scores, worked out for a true 2" circle (the drawn circle may be bigger)
+      o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><g${rot(cx)}><ellipse cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" stroke="${INK}" stroke-width="1.2"/>${rr > 5 ? `<ellipse cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" rx="${(rx - 2).toFixed(1)}" ry="${(ry - 2).toFixed(1)}" fill="none" stroke="${INK}" stroke-width=".5"/>` : ''}${big ? t(cx, m - 1, 'BMC', { size: 7.5, weight: 700 }) + t(cx, m + 7, `${b.v} ${b.tst === 'ECT' ? 'ECT' : 'LB'}`, { size: 6 }) : rr >= 7 ? t(cx, m + 2.2, 'BMC', { size: Math.min(6, rr * 0.8), weight: 700 }) : ''}</g></g>`);
+      selBox(xa, m - ry, rx * 2, ry * 2);
+      p.xa = Math.min(xa, X(p.s)); p.xb = Math.max(cx + rx, X(p.s + D)); p.e = p.s + D;
+      // blue up / down distances to the panel's scores, worked out for a true 2" circle
       const rowIn = rows[p.panel - 1];
       if (!p.nodim && rowIn > 0) {
         const dy = Math.max(-0.5, Math.min(0.5, +p.dy || 0));
-        [[r.y, m - rr, (0.5 + dy) * rowIn - D / 2, 'top'], [m + rr, r.y + r.h, (0.5 - dy) * rowIn - D / 2, 'bottom']].forEach(([ya, yb2, gIn, side]) => {
+        [[r.y, m - ry, (0.5 + dy) * rowIn - D / 2, 'top'], [m + ry, r.y + r.h, (0.5 - dy) * rowIn - D / 2, 'bottom']].forEach(([ya, yb2, gIn, side]) => {
           if (!(gIn > 1 / 32) || yb2 - ya < 6 || hidSide(p, side)) return;
           o.push(`<line x1="${cx.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${BLUE}" stroke-width="1" marker-start="url(#${uid}lab)" marker-end="url(#${uid}lab)"/>`);
           const lab = q(gIn), lw = lab.length * 5.4 + 8, ly = (ya + yb2) / 2;
