@@ -603,7 +603,7 @@ function build(wrap, focusId) {
   three.intro = !focusId;
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
-  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; } // for testing only
+  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
   // name tags keep about the same size on screen at any zoom
   const tags = [];
   scene.traverse((o) => { if (o.isSprite) { o.userData.base = o.scale.clone(); tags.push(o); } });
@@ -2701,25 +2701,39 @@ function forklift(scene) {
   const amber = paint(C.amber), dark = smat(0x2a2d31, { roughness: 0.6 }), steel = smat(0x8e959e, { roughness: 0.4, metalness: 0.7, userData: { keep: true } });
   const black = smat(0x15171a, { roughness: 0.85 }), rubber = smat(0x1b1d20, { roughness: 0.95 }), rim = smat(0xd6d9dd, { roughness: 0.35, metalness: 0.6 });
   // body (side profile) with a heavy rounded counterweight at the back
-  g.add(mesh(profile('flbody', [[-1.1, 0.28], [0.9, 0.28], [0.98, 0.7], [0.75, 0.95], [-0.55, 0.95], [-0.7, 1.05], [-1.1, 1.05]], 1.32, 0.06), amber, 0, 0, 0));
-  g.add(mesh(profile('flcw', [[-1.65, 0.3], [-1.05, 0.3], [-1.05, 1.32], [-1.5, 1.32], [-1.68, 1.05], [-1.72, 0.6]], 1.36, 0.1), dark, 0, 0, 0));
+  // chassis with soft edges, front fenders over the drive tires, engine hood behind the seat, rounded cast counterweight
+  g.add(mesh(loft('flch', -1.15, 0.98, 20, (x) => { const f = endF(x, -1.15, 0.98, 0.08, 0.3, 2.5); return { yb: 0.3, yt: 0.3 + (pw([[-1.15, 0.98], [0.55, 0.95], [0.98, 0.72]], x) - 0.3) * (0.7 + 0.3 * f), wb: 0.62, wt: 0.6 * (0.85 + 0.15 * f), p: 7 }; }, 24), amber, 0, 0, 0));
+  for (const z of [-1, 1]) { const fd = new THREE.CylinderGeometry(0.46, 0.46, 0.34, 22, 1, true, Math.PI / 2, Math.PI); fd.rotateX(Math.PI / 2); g.add(mesh(fd, amber, 0.65, 0.4, z * 0.64)); g.add(mesh(new THREE.TorusGeometry(0.46, 0.025, 6, 22, Math.PI).rotateY(0), black, 0.65, 0.4, z * 0.81, false)); }
+  g.add(mesh(loft('flhood', -1.05, -0.2, 14, (x) => { const f = endF(x, -1.05, -0.2, 0.1, 0.12, 2.5); return { yb: 0.9, yt: 0.9 + 0.2 * f, wb: 0.6, wt: 0.56 * (0.8 + 0.2 * f), p: 5 }; }, 20), amber, 0, 0, 0));
+  for (let i = 0; i < 6; i++) g.add(mesh(boxG(0.03, 0.012, 0.7), black, -0.95 + i * 0.07, 1.11, 0, false)); // engine hood vents
+  g.add(mesh(loft('flcw', -1.78, -1.02, 16, (x) => { const f = endF(x, -1.78, -1.02, 0.4, 0.04, 2.2); return { yb: 0.3 + 0.12 * (1 - f), yt: 1.36 - 0.1 * (1 - f), wb: 0.68 * (0.7 + 0.3 * f), wt: 0.62 * (0.7 + 0.3 * f), p: 6 }; }, 26), dark, 0, 0, 0));
+  g.add(mesh(rbox(0.3, 0.08, 0.1, 0.03, true), C.yellow ? smat(C.yellow) : amber, -1.79, 1.0, 0, false));                       // tow pin
+  g.add(mesh(cylG(0.05, 0.2, 10), steel, -1.8, 1.0, 0, false));
+  g.add(mesh(boxG(0.01, 0.18, 0.42), smat(0xf2f2f0), 0.4, 0.7, 0.62, false));                                                    // capacity data plate
   g.add(mesh(boxG(1.0, 0.04, 1.0), black, 0.3, 0.96, 0, false));                         // floor mat
   // seat, steering column and wheel, hood over the engine
-  g.add(mesh(rbox(0.55, 0.14, 0.62, 0.06, true), black, -0.45, 1.12, 0));
-  g.add(mesh(rbox(0.12, 0.62, 0.6, 0.05, true), black, -0.75, 1.48, 0));
+  g.add(mesh(rbox(0.55, 0.14, 0.62, 0.06, true), black, -0.45, 1.18, 0));
+  const sb = mesh(rbox(0.14, 0.66, 0.62, 0.06, true), black, -0.76, 1.55, 0); sb.rotation.z = -0.12; g.add(sb);
+  for (const z of [-0.33, 0.33]) g.add(mesh(rbox(0.42, 0.06, 0.07, 0.02, true), black, -0.48, 1.42, z, false));                     // arm rests
+  bar(g, [-0.72, 1.75, 0.26], [-0.35, 1.25, -0.26], 0.05, smat(0xff6a00, { roughness: 0.5 }), 0.01);                            // orange seat belt
+  for (let i = 0; i < 3; i++) { bar(g, [0.42, 1.1, 0.2 + i * 0.09], [0.36, 1.45, 0.2 + i * 0.09], 0.025, steel); g.add(mesh(new THREE.SphereGeometry(0.04, 10, 8), smat([0x15171a, 0x15171a, 0xc8302e][i]), 0.36, 1.47, 0.2 + i * 0.09, false)); } // hydraulic levers
+  for (const z of [-1, 1]) { bar(g, [0.6, 2.4, z * 0.64], [0.75, 2.45, z * 0.8], 0.025, black); g.add(mesh(rbox(0.04, 0.16, 0.2, 0.03, true), black, 0.77, 2.45, z * 0.85, false)); } // mirrors
+  bar(g, [-1.02, 1.6, 0.66], [-1.02, 2.4, 0.66], 0.06, smat(C.yellow)); g.add(mesh(cylG(0.035, 0.04, 10), smat(0xc8302e), -1.02, 2.0, 0.71, false).rotateX(Math.PI / 2)); // rear grab handle + horn
   const col = mesh(cylG(0.05, 0.75, 8), dark, 0.45, 1.3, 0); col.rotation.z = 0.5; g.add(col);
   const sw = mesh(new THREE.TorusGeometry(0.2, 0.03, 8, 20), black, 0.27, 1.65, 0); sw.rotation.y = Math.PI / 2; sw.rotation.x = 0.5; g.add(sw);
   g.add(mesh(boxG(0.3, 0.32, 1.0), amber, 0.7, 0.95, 0));                                  // dash
   // overhead guard: four posts, roof frame, slats; headlights on the front posts
   for (const z of [-0.6, 0.6]) {
-    const fp = mesh(boxG(0.09, 2.0, 0.09), black, 0.55, 1.95, z); fp.rotation.z = 0.06; g.add(fp);
-    g.add(mesh(boxG(0.09, 1.65, 0.09), black, -0.98, 2.12, z));
+    bar(g, [0.62, 0.95, z], [0.5, 2.95, z], 0.1, black, 0.1);
+    bar(g, [-0.98, 1.3, z], [-0.98, 2.95, z], 0.1, black, 0.1);
     g.add(mesh(boxG(0.12, 0.12, 0.12), smat(0xfff7e0, { emissive: 0xfff2cc, emissiveIntensity: 0.6 }), 0.62, 2.55, z * 1.08, false));
     g.add(mesh(boxG(1.65, 0.08, 0.08), black, -0.2, 2.95, z));
   }
   for (let i = 0; i < 6; i++) g.add(mesh(boxG(0.05, 0.05, 1.25), black, -0.95 + i * 0.29, 2.97, 0, false));
   // propane tank on its bracket over the counterweight
-  const tank = mesh(cylG(0.2, 0.95, 18), smat(0xdfe3e8, { roughness: 0.35, metalness: 0.5 }), -1.35, 1.62, 0); tank.rotation.x = Math.PI / 2; g.add(tank);
+  const tank = mesh(new THREE.CapsuleGeometry(0.2, 0.6, 8, 18), smat(0xdfe3e8, { roughness: 0.35, metalness: 0.5 }), -1.35, 1.62, 0); tank.rotation.x = Math.PI / 2; g.add(tank);
+  for (const z of [-0.22, 0.22]) { const st = mesh(new THREE.TorusGeometry(0.205, 0.02, 6, 20), black, -1.35, 1.62, z, false); g.add(st); }
+  bar(g, [-1.35, 1.72, 0.48], [-1.1, 1.4, 0.55], 0.03, black); // fuel hose
   for (const z of [-0.3, 0.3]) g.add(mesh(boxG(0.06, 0.32, 0.05), dark, -1.35, 1.38, z, false));
   g.add(mesh(cylG(0.05, 0.1, 8), smat(0xc9a227, { metalness: 0.7, roughness: 0.3 }), -1.35, 1.66, 0.5, false));
   g.add(mesh(boxG(0.08, 0.1, 0.18), smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.6 }), -1.72, 1.1, 0.5, false)); // tail light
@@ -2729,8 +2743,9 @@ function forklift(scene) {
   // wheels: big drive tires at the front, smaller steer tires at the back
   for (const [x, z, r] of [[0.65, 0.64, 0.38], [0.65, -0.64, 0.38], [-1.2, 0.6, 0.3], [-1.2, -0.6, 0.3]]) {
     const w = D(new THREE.Group()); w.position.set(x, r, z); w.rotation.x = Math.PI / 2; g.add(w); w.userData.wheel = true;
-    w.add(mesh(cylG(r, 0.3, 20), rubber, 0, 0, 0)); w.add(mesh(cylG(r * 0.55, 0.32, 14), rim, 0, 0, 0, false));
-    for (let k = 0; k < 6; k++) w.add(mesh(cylG(0.025, 0.34, 6), dark, Math.cos(k) * r * 0.38, 0, Math.sin(k) * r * 0.38, false));
+    w.add(mesh(tireG(r, 0.3, r * 0.56), rubber, 0, 0, 0)); w.add(mesh(cylG(r * 0.56, 0.27, 20), rim, 0, 0, 0, false));
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; w.add(mesh(cylG(0.018, 0.31, 6), steel, Math.cos(a) * r * 0.3, 0, Math.sin(a) * r * 0.3, false)); }
+    w.add(mesh(cylG(r * 0.18, 0.33, 12), smat(0xc8302e, { roughness: 0.5 }), 0, 0, 0, false));
     bake(w);
   }
   // driver
@@ -2951,7 +2966,18 @@ function truck(scene, cabColor, withCab = true, open = !withCab) {
   const tire = smat(0x1b1d20, { roughness: 0.92 }), alu = smat(0xcfd4da, { roughness: 0.2, metalness: 0.9, userData: { keep: true } });
   const amberL = new THREE.MeshStandardMaterial({ color: C.amber, emissive: 0xff8a00, emissiveIntensity: 1 });
   const redL = smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.5 });
-  const L = TRAILER, H = 3.6, Wt = 2.7, y0 = 1.27; // trailer floor at dock height (level with the plant floor)
+  const L = TRAILER, H = 3.6, Wt = 2.7, y0 = 1.27;
+  // 22.5" truck wheel: lathe tire with shoulders, polished aluminium disc with hand holes, hub, 10 lug nuts
+  const truckWheel = (side, isDual) => {
+    const w = new THREE.Group(), r = 0.5, tw = 0.3;
+    for (const dz of isDual ? [-0.17, 0.17] : [0]) { w.add(mesh(tireG(r, tw, 0.3), tire, 0, dz, 0)); w.add(mesh(cylG(0.3, tw * 0.9, 24), steel, 0, dz, 0, false)); }
+    const oy = side * (isDual ? 0.33 : 0.16);
+    w.add(mesh(cylG(0.29, 0.03, 28), alu, 0, oy, 0, false));
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; w.add(mesh(cylG(0.045, 0.035, 10), dark, Math.sin(a) * 0.21, oy, Math.cos(a) * 0.21, false)); } // hand holes
+    w.add(mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.14, 16), alu, 0, oy + side * 0.07, 0, false).rotateX(side < 0 ? Math.PI : 0)); // hub cap
+    for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; w.add(mesh(cylG(0.016, 0.06, 6), steel, Math.sin(a) * 0.15, oy + side * 0.02, Math.cos(a) * 0.15, false)); }
+    return w;
+  }; // trailer floor at dock height (level with the plant floor)
   // dry-van trailer: smooth white panels, posts every ~1.1 units, top / bottom rails, rear doors
   if (!open) g.add(mesh(boxG(L, H, Wt), white, 0, y0 + H / 2, 0));
   else { // a dropped trailer being loaded: open box (roof, floor, walls, nose), plywood lining, doors swung back, pallets inside
@@ -2988,43 +3014,108 @@ function truck(scene, cabColor, withCab = true, open = !withCab) {
   const wheels = [];
   const dual = (x, roll) => { for (const z of [1, -1]) {
     const w0 = new THREE.Group(); w0.position.set(x, 0.5, z * 0.98); w0.rotation.x = Math.PI / 2;
-    for (const dz of [-0.17, 0.17]) w0.add(mesh(cylG(0.5, 0.3, 22), tire, 0, dz, 0));
-    w0.add(mesh(cylG(0.3, 0.64, 16), alu, 0, 0, 0, false));
-    w0.add(mesh(cylG(0.1, 0.7, 10), steel, 0, 0, 0, false));
+    w0.add(truckWheel(z, true));
     bake(w0); const w = roll ? D(w0) : w0; g.add(w); wheels.push(w); } };
   for (const x of [-L / 2 + 1.0, -L / 2 + 2.3]) dual(x, withCab);
   for (const z of [-1, 1]) g.add(mesh(boxG(0.04, 0.6, 0.6), dark, -L / 2 + 0.3, 0.35, z * 1.0, false)); // mud flaps
+  { // DOT reflective tape (red / white) along the sides and around the rear; aero side skirts on most trailers
+    const dt = canvasTex('dottape', 128, (x, S) => { for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#f4f4f2' : '#c8202a'; x.fillRect(i * S / 8, 0, S / 8, S); } });
+    dt.wrapS = THREE.RepeatWrapping; const tapeM = (n) => { const t = dt.clone(); t.needsUpdate = true; t.repeat.set(n, 1); return new THREE.MeshStandardMaterial({ map: t, roughness: 0.3, emissive: 0x222222 }); };
+    const sideT = tapeM(Math.round(L / 1.2));
+    for (const z of [-1, 1]) { const tp = new THREE.Mesh(new THREE.PlaneGeometry(L - 0.4, 0.07), sideT); tp.position.set(0, y0 + 0.08, z * (Wt / 2 + 0.05)); if (z < 0) tp.rotation.y = Math.PI; g.add(tp); }
+    const rearT = tapeM(3);
+    for (const [w, h, y, z] of [[Wt - 0.2, 0.07, y0 + 0.2, 0], [Wt - 0.2, 0.07, y0 + H - 0.12, 0]]) { const tp = new THREE.Mesh(new THREE.PlaneGeometry(w, h), rearT); tp.position.set(-L / 2 - 0.06, y, z); tp.rotation.y = -Math.PI / 2; g.add(tp); }
+    if (vk !== 3) for (const z of [-1, 1]) { g.add(mesh(rbox(L * 0.42, 0.75, 0.03, 0.01, true), smat(0x9ea4ab, { roughness: 0.5, metalness: 0.3 }), 0.4, y0 - 0.55, z * (Wt / 2 - 0.1), false));
+      for (let i = 0; i < 4; i++) bar(g, [0.4 - L * 0.18 + i * L * 0.12, y0 - 0.25, z * (Wt / 2 - 0.12)], [0.4 - L * 0.18 + i * L * 0.12, y0 - 0.1, z * 0.55], 0.04, dark); }
+    // landing gear crank handle
+    g.add(mesh(boxG(0.04, 0.04, 0.4), steel, L / 2 - 2.5, y0 - 0.7, -1.0, false)); g.add(mesh(boxG(0.04, 0.25, 0.04), steel, L / 2 - 2.5, y0 - 0.82, -1.2, false));
+  }
   if (withCab) {
-    // conventional tractor: chassis rails, long hood, grille, sleeper cab, stacks, tanks, fifth wheel
-    const cx = L / 2 + 0.3, cl = CAB;
-    g.add(mesh(boxG(cl + 2.4, 0.3, 1.0), dark, L / 2 - 0.5 + cl / 2, 0.85, 0));                       // frame rails
-    g.add(mesh(boxG(1.5, 0.15, 1.5), steel, L / 2 - 1.0, 1.08, 0));                                     // fifth wheel plate
-    const cabP = [[0, 0.75], [cl, 0.75], [cl + 0.05, 1.3], [cl - 0.05, 2.15], [cl - 0.9, 2.3], [cl - 1.3, 3.35], [0.2, 3.45], [0, 3.3]];
-    g.add(mesh(profile('cab', cabP, 2.45, 0.12), cab, cx, 0, 0));
-    g.add(mesh(profile('ws', [[cl - 0.95, 2.32], [cl - 1.32, 3.3], [cl - 1.5, 3.3], [cl - 1.1, 2.3]], 2.2, 0.03), glass, cx, 0, 0)); // windshield
-    for (const z of [-1, 1]) g.add(mesh(boxG(0.8, 0.7, 0.04), glass, cx + cl - 1.9, 2.75, z * 1.235, false));                      // door windows
-    g.add(mesh(boxG(0.06, 1.05, 1.5), chrome, cx + cl + 0.05, 1.65, 0, false));                       // grille
-    for (let i = 0; i < 7; i++) g.add(mesh(boxG(0.07, 0.03, 1.45), dark, cx + cl + 0.08, 1.2 + i * 0.14, 0, false));
-    g.add(mesh(boxG(0.3, 0.35, 2.5), chrome, cx + cl + 0.12, 0.85, 0));                               // bumper
+    // modern aero day cab (Cascadia / T680 style): sloped hood, wraparound bumper, roof fairing, chassis fairings
+    const cx = L / 2 + 0.3, cl = CAB, cp = carPaint(cabColor);
+    const blk = smat(0x1b1d21, { roughness: 0.6 }), poly = smat(0x26282c, { roughness: 0.8 }), alum = smat(0xdfe3e8, { roughness: 0.18, metalness: 0.95, userData: { keep: true } });
+    const glassT = smat(0x131a22, { roughness: 0.03, metalness: 0.35, envMapIntensity: 1.8, userData: { keep: true } });
+    const T = new THREE.Group(); T.position.x = cx; g.add(T);
+    T.add(mesh(boxG(cl + 2.4, 0.3, 1.0), dark, -0.8 + cl / 2, 0.85, 0));                                  // frame rails
+    T.add(mesh(rbox(1.5, 0.15, 1.5, 0.05, true), steel, -1.3, 1.08, 0));                                   // fifth wheel
+    T.add(mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 28, 1, false, -Math.PI * 0.75, Math.PI * 1.5), smat(0x2b2e33, { metalness: 0.6, roughness: 0.5 }), -1.3, 1.17, 0));
+    // cab: tall box with soft edges, the front slopes back into the windshield
+    const cabF = (x) => { const f = endF(x, -0.02, 1.68, 0.12, 0.18, 3); const yt = x < 1.2 ? 3.4 : lerp(3.4, 2.4, (x - 1.2) / 0.48); return { yb: 0.95, yt: 0.95 + (yt - 0.95) * (0.92 + 0.08 * f), wb: 1.24 * (0.9 + 0.1 * f), wt: 1.12 * (0.9 + 0.1 * f), p: 7 }; };
+    T.add(mesh(loft(`tcab`, -0.02, 1.68, 26, cabF, 28), cp, 0, 0, 0));
+    // hood: falls toward the nose, rounded nose; fenders are part of it
+    const hoodF = (x) => { const f = endF(x, 1.5, cl + 0.25, 0.05, 0.6, 2.2); const yt = lerp(2.35, 1.82, (x - 1.5) / (cl - 1.25)); return { yb: 0.92, yt: 0.92 + (yt - 0.92) * (0.55 + 0.45 * f), wb: 1.22 * (0.72 + 0.28 * f), wt: 0.98 * (0.72 + 0.28 * f), p: 4.5 }; };
+    T.add(mesh(loft(`thood`, 1.5, cl + 0.25, 30, hoodF, 28), cp, 0, 0, 0));
+    for (const z of [-1, 1]) { const ar = new THREE.CylinderGeometry(0.6, 0.6, 0.3, 24, 1, false, Math.PI / 2, Math.PI); ar.rotateX(Math.PI / 2); T.add(mesh(ar, blk, cl - 0.55, 0.5, z * 1.08, false)); } // steer wheel wells
+    // roof fairing up to the trailer height, with side extenders
+    const fairF = (x) => { const f = endF(x, -0.05, 1.3, 0.05, 0.25, 2); const yt = lerp(4.75, 3.45, (x - 0.1) / 1.2); return { yb: 3.3, yt: 3.3 + (yt - 3.3) * (0.4 + 0.6 * f), wb: 1.12, wt: 1.02 * (0.7 + 0.3 * f), p: 5 }; };
+    T.add(mesh(loft(`tfair`, -0.05, 1.3, 18, fairF, 24), cp, 0, 0, 0));
+    for (const z of [-1, 1]) T.add(mesh(rbox(0.45, 3.5, 0.06, 0.03, true), cp, -0.2, 2.65, z * 1.2));         // cab side extenders
+    // windshield (two panes), sun visor, wipers
+    for (const z of [-0.53, 0.53]) bar(T, [1.665, 2.5, z], [1.235, 3.3, z], 0.03, glassT, 1.0);
+    bar(T, [1.68, 2.5, 0], [1.25, 3.3, 0], 0.05, blk, 0.06);
+    T.add(mesh(rbox(0.32, 0.06, 2.3, 0.02, true), cp, 1.3, 3.42, 0, false));
+    for (const z of [-0.5, 0.45]) bar(T, [1.7, 2.48, z - 0.4], [1.62, 2.62, z + 0.3], 0.025, blk);
+    // grille: chrome surround, dark mesh with horizontal bars, emblem; headlights swept back into the fenders
+    const nx = cl + 0.21;
+    T.add(mesh(rbox(0.08, 0.95, 1.12, 0.05, true), alum, nx, 1.38, 0, false));
+    T.add(mesh(boxG(0.06, 0.82, 1.0), blk, nx + 0.02, 1.38, 0, false));
+    for (let i = 0; i < 9; i++) T.add(mesh(boxG(0.03, 0.025, 0.98), alum, nx + 0.055, 1.02 + i * 0.09, 0, false));
+    T.add(mesh(rbox(0.04, 0.12, 0.34, 0.03, true), alum, nx + 0.07, 1.75, 0, false));
     for (const z of [-1, 1]) {
-      g.add(mesh(boxG(0.08, 0.2, 0.4), smat(0xfff7e0, { emissive: 0xfff2cc, emissiveIntensity: 0.4 }), cx + cl + 0.02, 1.55, z * 0.95, false)); // headlights
-      g.add(mesh(cylG(0.12, 3.0, 12), chrome, cx + 0.15, 3.0, z * 1.0));                                 // exhaust stacks
-      const tank = mesh(cylG(0.38, 1.4, 20), alu, cx + 1.1, 0.75, z * 1.05); tank.rotation.z = Math.PI / 2; g.add(tank); // fuel tanks
-      g.add(mesh(boxG(0.2, 0.06, 0.12), chrome, cx + cl - 1.4, 2.85, z * 1.4, false));                     // mirror arms
-      g.add(mesh(boxG(0.08, 0.55, 0.22), dark, cx + cl - 1.4, 2.6, z * 1.45, false));                       // mirrors
-      g.add(mesh(boxG(0.5, 0.12, 0.25), steel, cx + 1.6, 1.1, z * 1.35, false));                            // step
+      const hlg = mesh(rbox(0.5, 0.2, 0.36, 0.06, true), smat(0xeef4fb, { emissive: 0xe6f0ff, emissiveIntensity: 0.3, roughness: 0.05, metalness: 0.4 }), cl - 0.08, 1.62, z * 0.78, false); hlg.rotation.y = z * 0.5; hlg.rotation.z = -0.12; T.add(hlg);
+      T.add(mesh(rbox(0.36, 0.03, 0.3, 0.01, true), smat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 1 }), cl - 0.05, 1.53, z * 0.8, false).rotateY(z * 0.5)); // LED bar
     }
-    g.add(mesh(boxG(0.15, 0.08, 1.8), amberL, cx + cl - 1.25, 3.4, 0, false));                       // cab clearance lights
-    g.add(mesh(profile('fair', [[0, 3.4], [1.6, 3.45], [1.4, 4.1], [0.1, 4.15]], 2.3, 0.1), cab, cx, 0, 0)); // roof fairing
+    // bumper: wraparound, chrome centre with tow hooks and fog lamps, black lower air dam
+    const bumpF = (x) => { const f = endF(x, cl - 0.45, cl + 0.42, 0.05, 0.3, 2); return { yb: 0.55, yt: 0.98, wb: 1.27 * (0.75 + 0.25 * f), wt: 1.27 * (0.75 + 0.25 * f), p: 6 }; };
+    T.add(mesh(loft('tbump', cl - 0.45, cl + 0.42, 14, bumpF, 20), alum, 0, 0, 0));
+    T.add(mesh(rbox(0.2, 0.14, 2.3, 0.04, true), poly, cl + 0.25, 0.46, 0, false));
+    for (const z of [-0.85, 0.85]) T.add(mesh(cylG(0.07, 0.05, 14), smat(0xffffff, { emissive: 0xfff8e8, emissiveIntensity: 0.7 }), cl + 0.42, 0.76, z, false).rotateZ(Math.PI / 2));
+    for (const z of [-0.3, 0.3]) T.add(mesh(rbox(0.1, 0.12, 0.06, 0.02, true), smat(0xc8302e), cl + 0.43, 0.62, z, false));
+    // cab sides: doors with seams, windows, vent window, chrome grab handles, steps, mirrors
+    for (const z of [-1, 1]) {
+      const sz = z * 1.245;
+      T.add(mesh(boxG(0.62, 0.66, 0.02), glassT, 0.95, 2.82, sz, false));                                    // door glass
+      T.add(mesh(boxG(0.22, 0.5, 0.02), glassT, 1.38, 2.75, sz * 0.99, false));                              // vent glass
+      for (const x of [0.5, 1.5]) T.add(mesh(boxG(0.015, 2.2, 0.015), blk, x, 2.15, sz, false));            // door seams
+      T.add(mesh(boxG(1.0, 0.015, 0.015), blk, 1.0, 1.05, sz, false));
+      T.add(mesh(rbox(0.16, 0.05, 0.04, 0.02, true), alum, 0.65, 2.25, z * 1.27, false));                     // door handle
+      for (const x of [0.42, 1.58]) T.add(mesh(cylG(0.025, 1.1, 8), alum, x, 2.0, z * 1.29, false));        // grab handles
+      for (const [x, y] of [[1.0, 0.62], [1.0, 0.95]]) { T.add(mesh(rbox(0.65, 0.05, 0.32, 0.02, true), smat(0xc4c9cf, { metalness: 0.8, roughness: 0.35 }), x, y, z * 1.2, false)); } // steps
+      // west-coast mirror on arms + hood mirror
+      bar(T, [1.55, 2.4, z * 1.25], [1.75, 2.35, z * 1.55], 0.04, alum); bar(T, [1.5, 3.1, z * 1.2], [1.75, 3.15, z * 1.55], 0.04, alum);
+      T.add(mesh(rbox(0.1, 0.75, 0.24, 0.04, true), blk, 1.78, 2.75, z * 1.58, false));
+      T.add(mesh(boxG(0.02, 0.68, 0.19), smat(0x9fb2c4, { metalness: 1, roughness: 0.03 }), 1.72, 2.75, z * 1.58, false));
+      bar(T, [cl - 0.15, 1.95, z * 0.95], [cl - 0.1, 2.25, z * 1.25], 0.03, blk); T.add(mesh(rbox(0.08, 0.16, 0.18, 0.03, true), blk, cl - 0.1, 2.3, z * 1.3, false));
+      // fuel tank with straps and a diamond-plate step on top; DEF tank / battery box on the other side
+      const tankR = 0.36, tk = mesh(cylG(tankR, 1.3, 26), alum, 0.75, 0.8, z * 1.0); tk.rotation.z = Math.PI / 2; T.add(tk);
+      for (const x of [0.3, 1.2]) { const st = mesh(cylG(tankR + 0.015, 0.06, 26), blk, x, 0.8, z * 1.0, false); st.rotation.z = Math.PI / 2; T.add(st); }
+      T.add(mesh(cylG(0.08, 0.05, 12), blk, 1.0, 1.17, z * 1.0, false));                                     // fuel cap
+      if (z > 0) T.add(mesh(rbox(0.35, 0.35, 0.4, 0.05, true), smat(0xdfe3e8, { roughness: 0.5 }), -0.15, 0.72, 1.05, false));     // DEF tank
+      if (z > 0) T.add(mesh(cylG(0.07, 0.06, 12), smat(0x1f5fbf), -0.15, 0.93, 1.05, false));
+      // chassis fairing between tank and drive axle, black poly quarter fenders over the drives, mud flaps
+      T.add(mesh(rbox(1.9, 0.1, 0.75, 0.04, true), poly, -1.2, 1.12, z * 1.0, false));
+      T.add(mesh(rbox(0.04, 0.7, 0.62, 0.02, true), poly, -2.4, 0.42, z * 1.0, false));
+      T.add(mesh(rbox(0.02, 0.1, 0.62, 0.01, true), alum, -2.38, 0.79, z * 1.0, false));
+    }
+    // exhaust stack with heat shield behind the cab, air intake, horns, cab marker lights
+    T.add(mesh(cylG(0.11, 3.3, 18), alum, -0.18, 2.6, 0.95)); T.add(mesh(cylG(0.135, 1.2, 18), smat(0xc9ced6, { metalness: 0.9, roughness: 0.3 }), -0.18, 2.3, 0.95, false));
+    for (let i = 0; i < 6; i++) T.add(mesh(cylG(0.138, 0.03, 18), blk, -0.18, 1.8 + i * 0.2, 0.95, false));
+    T.add(mesh(cylG(0.12, 0.08, 16), smat(0x202226), -0.18, 4.28, 0.95, false));
+    for (const z of [-0.35, -0.1]) { const hn = mesh(new THREE.CylinderGeometry(0.06, 0.025, 0.7, 12), alum, 0.6, 3.55, z, false); hn.rotation.z = -Math.PI / 2; T.add(hn); }
+    for (let i = 0; i < 5; i++) T.add(mesh(rbox(0.08, 0.05, 0.12, 0.02, true), amberL, 1.22, 3.47, -0.5 + i * 0.25, false));
+    // air lines and the electrical cord between cab and trailer nose (they sag in a loop)
+    for (const [z, col] of [[0.25, 0xc8302e], [0, 0x2a5bd7], [-0.25, 0x2a2b2e]]) {
+      const cv = new THREE.CatmullRomCurve3([new THREE.Vector3(-0.1, 2.1, z), new THREE.Vector3(-0.35, 1.55, z * 1.2), new THREE.Vector3(-0.55, 1.7, z), new THREE.Vector3(-0.3 - (cx - L / 2), 2.0, z * 0.8)]);
+      T.add(mesh(new THREE.TubeGeometry(cv, 24, 0.028, 6, false), smat(col, { roughness: 0.5 }), 0, 0, 0, false));
+    }
     // steer axle + drive tandem
-    const steer = (x) => { for (const z of [1, -1]) { const w0 = new THREE.Group(); w0.position.set(x, 0.5, z * 1.05); w0.rotation.x = Math.PI / 2; w0.add(mesh(cylG(0.5, 0.32, 22), tire, 0, 0, 0)); w0.add(mesh(cylG(0.32, 0.34, 16), alu, 0, 0, 0, false)); bake(w0); const w = D(w0); g.add(w); wheels.push(w); } };
+    const steer = (x) => { for (const z of [1, -1]) { const w0 = new THREE.Group(); w0.position.set(x, 0.5, z * 1.05); w0.rotation.x = Math.PI / 2; w0.add(truckWheel(z, false)); bake(w0); const w = D(w0); g.add(w); wheels.push(w); } };
     steer(cx + cl - 0.55);
     dual(L / 2 - 0.2, true); dual(L / 2 + 1.0, true);
-    for (const z of [-1, 1]) g.add(mesh(boxG(1.9, 0.08, 0.7), dark, L / 2 + 0.4, 1.05, z * 1.0, false)); // drive fenders
   }
   // running lights
   const lm = amberL;
-  if (withCab) for (const z of [1.2, -1.2]) g.add(mesh(cylG(0.1, 0.12, 8), lm, L / 2 + CAB + 0.4, 1.2, z, false));
+  if (withCab) for (const z of [1, -1]) g.add(mesh(rbox(0.1, 0.06, 0.16, 0.02, true), lm, L / 2 + 0.3 + CAB - 0.3, 1.5, z * 1.13, false)); // fender marker lights
   bake(g);
   return { g, wheels, lm };
 }
@@ -3041,46 +3132,180 @@ function profile(key, pts, depth, bevel = 0.06) {
   profCache.set(k, g); return g;
 }
 const paint = (c) => smat(c, { roughness: 0.28, metalness: 0.55, userData: { keep: true } });
+// ---------- smooth vehicle bodies ----------
+// loft: a body built from cross-sections along x. fn(x) → { yb, yt, wb, wt, p } (bottom/top height,
+// half width at bottom/top, p = squareness of the section). Sections are packed tighter at the ends.
+function loft(key, x0, x1, n, fn, m = 22) {
+  if (gcache.has(key)) return gcache.get(key);
+  const pos = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + (x1 - x0) * (1 - Math.cos((Math.PI * i) / n)) / 2, s = fn(x);
+    const ym = (s.yb + s.yt) / 2, hh = Math.max(0.0005, (s.yt - s.yb) / 2), p = s.p || 4;
+    for (let k = 0; k < m; k++) {
+      const a = (2 * Math.PI * k) / m, c = Math.cos(a), sn = Math.sin(a);
+      const u = Math.sign(c) * Math.pow(Math.abs(c), 2 / p), v = Math.sign(sn) * Math.pow(Math.abs(sn), 2 / p);
+      const hw = s.wb + (s.wt - s.wb) * (v + 1) / 2;
+      pos.push(x, ym + v * hh, u * hw);
+    }
+  }
+  for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) {
+    const a = i * m + k, b = i * m + (k + 1) % m, c = (i + 1) * m + k, d = (i + 1) * m + (k + 1) % m;
+    idx.push(a, c, b, b, c, d);
+  }
+  for (const [i, flip] of [[0, true], [n, false]]) { // end caps
+    const ci = pos.length / 3; let cx = 0, cy = 0, cz = 0;
+    for (let k = 0; k < m; k++) { cx += pos[(i * m + k) * 3]; cy += pos[(i * m + k) * 3 + 1]; cz += pos[(i * m + k) * 3 + 2]; }
+    pos.push(cx / m, cy / m, cz / m);
+    for (let k = 0; k < m; k++) { const a = i * m + k, b = i * m + (k + 1) % m; flip ? idx.push(ci, a, b) : idx.push(ci, b, a); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  g.computeVertexNormals(); gcache.set(key, g); return g;
+}
+// rounding toward the ends of a loft: 1 in the middle, falls to 0 at x0 / x1 over rf / rr
+function endF(x, x0, x1, rr, rf, p = 2.4) {
+  let t = 0;
+  if (x > x1 - rf) t = (x - (x1 - rf)) / rf; else if (x < x0 + rr) t = (x0 + rr - x) / rr;
+  return Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, t), p)), 1 / p);
+}
+const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+// piecewise-linear curve through [x, y] points (sorted by x)
+function pw(pts, x) { if (x <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) return lerp(pts[i - 1][1], pts[i][1], (x - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0])); return pts[pts.length - 1][1]; }
+// half width of a loft section at height y (for placing trim on the skin)
+function skinZ(s, y) { const ym = (s.yb + s.yt) / 2, hh = (s.yt - s.yb) / 2, p = s.p || 4, v = Math.max(-1, Math.min(1, (y - ym) / hh)); return Math.pow(1 - Math.pow(Math.abs(v), p), 1 / p) * (s.wb + (s.wt - s.wb) * (v + 1) / 2); }
+// a thin bar from point a to point b
+function bar(parent, a, b, t, mat, tz = t) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), len = A.distanceTo(B);
+  const m = mesh(boxG(t, len, tz), mat, (A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2, false);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()); parent.add(m); return m;
+}
+// a real tire: rounded shoulders and sidewalls (lathe), tread grooves
+function tireG(r, w, ri) {
+  const key = `tire${r}|${w}|${ri}`; if (gcache.has(key)) return gcache.get(key);
+  const h = w / 2, sh = Math.min(0.06, w * 0.22), pts = [[ri, -h * 0.92], [r - sh * 1.6, -h], [r - sh * 0.4, -h + sh * 0.5], [r, -h + sh * 1.3], [r, h - sh * 1.3], [r - sh * 0.4, h - sh * 0.5], [r - sh * 1.6, h], [ri, h * 0.92]];
+  const g = new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), 36); gcache.set(key, g); return g;
+}
+const cpCache = new Map();
+function carPaint(color) { // clear-coated car paint: picks up the sky reflection like a real car
+  if (!cpCache.has(color)) cpCache.set(color, new THREE.MeshPhysicalMaterial({ color, metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.2, userData: { keep: true } }));
+  return cpCache.get(color);
+}
+// alloy wheel: tire, barrel, 5 or 10 spokes, hub cap, lug nuts
+function carWheel(r, w, style, mats) {
+  const g = new THREE.Group(), ri = r * 0.66;
+  g.add(mesh(tireG(r, w, ri), mats.tire, 0, 0, 0));
+  g.add(mesh(cylG(ri, w * 0.9, 24), mats.barrel, 0, 0, 0, false));
+  for (const sd of [-1, 1]) {
+    g.add(mesh(new THREE.TorusGeometry(ri, 0.018, 6, 28).rotateX(Math.PI / 2), mats.rim, 0, sd * w * 0.44, 0, false)); // rim lip
+    const nS = style === 1 ? 10 : style === 2 ? 6 : 5;
+    for (let k = 0; k < nS; k++) { const a = (k / nS) * Math.PI * 2, sp = mesh(boxG(style === 1 ? 0.035 : 0.06, 0.03, ri * 0.92), style === 2 ? mats.dark : mats.rim, Math.sin(a) * ri * 0.46, sd * w * 0.42, Math.cos(a) * ri * 0.46, false); sp.rotation.y = a; g.add(sp); }
+    g.add(mesh(cylG(ri * 0.26, 0.04, 16), mats.rim, 0, sd * w * 0.44, 0, false));            // hub
+    g.add(mesh(cylG(ri * 0.11, 0.05, 12), mats.dark, 0, sd * w * 0.46, 0, false));           // center cap
+    for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; g.add(mesh(cylG(0.014, 0.05, 6), mats.chrome, Math.sin(a) * ri * 0.17, sd * w * 0.46, Math.cos(a) * ri * 0.17, false)); }
+  }
+  g.add(mesh(cylG(ri * 0.7, w * 0.5, 20), mats.disc, 0, 0, 0, false));                        // brake disc behind the spokes
+  return g;
+}
+// body shapes (x forward; lengths in units ≈ meters)
 const CAR_TYPES = {
-  sedan: { body: [[-2.05, 0.3], [2.0, 0.3], [2.08, 0.52], [2.02, 0.8], [1.25, 0.92], [0.6, 1.0], [-1.65, 1.0], [-2.05, 0.92], [-2.12, 0.6]],
-    glass: [[0.62, 0.98], [-0.1, 1.45], [-1.05, 1.45], [-1.7, 0.98]], roofX: [-1.02, -0.12], roofY: 1.45 },
-  suv: { body: [[-2.05, 0.34], [2.0, 0.34], [2.08, 0.6], [2.02, 0.95], [1.3, 1.08], [0.75, 1.12], [-2.0, 1.12], [-2.1, 0.6]],
-    glass: [[0.78, 1.1], [0.1, 1.68], [-1.95, 1.68], [-2.02, 1.1]], roofX: [-1.95, 0.08], roofY: 1.68 },
-  pickup: { body: [[-2.1, 0.36], [2.0, 0.36], [2.08, 0.62], [2.02, 0.98], [1.25, 1.1], [0.7, 1.12], [-0.45, 1.12], [-0.45, 1.05], [-2.1, 1.05], [-2.15, 0.62]],
-    glass: [[0.72, 1.1], [0.12, 1.66], [-0.4, 1.66], [-0.42, 1.1]], roofX: [-0.4, 0.1], roofY: 1.66 },
+  sedan: { L: 4.6, W: 0.9, yb: 0.36, nose: 0.78, hood: 0.9, belt: [0.94, 1.0], deck: 0.95, tail: 0.88, ws: 0.95, roofF: 0.02, roofR: -0.9, rw: -1.6, roof: 1.44, r: 0.34, tw: 0.23 },
+  suv: { L: 4.75, W: 0.93, yb: 0.48, nose: 0.98, hood: 1.08, belt: [1.12, 1.16], deck: 1.15, tail: 1.1, ws: 1.05, roofF: 0.1, roofR: -2.0, rw: -2.22, roof: 1.78, r: 0.39, tw: 0.26, rails: true },
+  pickup: { L: 5.2, W: 0.95, yb: 0.55, nose: 1.08, hood: 1.18, belt: [1.2, 1.2], deck: 1.2, tail: 1.18, ws: 1.25, roofF: 0.4, roofR: -0.45, rw: -0.55, roof: 1.92, r: 0.42, tw: 0.28, bed: true },
+  hatch: { L: 4.2, W: 0.88, yb: 0.36, nose: 0.78, hood: 0.88, belt: [0.94, 1.0], deck: 1.0, tail: 0.98, ws: 0.85, roofF: -0.05, roofR: -1.65, rw: -1.95, roof: 1.48, r: 0.33, tw: 0.22 },
 };
 function car(scene, color, moving = false, kind) {
   const g = new THREE.Group(); scene.add(g); // scene may also be a parent group
-  const T = CAR_TYPES[kind || (['sedan', 'suv', 'sedan', 'pickup', 'suv'][(color >>> 3) % 5])];
-  const body = paint(color), W = 1.84;
-  const glass = smat(0x1c2530, { roughness: 0.06, metalness: 0.4, userData: { keep: true } });
-  const tire = smat(0x1b1d20, { roughness: 0.92 }), rim = smat(0xc9ced6, { roughness: 0.25, metalness: 0.85, userData: { keep: true } });
-  const trim = smat(0x22252a, { roughness: 0.6 }), chrome = smat(0xe1e5ea, { roughness: 0.15, metalness: 0.9, userData: { keep: true } });
-  g.add(mesh(profile(kind + 'b' + T.body.length + T.body[0][1], T.body, W, 0.09), body, 0, 0, 0));
-  g.add(mesh(profile('g' + T.glass[1][1] + T.glass[2][0], T.glass, W * 0.86, 0.05), glass, 0, 0, 0));
-  const rl = T.roofX[1] - T.roofX[0];
-  g.add(mesh(boxG(rl + 0.16, 0.08, W * 0.9), body, (T.roofX[0] + T.roofX[1]) / 2, T.roofY + 0.06, 0)); // roof
-  for (const zz of [-1, 1]) {
-    g.add(mesh(boxG(0.1, T.roofY - T.glass[0][1], 0.04), body, (T.roofX[0] + T.roofX[1]) / 2 + 0.25, (T.roofY + T.glass[0][1]) / 2, zz * W * 0.43, false)); // B pillar
-    g.add(mesh(boxG(0.02, 0.5, 0.02), trim, 0.45, 0.7, zz * (W / 2 + 0.005), false)); g.add(mesh(boxG(0.02, 0.5, 0.02), trim, -0.6, 0.7, zz * (W / 2 + 0.005), false)); // door seams
-    g.add(mesh(boxG(0.18, 0.04, 0.03), chrome, 0.2, 0.86, zz * (W / 2 + 0.01), false)); g.add(mesh(boxG(0.18, 0.04, 0.03), chrome, -0.85, 0.86, zz * (W / 2 + 0.01), false)); // handles
-    g.add(mesh(boxG(0.16, 0.12, 0.2), body, T.glass[0][0] - 0.12, T.glass[0][1] + 0.04, zz * (W / 2 + 0.08), false)); // mirror
-    g.add(mesh(boxG(0.06, 0.1, 0.38), smat(0xfff7e0, { emissive: 0xfff2cc, emissiveIntensity: 0.35, roughness: 0.2 }), T.body[2][0] - 0.03, 0.72, zz * 0.62, false)); // headlights
-    g.add(mesh(boxG(0.06, 0.12, 0.34), smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.4, roughness: 0.25 }), T.body[T.body.length - 1][0] + 0.02, 0.78, zz * 0.64, false)); // tail lights
+  kind = kind || ['sedan', 'suv', 'sedan', 'pickup', 'suv', 'hatch'][(color >>> 3) % 6];
+  const T = CAR_TYPES[kind], hl = T.L / 2, W = T.W;
+  const body = carPaint(color);
+  const glass = smat(0x141b24, { roughness: 0.03, metalness: 0.35, envMapIntensity: 1.8, userData: { keep: true } });
+  const tire = smat(0x1c1d20, { roughness: 0.88 }), rim = smat(0xc9ced6, { roughness: 0.22, metalness: 0.9, userData: { keep: true } });
+  const trim = smat(0x1e2024, { roughness: 0.55 }), chrome = smat(0xe1e5ea, { roughness: 0.1, metalness: 1, userData: { keep: true } });
+  const plast = smat(0x2a2c30, { roughness: 0.75 }), seat = smat(0x34373c, { roughness: 0.85 });
+  const head = smat(0xf4f7fb, { emissive: 0xeaf2ff, emissiveIntensity: 0.25, roughness: 0.08, metalness: 0.3 });
+  const tailM = smat(0xa3111a, { emissive: 0x6a0008, emissiveIntensity: 0.45, roughness: 0.15 }), amb = smat(0xf09a1a, { emissive: 0x9a5400, emissiveIntensity: 0.4, roughness: 0.2 });
+  // lower body: hood, beltline and trunk; rounded nose and tail
+  const topY = (x) => x > T.ws ? pw([[T.ws, T.hood], [hl, T.nose]], x) : x > T.rw ? lerp(T.belt[1], T.belt[0], (x - T.rw) / (T.ws - T.rw)) : pw([[-hl, T.tail], [T.rw, T.deck]], x);
+  const low = (x) => { const f = endF(x, -hl, hl, 0.42, 0.55); const yt = topY(x), yb = T.yb - 0.1 * (1 - f); return { yb, yt: yb + (yt - yb) * (0.45 + 0.55 * f), wb: W * (0.6 + 0.4 * f), wt: W * 0.88 * (0.6 + 0.4 * f), p: 5 }; };
+  g.add(mesh(loft(`cb${kind}`, -hl, hl, 46, low), body, 0, 0, 0));
+  // glass house: its ends taper to the beltline, which forms the windshield and rear window
+  const gh = (x) => { const b = topY(x) - 0.03; const y = x > T.roofF ? lerp(T.roof, b, (x - T.roofF) / (T.ws - T.roofF)) : x < T.roofR ? lerp(T.roof, b, (T.roofR - x) / (T.roofR - T.rw)) : T.roof;
+    return { yb: b, yt: Math.max(b + 0.002, y), wb: W * 0.86, wt: W * 0.66, p: 3.2 }; };
+  g.add(mesh(loft(`cg${kind}`, T.rw, T.ws, 30, gh, 20), glass, 0, 0, 0, false));
+  // roof skin in body colour, slightly proud of the glass
+  g.add(mesh(loft(`cr${kind}`, T.roofR - 0.05, T.roofF + 0.06, 12, (x) => { const f = endF(x, T.roofR - 0.05, T.roofF + 0.06, 0.12, 0.12); return { yb: T.roof - 0.05, yt: T.roof + 0.025 * f + 0.005, wb: W * 0.69 * (0.85 + 0.15 * f), wt: W * 0.62 * (0.85 + 0.15 * f), p: 4 }; }, 16), body, 0, 0, 0));
+  // pillars (A, B, C) and the black window trim along the belt
+  for (const sd of [-1, 1]) {
+    const bz = (x) => skinZ(gh(x), topY(x) + 0.01) + 0.01;
+    bar(g, [T.ws - 0.02, topY(T.ws) + 0.02, sd * W * 0.8], [T.roofF, T.roof - 0.02, sd * W * 0.66], 0.075, body);                       // A pillar
+    const bx = (T.roofF + T.roofR) / 2 + (kind === 'pickup' ? -0.15 : 0.1);
+    bar(g, [bx, topY(bx) + 0.02, sd * W * 0.85], [bx - 0.03, T.roof - 0.02, sd * W * 0.67], 0.09, kind === 'suv' || kind === 'hatch' ? trim : body); // B pillar
+    if (kind === 'sedan' || kind === 'pickup') bar(g, [T.rw + 0.05, topY(T.rw) + 0.02, sd * W * 0.8], [T.roofR, T.roof - 0.02, sd * W * 0.66], kind === 'pickup' ? 0.22 : 0.18, body);
+    else bar(g, [T.rw + 0.1, topY(T.rw) + 0.02, sd * W * 0.82], [T.roofR + 0.12, T.roof - 0.02, sd * W * 0.66], 0.16, body); // D pillar
+    bar(g, [T.ws - 0.05, topY(T.ws) + 0.015, sd * bz(T.ws - 0.05)], [T.rw + 0.08, topY(T.rw) + 0.015, sd * bz(T.rw + 0.08)], 0.025, chrome, 0.012); // window chrome
+    // door seams, handles, side mirror, rocker panel, wheel arches
+    const sx = kind === 'pickup' ? [T.ws - 0.1, bx - 0.02, T.rw + 0.15] : [T.ws - 0.12, bx - 0.02, T.rw + 0.25 + (kind === 'hatch' ? 0.1 : 0)];
+    for (const x of sx) { const s = low(x); bar(g, [x, T.yb + 0.12, sd * (skinZ(s, T.yb + 0.12) + 0.004)], [x - 0.04, topY(x) - 0.02, sd * (skinZ(s, topY(x) - 0.02) + 0.004)], 0.012, trim, 0.008); }
+    for (const x of [sx[0] - 0.3, sx[1] - 0.3]) { const yy = topY(x) - 0.12, s = low(x); g.add(mesh(rbox(0.16, 0.035, 0.03, 0.01), chrome, x, yy, sd * (skinZ(s, yy) + 0.012), false)); }
+    const mx = T.ws - 0.18, my = topY(mx) + 0.1, mz = sd * (W * 0.86 + 0.12);
+    g.add(mesh(rbox(0.2, 0.15, 0.22, 0.06, true), body, mx, my, mz, false)); g.add(mesh(boxG(0.012, 0.12, 0.17), smat(0x8fa0b0, { metalness: 0.95, roughness: 0.05 }), mx - 0.1, my, mz, false));
+    bar(g, [mx + 0.02, my - 0.05, sd * W * 0.84], [mx, my - 0.02, mz], 0.04, trim);
+    g.add(mesh(rbox(T.L * 0.55, 0.1, 0.06, 0.03, true), trim, -0.05, T.yb + 0.04, sd * (W * 0.62 + 0.21), false)); // rocker
+    for (const x of [hl - 0.95 - (kind === 'pickup' ? 0.3 : 0), -hl + 0.88 + (kind === 'pickup' ? 0.35 : 0)]) {
+      const ar = new THREE.CylinderGeometry(T.r + 0.07, T.r + 0.07, 0.16, 20, 1, false, Math.PI / 2, Math.PI); ar.rotateX(Math.PI / 2);
+      g.add(mesh(ar, kind === 'sedan' || kind === 'hatch' ? smat(0x101114, { roughness: 0.9 }) : plast, x, T.r, sd * (W * 0.84), false));
+      g.add(mesh(rbox(0.06, 0.12, 0.08, 0.02, true), smat(0x9d1d1d, { roughness: 0.4, metalness: 0.4 }), x + 0.14, T.r + 0.05, sd * (W * 0.78), false)); // brake caliper
+    }
+    // headlight and tail light clusters wrap around the corners
+    const hx = hl - 0.12, hy = T.nose - 0.08;
+    const hz = skinZ(low(hx), hy) - 0.2; const hd = mesh(rbox(0.24, 0.1, 0.42, 0.04, true), head, hx, hy, sd * hz, false); hd.rotation.y = sd * 0.32; g.add(hd);
+    g.add(mesh(rbox(0.22, 0.025, 0.38, 0.01, true), smat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.9 }), hx + 0.02, hy - 0.06, sd * hz, false).rotateY(sd * 0.32)); // LED strip
+    g.add(mesh(rbox(0.06, 0.06, 0.1, 0.02, true), amb, hx - 0.18, hy, sd * W * 0.82, false));                                // side marker
+    const tx = -hl + 0.1, ty = (kind === 'pickup' || kind === 'suv' || kind === 'hatch') ? T.tail - 0.12 : T.tail - 0.06;
+    const tz = skinZ(low(tx), ty) - 0.17; const tl = mesh(rbox(0.16, kind === 'sedan' ? 0.12 : 0.3, 0.36, 0.04, true), tailM, tx, ty - (kind === 'sedan' ? 0 : 0.1), sd * tz, false); tl.rotation.y = -sd * 0.35; g.add(tl);
+    g.add(mesh(cylG(0.05, 0.03, 12), smat(0xf2f4f6, { emissive: 0xffffff, emissiveIntensity: 0.6 }), hl - 0.04, T.yb + 0.08, sd * W * 0.7, false).rotateZ(Math.PI / 2)); // fog lamp
   }
-  g.add(mesh(boxG(0.05, 0.22, 0.9), trim, T.body[2][0] + 0.01, 0.55, 0, false));                   // grille
-  g.add(mesh(boxG(0.04, 0.14, 0.42), smat(0xf4f5f2), T.body[2][0] + 0.03, 0.4, 0, false));          // front plate
-  g.add(mesh(boxG(0.04, 0.14, 0.42), smat(0xf4f5f2), T.body[T.body.length - 1][0] - 0.02, 0.55, 0, false)); // rear plate
-  g.add(mesh(boxG(4.1, 0.12, W * 0.9), trim, 0, 0.3, 0, false));                                      // rocker / underbody
-  if (kind === 'pickup' || T === CAR_TYPES.pickup) g.add(mesh(boxG(1.6, 0.05, W * 0.86), smat(0x2a2d32), -1.27, 1.0, 0, false)); // bed liner
-  const wheels = [];
-  for (const x of [1.3, -1.32]) for (const z of [0.86, -0.86]) {
-    const w0 = new THREE.Group(); w0.position.set(x, 0.37, z); w0.rotation.x = Math.PI / 2;
-    w0.add(mesh(cylG(0.37, 0.26, 20), tire, 0, 0, 0));
-    w0.add(mesh(cylG(0.24, 0.27, 16), rim, 0, 0, 0, false));
-    for (let k = 0; k < 5; k++) { const sp = mesh(boxG(0.05, 0.28, 0.4), rim, 0, 0, 0, false); sp.rotation.y = (k / 5) * Math.PI; w0.add(sp); }
+  // front: grille with bars, emblem, lower intake, plate; rear: bumper, plate, third brake light, exhaust
+  const fy = T.nose - 0.2;
+  g.add(mesh(rbox(0.08, kind === 'pickup' ? 0.4 : 0.2, W * 0.95, 0.03, true), trim, hl - 0.02, fy - (kind === 'pickup' ? 0.06 : 0), 0, false));
+  for (let i = 0; i < (kind === 'pickup' ? 5 : 3); i++) g.add(mesh(boxG(0.02, 0.018, W * 0.92), kind === 'pickup' ? chrome : plast, hl + 0.025, fy - 0.08 + i * 0.07 - (kind === 'pickup' ? 0.1 : 0), 0, false));
+  g.add(mesh(cylG(0.055, 0.02, 16), chrome, hl + 0.03, fy + 0.02, 0, false).rotateZ(Math.PI / 2));                       // emblem
+  g.add(mesh(rbox(0.06, 0.11, W * 1.2, 0.03, true), trim, hl - 0.06, T.yb + 0.06, 0, false));                           // lower intake
+  g.add(mesh(boxG(0.02, 0.12, 0.38), smat(0xf4f5f2, { roughness: 0.4 }), hl + 0.0, T.yb + 0.22, 0, false));          // front plate
+  g.add(mesh(rbox(0.1, 0.14, W * 1.7, 0.04, true), kind === 'sedan' || kind === 'hatch' ? body : plast, -hl + 0.06, T.yb + 0.04, 0, false)); // rear bumper
+  const pl = canvasTex('plate', 128, (x, S) => { x.fillStyle = '#f5f6f2'; x.fillRect(0, 0, S, S); x.fillStyle = '#b3121b'; x.font = 'italic 18px serif'; x.textAlign = 'center'; x.fillText('California', S / 2, 26); x.fillStyle = '#1b2a6b'; x.font = 'bold 40px Arial'; x.fillText('8GWP' + (color % 997), S / 2, 82); });
+  const rp = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), new THREE.MeshStandardMaterial({ map: pl, roughness: 0.4 })); rp.position.set(-hl - 0.012, T.tail - 0.33, 0); rp.rotation.y = -Math.PI / 2; g.add(rp);
+  g.add(mesh(boxG(0.04, 0.03, 0.3), tailM, T.roofR - 0.03, T.roof - 0.02, 0, false));                                        // 3rd brake light
+  g.add(mesh(cylG(0.04, 0.12, 10), chrome, -hl + 0.02, T.yb + 0.02, -W * 0.55, false).rotateZ(Math.PI / 2));            // exhaust tip
+  g.add(mesh(rbox(0.14, 0.06, 0.05, 0.02, true), body, T.roofR + 0.25, T.roof + 0.05, 0, false));                       // shark-fin antenna
+  for (const sd of [-0.3, 0.3]) bar(g, [T.ws - 0.05, topY(T.ws) + 0.03, sd - 0.25], [T.ws - 0.12, topY(T.ws) + 0.06, sd + 0.2], 0.018, trim); // wipers
+  if (T.rails) for (const sd of [-1, 1]) { g.add(mesh(rbox(T.roofF - T.roofR - 0.2, 0.05, 0.05, 0.02, true), smat(0x2b2d31, { metalness: 0.5, roughness: 0.4 }), (T.roofF + T.roofR) / 2, T.roof + 0.08, sd * W * 0.56, false)); }
+  if (T.bed) { // pickup bed: tonneau cover, tailgate seam and handle, bed rails
+    g.add(mesh(boxG(-T.rw - 0.15 + hl - 0.2, 0.02, W * 1.6), smat(0x1d1f23, { roughness: 0.7 }), (T.rw - 0.1 - hl + 0.2) / 2, T.deck + 0.01, 0, false));
+    g.add(mesh(rbox(0.04, 0.05, 0.22, 0.02, true), trim, -hl - 0.0, T.tail - 0.1, 0, false));
+  }
+  if (kind === 'sedan' && color % 3 === 0) g.add(mesh(boxG(0.5, 0.012, 0.7), glass, (T.roofF + T.roofR) / 2 + 0.1, T.roof + 0.03, 0, false)); // sunroof
+  // interior through the glass: dash, wheel, front and rear seats with headrests
+  const dx = T.ws - 0.35;
+  g.add(mesh(rbox(0.4, 0.14, W * 1.6, 0.05, true), plast, dx, topY(T.ws) + 0.02, 0, false));
+  const sw = mesh(new THREE.TorusGeometry(0.15, 0.025, 6, 18), trim, dx - 0.22, topY(T.ws) + 0.12, -W * 0.4, false); sw.rotation.y = Math.PI / 2; sw.rotation.z = 0.35; g.add(sw);
+  for (const [sxp, n] of [[dx - 0.85, 2], [dx - 1.65, kind === 'pickup' ? 0 : 1]]) {
+    if (!n) continue;
+    for (const sz of n === 2 ? [-0.42, 0.42] : [0]) {
+      const wd = n === 2 ? 0.48 : W * 1.5;
+      g.add(mesh(rbox(0.5, 0.12, wd, 0.05, true), seat, sxp, T.yb + 0.35, sz * W, false));
+      const bk = mesh(rbox(0.12, 0.6, wd, 0.05, true), seat, sxp - 0.24, T.yb + 0.66, sz * W, false); bk.rotation.z = 0.2; g.add(bk);
+      if (n === 2) g.add(mesh(rbox(0.1, 0.15, 0.24, 0.04, true), seat, sxp - 0.3, T.yb + 1.04, sz * W, false));
+    }
+  }
+  // wheels
+  const wmats = { tire, rim, barrel: smat(0x7d838b, { metalness: 0.8, roughness: 0.4 }), dark: trim, chrome, disc: smat(0x6a6e74, { metalness: 0.9, roughness: 0.5 }) };
+  const style = (color >>> 5) % 3, wheels = [];
+  for (const x of [hl - 0.95 - (kind === 'pickup' ? 0.3 : 0), -hl + 0.88 + (kind === 'pickup' ? 0.35 : 0)]) for (const z of [W * 0.82, -W * 0.82]) {
+    const w0 = new THREE.Group(); w0.position.set(x, T.r, z); w0.rotation.x = Math.PI / 2;
+    w0.add(carWheel(T.r, T.tw, style, wmats));
     bake(w0); const w = moving ? D(w0) : w0; g.add(w); wheels.push(w);
   }
+  g.add(mesh(boxG(T.L * 0.8, 0.1, W * 1.3), smat(0x15161a, { roughness: 0.9 }), 0, T.yb - 0.02, 0, false));                 // underbody
   bake(g);
   return { g, wheels };
 }
