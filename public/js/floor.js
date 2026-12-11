@@ -3860,6 +3860,10 @@ function buildTrucks(scene, anims) {
   { const cx0 = X(1080), cx1 = ROAD_X - 5.1, cz0 = Z(-100), cz1 = YARD.wall;
     yard.add(mesh(rbox(cx1 - cx0 + 0.3, 0.16, cz1 - cz0 + 0.3, 0.06), smat(0xc9ced8), (cx0 + cx1) / 2, -0.22, (cz0 + cz1) / 2)); // curb
     yard.add(mesh(rbox(cx1 - cx0, 0.18, cz1 - cz0, 0.06), smat(0xffffff, { roughness: 1, map: grassTex() }), (cx0 + cx1) / 2, -0.19, (cz0 + cz1) / 2));
+    { const ex1 = cx0 + 4.8, ez0 = cz0 - 4.3;                                                      // planter carried on past the end of the island, beside the last parking space
+      yard.add(mesh(rbox(ex1 - cx0 + 0.3, 0.16, cz0 - ez0 + 0.3, 0.06), smat(0xc9ced8), (cx0 + ex1) / 2, -0.22, (ez0 + cz0) / 2));
+      yard.add(mesh(rbox(ex1 - cx0, 0.18, cz0 - ez0 + 0.2, 0.06), smat(0xffffff, { roughness: 1, map: grassTex() }), (cx0 + ex1) / 2, -0.19, (ez0 + cz0) / 2));
+      LOT_TREES.push([(cx0 + ex1) / 2, ez0 + 1.9]); }
     ISLAND.push(cx0, cx1, cz0, cz1); }
   for (let k = 1; k <= 13; k++) { const px = 186 + ((12 - k) * (620 - 186)) / 11 + (620 - 186) / 22; const st = mesh(rbox(0.16, 0.02, TRAILER - 1, 0.01), smat(0xffffff), X(px), -0.26 - WELL.depth, YARD.wall - (TRAILER - 1) / 2, false); yard.add(st); }
   bake(yard);
@@ -4212,7 +4216,7 @@ function buildTrucks(scene, anims) {
     for (const x of [PX0 + 1.6 * SPOT, PX0 + 6.6 * SPOT]) { ext.add(mesh(boxG(0.6, 0.1, 5.4), smat(0x2a2d31, { roughness: 0.8 }), x, -0.23, aisle)); for (let k = 0; k < 5; k++) ext.add(mesh(boxG(0.62, 0.02, 0.5), smat(C.yellow), x, -0.17, aisle - 2.2 + k * 1.1, false)); }
     { const ft = canvasTex('firelane', 256, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#ffffff'; x.font = 'bold 44px Arial'; x.textAlign = 'center'; x.fillText('FIRE LANE', S / 2, 110); x.font = 'bold 30px Arial'; x.fillText('NO PARKING', S / 2, 160); });
       const fl = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: ft, transparent: true, alphaTest: 0.3 })); fl.rotation.x = -Math.PI / 2; fl.rotation.z = Math.PI / 2; fl.position.set(X(1085) + 1.5, -0.255, aisle); ext.add(fl);
-      ext.add(mesh(boxG(ROAD_X - 5.1 - X(1080), 0.04, 0.32), smat(0xc8302e), (X(1080) + ROAD_X - 5.1) / 2, -0.1, Z(-100) - 0.05, false)); }
+      ext.add(mesh(boxG(ROAD_X - 5.1 - X(1080) - 4.8, 0.04, 0.32), smat(0xc8302e), (X(1080) + 4.8 + ROAD_X - 5.1) / 2, -0.1, Z(-100) - 0.05, false)); } // red fire-lane curb (east of the planter)
     // storm drains in the yard
     for (const x of [X(200), X(400), X(600)]) ext.add(mesh(boxG(1.0, 0.02, 0.7), smat(0x2a2d31, { metalness: 0.6 }), x, -0.265, YARD.far - 2));
     bake(ext); }
