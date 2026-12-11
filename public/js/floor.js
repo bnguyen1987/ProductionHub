@@ -1679,7 +1679,7 @@ function buildMachines(scene, anims, machines, pickables) {
   // ---- line machine: units laid along the x axis from the feed end ----
   // flow +1 = feed on the west end, -1 = feed on the east end. The operators work the north side (-z);
   // motors, gear boxes and ink pails sit on the south side (+z).
-  function lineMachine(ctx, { x0, x1, yc, wpx, flow, units }) {
+  function lineMachine(ctx, { x0, x1, yc, wpx, flow, units, fence }) {
     const L = (x1 - x0) * SC, W = wpx * SC, zc = Z(yc);
     const total = units.reduce((a, u) => a + u.len, 0);
     let cur = flow > 0 ? X(x0) : X(x1);
@@ -1717,6 +1717,18 @@ function buildMachines(scene, anims, machines, pickables) {
       ctx.pb(0.18, 0.25, 0.12, 0x5d636b, cx + 0.3, 1.45, zc + W / 2 + 0.25, ctx.g);         // filter / regulator
       ctx.chrome(0.06, 0.02, cx + 0.3, 1.62, zc + W / 2 + 0.32, ctx.g).rotation.x = Math.PI / 2;
     });
+    // machine guarding: black wire-mesh panels on yellow posts closing off the drive side, with an interlocked gate
+    if (fence) {
+      const fz = zc + W / 2 + 2.15, fx0 = Math.min(X(x0), X(x1)) - 0.3, fx1 = Math.max(X(x0), X(x1)) + 0.3, gx = (fx0 + fx1) / 2, hf = 1.9;
+      const wire = canvasTex('wire', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#1c1e21'; x.lineWidth = 2.5; for (let i = 0; i <= S; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.moveTo(0, i); x.lineTo(S, i); x.stroke(); } });
+      const wm = new THREE.MeshStandardMaterial({ map: wire, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.6 });
+      const run = (a, b) => { const L2 = b - a; if (L2 < 0.3) return; const pg = worldUV(new THREE.PlaneGeometry(L2, hf - 0.15), 0.35); const pn = new THREE.Mesh(pg, wm); pn.position.set((a + b) / 2, 0.15 + (hf - 0.15) / 2, fz); ctx.g.add(pn);
+        for (let x = a; x <= b + 0.01; x += L2 / Math.max(1, Math.round(L2 / 1.5))) ctx.pb(0.08, hf, 0.08, C.yellow, x, 0, fz, ctx.g);
+        ctx.pb(L2, 0.05, 0.05, 0x1c1e21, (a + b) / 2, hf - 0.03, fz, ctx.g); };
+      run(fx0, gx - 0.7); run(gx + 0.7, fx1);
+      const gate = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(1.35, hf - 0.15), 0.35), wm); gate.position.set(gx - 0.7 + 0.6, 0.15 + (hf - 0.15) / 2, fz + 0.55); gate.rotation.y = -0.9; ctx.g.add(gate); // gate, standing open
+      ctx.pb(0.14, 0.2, 0.1, 0xc8302e, gx - 0.75, 1.1, fz - 0.06, ctx.g);                                                                                          // interlock switch
+    }
     // scrap: a gaylord box of trim at the delivery end, and a few trim strips that missed it
     { const dx = (flow > 0 ? X(x1) : X(x0)) - flow * 1.2, dz = zc + W / 2 + 1.5;
       ctx.pb(1.6, 1.3, 1.4, C.kraft2, dx, 0, dz, ctx.g); ctx.pb(1.66, 0.12, 1.46, C.kraft, dx, 1.18, dz, ctx.g);
@@ -1967,7 +1979,7 @@ function buildMachines(scene, anims, machines, pickables) {
     c.cyl(0.12, 0.12, C.red, X(560), 1.56, Z(399), 10);
   });
   machine('126', '86" Jumbo Press', 'PRESS', (c) => {
-    lineMachine(c, { x0: 485, x1: 635, yc: 520, wpx: 56, flow: -1, units: [{ t: 'feeder', len: 3 }, { t: 'print', len: 3 }, { t: 'slot', len: 3 }, { t: 'stack', len: 2 }, { t: 'table', len: 1.2 }] });
+    lineMachine(c, { x0: 485, x1: 635, yc: 520, wpx: 56, flow: -1, fence: true, units: [{ t: 'feeder', len: 3 }, { t: 'print', len: 3 }, { t: 'slot', len: 3 }, { t: 'stack', len: 2 }, { t: 'table', len: 1.2 }] });
     conveyor(c, [[678, 520], [637, 520]], 40);
   }, [560, 520]);
   machine('132', '66" Shanghai RDC Slotter', 'PRESS', (c) => {
@@ -1975,7 +1987,7 @@ function buildMachines(scene, anims, machines, pickables) {
     conveyor(c, [[714, 648], [659, 648]], 34);
   }, [575, 650]);
   machine('149', 'Shanghai Juer Mini FFG', 'FFG', (c) => {
-    lineMachine(c, { x0: 160, x1: 360, yc: 621, wpx: 40, flow: -1, units: [{ t: 'feeder', len: 3 }, { t: 'print', len: 2 }, { t: 'print', len: 2 }, { t: 'slot', len: 2 }, { t: 'folder', len: 7 }, { t: 'stack', len: 2.5 }] });
+    lineMachine(c, { x0: 160, x1: 360, yc: 621, wpx: 40, flow: -1, fence: true, units: [{ t: 'feeder', len: 3 }, { t: 'print', len: 2 }, { t: 'print', len: 2 }, { t: 'slot', len: 2 }, { t: 'folder', len: 7 }, { t: 'stack', len: 2.5 }] });
     conveyor(c, [[394, 622], [362, 622]], 20);
     conveyor(c, [[158, 612], [136, 618], [130, 648], [142, 672], [172, 678], [232, 678]], 14);
   }, [260, 621]);
@@ -2871,8 +2883,14 @@ function truck(scene, cabColor, withCab = true) {
   const nP = Math.round(L / 1.1);
   for (let i = 0; i <= nP; i++) for (const z of [-1, 1]) g.add(mesh(boxG(0.07, H, 0.03), steel, -L / 2 + (i * L) / nP, y0 + H / 2, z * (Wt / 2 + 0.015), false));
   for (const y of [y0 + 0.06, y0 + H - 0.06]) for (const z of [-1, 1]) g.add(mesh(boxG(L, 0.12, 0.05), steel, 0, y, z * (Wt / 2 + 0.02), false));
-  g.add(mesh(boxG(L * 0.6, 0.32, 0.02), smat(C.blue), 0.4, y0 + H * 0.62, Wt / 2 + 0.04, false));  // company stripe
-  g.add(mesh(boxG(L * 0.6, 0.32, 0.02), smat(C.blue), 0.4, y0 + H * 0.62, -Wt / 2 - 0.04, false));
+  const vk = (cabColor >>> 2) % 4;                                                                     // a little fleet variety
+  const stripe = [C.blue, 0xc8302e, 0x2a2d31, 0x1f8f4e][vk];
+  if (vk === 0) { const nt = canvasTex('fleet', 512, (x, S) => { x.clearRect(0, 0, S, S); x.fillStyle = '#1d2a4f'; x.font = 'bold 70px Arial'; x.textAlign = 'center'; x.fillText('GOLDENWEST', S / 2, 90); x.font = '600 34px Arial'; x.fillText('PACKAGING GROUP', S / 2, 135); });
+    nt.repeat.set(1, 0.35); nt.offset.set(0, 0.62);
+    for (const sd of [-1, 1]) { const np = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.55, L * 0.55 * 0.35), new THREE.MeshStandardMaterial({ map: nt, transparent: true })); np.position.set(0.4, y0 + H * 0.55, sd * (Wt / 2 + 0.035)); if (sd < 0) np.rotation.y = Math.PI; g.add(np); } }
+  if (vk === 2) { g.add(mesh(boxG(0.7, 1.6, 2.0), smat(0xe9ebee, { roughness: 0.4, metalness: 0.3 }), L / 2 + 0.38, y0 + H - 1.0, 0)); for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.02, 0.06, 1.7), smat(0x2a2d31), L / 2 + 0.74, y0 + H - 1.6 + k * 0.2, 0, false)); } // reefer unit
+  g.add(mesh(boxG(L * 0.6, vk === 0 ? 0.1 : 0.32, 0.02), smat(stripe), 0.4, y0 + H * (vk === 0 ? 0.3 : 0.62), Wt / 2 + 0.04, false));  // fleet stripe
+  g.add(mesh(boxG(L * 0.6, vk === 0 ? 0.1 : 0.32, 0.02), smat(stripe), 0.4, y0 + H * (vk === 0 ? 0.3 : 0.62), -Wt / 2 - 0.04, false));
   // rear doors: two leaves, hinges and lock rods, tail lights, bumper
   const rx = -L / 2 - 0.02;
   if (withCab) { g.add(mesh(boxG(0.04, H - 0.2, 0.02), dark, rx, y0 + H / 2, 0, false));
@@ -3042,6 +3060,13 @@ function buildTrucks(scene, anims) {
     yard.add(mesh(rbox(3.0, 0.16, 4.0, 0.06), smat(C.frame), dx, 1.8, dz));
     for (const ox of [-1.1, 1.1]) for (const oz of [-1.5, 1.5]) yard.add(mesh(cylG(0.18, 0.15, 10), smat(C.frame), dx + ox, -0.1, dz + oz));
   }
+  // trash enclosure around the dumpsters: split-face block walls on three sides, steel gates on the open side
+  { const cmu = canvasTex('cmu', 128, (x, S, r) => { grain(x, S, r, [176, 170, 160], 14); x.strokeStyle = 'rgba(90,86,80,0.8)'; x.lineWidth = 2; for (let row = 0; row < 4; row++) { const y = row * 32; x.beginPath(); x.moveTo(0, y); x.lineTo(S, y); x.stroke(); for (let c = 0; c < 2; c++) { const xx = c * 64 + (row % 2) * 32; x.beginPath(); x.moveTo(xx, y); x.lineTo(xx, y + 32); x.stroke(); } } });
+    const bm = smat(0xffffff, { map: cmu, roughness: 0.95 }), dx = X(-82), za = Z(-186) - 2.6, zb = Z(-144) + 2.6, xa = dx - 2.1, xb = dx + 2.1, hh = 2.4;
+    const wallB = (w, d, x, z) => { const geo = new THREE.BoxGeometry(w, hh, d); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(w, d) / 1.6, uv.getY(i) * hh / 0.8); yard.add(mesh(geo, bm, x, -0.27 + hh / 2, z)); };
+    wallB(xb - xa + 0.4, 0.4, dx, za); wallB(xb - xa + 0.4, 0.4, dx, zb); wallB(0.4, zb - za, xa, (za + zb) / 2);
+    for (const z of [za, zb]) yard.add(mesh(boxG(xb - xa + 0.5, 0.1, 0.5), smat(0xbdb8ae), dx, -0.27 + hh + 0.05, z));
+    for (const [z, ry] of [[za + 1.9, 0.6], [zb - 1.9, -0.6]]) { const gt = mesh(boxG(0.08, hh - 0.3, 3.8), smat(0x3a404b, { metalness: 0.5, roughness: 0.4 }), xb + 0.1 + Math.sin(ry) * 1.9, -0.27 + 0.15 + (hh - 0.3) / 2, z + (1 - Math.cos(ry)) * (ry > 0 ? -1.9 : 1.9)); gt.rotation.y = ry; yard.add(gt); } }
   // grass island between the parking lot and the street (narrows the lot entrance), with the company sign
   { const cx0 = X(1080), cx1 = ROAD_X - 5.1, cz0 = Z(-100), cz1 = YARD.wall;
     yard.add(mesh(rbox(cx1 - cx0 + 0.3, 0.16, cz1 - cz0 + 0.3, 0.06), smat(0xc9ced8), (cx0 + cx1) / 2, -0.22, (cz0 + cz1) / 2)); // curb
@@ -3303,6 +3328,22 @@ function buildTrucks(scene, anims) {
         for (let k = 0; k < 3; k++) { const ax = bx + Math.cos(k * 2.1) * 0.9, az2 = bz + Math.sin(k * 2.1) * 0.9;
           for (let l = 0; l < 9; l++) { const lf = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.8, 5), agave); lf.position.set(ax + Math.cos(l * 0.7) * 0.12, -0.27 + 0.3, az2 + Math.sin(l * 0.7) * 0.12); lf.rotation.set(Math.sin(l * 0.7) * 0.7, 0, -Math.cos(l * 0.7) * 0.7); ext.add(lf); } }
         ext.add(mesh(new THREE.DodecahedronGeometry(0.45, 0), smat(0x9a8f80, { roughness: 1 }), bx - 0.6, -0.1, bz + 0.8)); } }
+    // electrical service: pad-mounted transformer (green, cooling fins, guard posts) and switchgear against the west wall
+    { const tx = X(15), tz = Z(160);
+      ext.add(mesh(boxG(2.6, 0.2, 2.6), smat(0xc9c5bc, { map: concreteTex() }), tx - 2.2, -0.17, tz));
+      ext.add(mesh(boxG(2.0, 1.8, 2.0), smat(0x4f6b4a, { roughness: 0.5, metalness: 0.3 }), tx - 2.2, 0.83, tz));
+      for (let k = 0; k < 8; k++) ext.add(mesh(boxG(0.04, 1.2, 0.35), smat(0x4f6b4a), tx - 3.22, 0.7, tz - 0.85 + k * 0.24, false));
+      ext.add(mesh(boxG(0.3, 0.25, 0.02), smat(0xf2c200), tx - 2.2, 1.4, tz + 1.01, false));
+      for (const [ox, oz] of [[-1.6, -1.6], [1.0, -1.6], [-1.6, 1.6], [1.0, 1.6]]) ext.add(mesh(cylG(0.15, 1.1, 12), smat(C.yellow, { roughness: 0.4 }), tx - 2.2 + ox, -0.27 + 0.55, tz + oz));
+      ext.add(mesh(boxG(0.9, 2.3, 4.2), smat(0xb9bec6, { metalness: 0.4, roughness: 0.45 }), X(35) - 0.75, -0.27 + 1.15, tz + 3.8));
+      for (let k = 0; k < 4; k++) { ext.add(mesh(boxG(0.02, 2.1, 0.02), smat(0x4a505b), X(35) - 1.21, -0.27 + 1.15, tz + 1.9 + k * 1.05, false)); ext.add(mesh(boxG(0.03, 0.2, 0.06), smat(0x2a2d31), X(35) - 1.22, 1.0, tz + 2.2 + k * 1.05, false)); } }
+    // backflow preventer for the fire water line, in a cage on the lawn by the street
+    { const bx = ROAD_X - 6.3, bz = Z(560), g2 = smat(0x2e7d4f, { metalness: 0.4, roughness: 0.4 });
+      for (const dz of [-0.9, 0.9]) ext.add(mesh(cylG(0.13, 1.1, 12), g2, bx, -0.27 + 0.55, bz + dz));
+      const pipe = mesh(cylG(0.15, 2.0, 12), g2, bx, 1.05, bz); pipe.rotation.x = Math.PI / 2; ext.add(pipe);
+      for (const dz of [-0.45, 0.45]) ext.add(mesh(cylG(0.24, 0.3, 14), smat(0xc8302e, { metalness: 0.3 }), bx, 1.05, bz + dz).rotateX(Math.PI / 2));
+      for (const [ox, oz] of [[-0.5, -1.3], [0.5, -1.3], [-0.5, 1.3], [0.5, 1.3]]) ext.add(mesh(boxG(0.05, 1.6, 0.05), smat(0x5d636b, { metalness: 0.6 }), bx + ox, -0.27 + 0.8, bz + oz));
+      for (const y of [0.4, 1.3]) for (const s2 of [-1, 1]) { ext.add(mesh(boxG(1.0, 0.04, 0.04), smat(0x5d636b), bx, y, bz + s2 * 1.3, false)); ext.add(mesh(boxG(0.04, 0.04, 2.6), smat(0x5d636b), bx + s2 * 0.5, y, bz, false)); } }
     // storm drains in the yard
     for (const x of [X(200), X(400), X(600)]) ext.add(mesh(boxG(1.0, 0.02, 0.7), smat(0x2a2d31, { metalness: 0.6 }), x, -0.265, YARD.far - 2));
     bake(ext); }
