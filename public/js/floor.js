@@ -3791,13 +3791,13 @@ function buildTrucks(scene, anims) {
     ext.add(mesh(boxG(2.0, 0.08, 0.5), smat(0x8a6845), X(1078) + 3.0, 0.22, Z(565))); ext.add(mesh(boxG(2.0, 0.5, 0.06), smat(0x8a6845), X(1078) + 3.0, 0.5, Z(565) + 0.25));
     ext.add(mesh(cylG(0.18, 0.9, 12), smat(0x5d636b, { metalness: 0.5 }), X(1078) + 4.6, 0.18, Z(565)));
     for (let k = 0; k < 5; k++) { const hoop = mesh(new THREE.TorusGeometry(0.45, 0.04, 6, 16, Math.PI), smat(0x8e959e, { metalness: 0.7 }), X(985) + k * 0.6, -0.27, YARD.wall - 1.2, false); hoop.rotation.y = Math.PI / 2; ext.add(hoop); }
-    // propane exchange cage on the west side (forklift tanks), with a sign
-    { const cx = X(-20), cz = Z(250), mesh2 = canvasTex('cage', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#d6dbe1'; x.lineWidth = 3; for (let i = 0; i <= S; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.moveTo(0, i); x.lineTo(S, i); x.stroke(); } });
+    // propane exchange cage (forklift tanks) next to the baler, on the truck-well floor, with a sign
+    { const cx = (X(359) + X(449)) / 2 - 2.0, cz = Z(78) - 5.6, gy = -0.27 + wellY(cx, cz), mesh2 = canvasTex('cage', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#d6dbe1'; x.lineWidth = 3; for (let i = 0; i <= S; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.moveTo(0, i); x.lineTo(S, i); x.stroke(); } });
       const cm = new THREE.MeshStandardMaterial({ map: mesh2, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, metalness: 0.6, roughness: 0.4 });
-      for (const [w, d, ox, oz, ry] of [[3.2, 2.2, 0, -0.75, 0], [3.2, 2.2, 0, 0.75, 0], [1.5, 2.2, -1.6, 0, Math.PI / 2], [1.5, 2.2, 1.6, 0, Math.PI / 2]]) { const pn = new THREE.Mesh(new THREE.PlaneGeometry(w, d), cm); pn.position.set(cx + ox, -0.27 + 1.1, cz + oz); pn.rotation.y = ry; ext.add(pn); }
-      ext.add(mesh(boxG(3.3, 0.06, 1.6), smat(0x8e959e, { metalness: 0.6 }), cx, -0.27 + 2.2, cz));
-      for (let k = 0; k < 8; k++) { const tk = mesh(cylG(0.2, 0.95, 16), smat(0xdfe3e8, { metalness: 0.5, roughness: 0.35 }), cx - 1.2 + (k % 4) * 0.7, -0.27 + 0.25 + Math.floor(k / 4) * 1.0, cz - 0.2 + (k % 2) * 0.35); tk.rotation.z = Math.PI / 2; ext.add(tk); }
-      ext.add(mesh(boxG(1.2, 0.4, 0.03), smat(0xc8302e), cx, -0.27 + 1.6, cz + 0.78)); }
+      for (const [w, d, ox, oz, ry] of [[3.2, 2.2, 0, -0.75, 0], [3.2, 2.2, 0, 0.75, 0], [1.5, 2.2, -1.6, 0, Math.PI / 2], [1.5, 2.2, 1.6, 0, Math.PI / 2]]) { const pn = new THREE.Mesh(new THREE.PlaneGeometry(w, d), cm); pn.position.set(cx + ox, gy + 1.1, cz + oz); pn.rotation.y = ry; ext.add(pn); }
+      ext.add(mesh(boxG(3.3, 0.06, 1.6), smat(0x8e959e, { metalness: 0.6 }), cx, gy + 2.2, cz));
+      for (let k = 0; k < 8; k++) { const tk = mesh(cylG(0.2, 0.95, 16), smat(0xdfe3e8, { metalness: 0.5, roughness: 0.35 }), cx - 1.2 + (k % 4) * 0.7, gy + 0.25 + Math.floor(k / 4) * 1.0, cz - 0.2 + (k % 2) * 0.35); tk.rotation.z = Math.PI / 2; ext.add(tk); }
+      ext.add(mesh(boxG(1.2, 0.4, 0.03), smat(0xc8302e), cx, gy + 1.6, cz + 0.78)); }
     // the street: sidewalk and curb on the far side, street lights, a stop sign at the lot exit, speed limit sign
     { const sx = ROAD_X + 6.2, z0 = YARD.far - 22, z1 = Z(698) + 8, side = smat(0xc9c5bc, { map: concreteTex(), roughness: 0.9 });
       ext.add(mesh(boxG(2.4, 0.15, z1 - z0), side, sx, -0.2, (z0 + z1) / 2));
@@ -3846,8 +3846,9 @@ function buildTrucks(scene, anims) {
       for (let k = 0; k < 8; k++) ext.add(mesh(boxG(0.04, 1.2, 0.35), smat(0x4f6b4a), tx - 3.22, 0.7, tz - 0.85 + k * 0.24, false));
       ext.add(mesh(boxG(0.3, 0.25, 0.02), smat(0xf2c200), tx - 2.2, 1.4, tz + 1.01, false));
       for (const [ox, oz] of [[-1.6, -1.6], [1.0, -1.6], [-1.6, 1.6], [1.0, 1.6]]) ext.add(mesh(cylG(0.15, 1.1, 12), smat(C.yellow, { roughness: 0.4 }), tx - 2.2 + ox, -0.27 + 0.55, tz + oz));
-      ext.add(mesh(boxG(0.9, 2.3, 4.2), smat(0xb9bec6, { metalness: 0.4, roughness: 0.45 }), X(35) - 0.75, -0.27 + 1.15, tz + 3.8));
-      for (let k = 0; k < 4; k++) { ext.add(mesh(boxG(0.02, 2.1, 0.02), smat(0x4a505b), X(35) - 1.21, -0.27 + 1.15, tz + 1.9 + k * 1.05, false)); ext.add(mesh(boxG(0.03, 0.2, 0.06), smat(0x2a2d31), X(35) - 1.22, 1.0, tz + 2.2 + k * 1.05, false)); } }
+      const sgz = tz - 3.5; // switchgear north of the transformer (clear of the roll-up door)
+      ext.add(mesh(boxG(0.9, 2.3, 4.2), smat(0xb9bec6, { metalness: 0.4, roughness: 0.45 }), X(35) - 0.75, -0.27 + 1.15, sgz));
+      for (let k = 0; k < 4; k++) { ext.add(mesh(boxG(0.02, 2.1, 0.02), smat(0x4a505b), X(35) - 1.21, -0.27 + 1.15, sgz - 1.9 + k * 1.05, false)); ext.add(mesh(boxG(0.03, 0.2, 0.06), smat(0x2a2d31), X(35) - 1.22, 1.0, sgz - 1.6 + k * 1.05, false)); } }
     // backflow preventer for the fire water line, in a cage on the lawn by the street
     { const bx = ROAD_X - 6.3, bz = Z(560), g2 = smat(0x2e7d4f, { metalness: 0.4, roughness: 0.4 });
       for (const dz of [-0.9, 0.9]) ext.add(mesh(cylG(0.13, 1.1, 12), g2, bx, -0.27 + 0.55, bz + dz));
