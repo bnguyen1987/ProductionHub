@@ -1011,6 +1011,28 @@ function buildPlant(scene, anims) {
       e.add(mesh(rbox(0.5, 0.7, 0.05, 0.02), smat(C.red), 0, 2.1, -0.2, false));               // sign on the wall
       e.add(mesh(boxG(0.22, 0.3, 0.1), smat(C.red), 0.45, 1.25, -0.2, false)); e.add(mesh(boxG(0.1, 0.06, 0.04), smat(0xffffff), 0.45, 1.25, -0.14, false)); // fire alarm pull station
     });
+  // ===== overhead: LED high-bay lights on chains over the production floor, three big slow ceiling fans =====
+  { const fix = smat(0x9aa1aa, { metalness: 0.6, roughness: 0.35 }), led = smat(0xfffaf0, { emissive: 0xfff6e0, emissiveIntensity: 1.1 }), chain = smat(0x4a505b);
+    for (let py = 150; py <= 660; py += 85) for (let px = 90; px <= 860; px += 95) {
+      const x = X(px), z = Z(py);
+      g.add(mesh(cylG(0.42, 0.12, 20), fix, x, 7.25, z, false));                        // round LED high-bay
+      g.add(mesh(cylG(0.2, 0.22, 14), fix, x, 7.42, z, false));                          // driver housing
+      g.add(mesh(cylG(0.38, 0.02, 20), led, x, 7.18, z, false));
+      g.add(mesh(cylG(0.015, 1.4, 4), chain, x, 8.2, z, false));                         // cord
+    } }
+  for (const [px, py] of [[300, 400], [560, 585], [700, 330]]) {
+    const x = X(px), z = Z(py), y = 7.8;
+    g.add(mesh(cylG(0.08, 1.4, 10), smat(0x5d636b, { metalness: 0.6 }), x, y + 0.7, z, false));
+    g.add(mesh(cylG(0.45, 0.5, 18), smat(0x2a2d31, { metalness: 0.5, roughness: 0.4 }), x, y - 0.1, z));     // motor
+    const hub = new THREE.Group(); hub.userData.dyn = true; hub.position.set(x, y - 0.4, z); g.add(hub);
+    hub.add(mesh(cylG(0.55, 0.15, 20), smat(C.yellow, { roughness: 0.4 }), 0, 0, 0));
+    for (let k = 0; k < 6; k++) { const bl = mesh(boxG(4.3, 0.05, 0.42), smat(0xd9dde2, { metalness: 0.7, roughness: 0.3 }), Math.cos(k * Math.PI / 3) * 2.6, 0, Math.sin(k * Math.PI / 3) * 2.6); bl.rotation.y = -k * Math.PI / 3; bl.rotation.x = 0.06; hub.add(bl); hub.add(mesh(boxG(0.3, 0.12, 0.5), smat(C.yellow), Math.cos(k * Math.PI / 3) * 4.75, 0, Math.sin(k * Math.PI / 3) * 4.75, false).rotateY(-k * Math.PI / 3)); }
+    bake(hub);
+    anims.push((t, dt) => { hub.rotation.y += dt * 0.9; });
+  }
+  // steps from the parking lot up to the front entrance walk
+  for (let k = 0; k < 5; k++) g.add(mesh(boxG(3.2, 0.254, 0.3), smat(0xcfcbc3, { map: concreteTex() }), X(945), -1.27 + 0.254 * (k + 0.5), Z(78) - 0.2 - (4 - k) * 0.3));
+  for (const sx of [-1.7, 1.7]) g.add(mesh(cylG(0.04, 1.8, 8), smat(0xd6dbe1, { metalness: 0.8 }), X(945) + sx, -0.5, Z(78) - 0.9).rotateX(0.75)); // handrails
   bake(g);
 }
 
@@ -1945,6 +1967,58 @@ function buildPeople(scene, anims) {
         sheet.visible = !!hold; sheet.rotation.z = hold && u > 0.68 ? -0.9 : 0; sheet.position.set(hold && u > 0.68 ? 0.55 : 0.6, hold && u > 0.68 ? 0.85 : 0.2, 0);
       });
     });
+  // break room: a few people eating at the tables (fork to mouth, chatting, looking around)
+  [[726, 100, 1], [726, 118, -1], [722, 136, 1], [732, 136, -1]].forEach(([a, b, side], i) => {
+    const p = person(scene, { skin: SKINS[(i + 2) % SKINS.length], hat: C.blue, vest: i % 2 ? 0xc6e03a : C.amber, bald: i === 2 });
+    crew.push(p.g);
+    p.g.position.set(X(a) + (i % 2 ? 0.6 : -0.6), 0.45, Z(b) + side * 0.95); p.g.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    p.legL.rotation.z = p.legR.rotation.z = 1.5; p.knL.rotation.z = p.knR.rotation.z = -1.5;
+    const ph = i * 2.3;
+    anims.push((t) => {
+      const u = (t * 0.25 + ph) % 1, bite = u < 0.35 ? Math.sin(u / 0.35 * Math.PI) : 0;
+      p.armR.rotation.z = 0.6 + bite * 0.6; p.elR.rotation.z = 0.8 + bite * 1.5; p.armL.rotation.z = 0.7; p.elL.rotation.z = 0.8;
+      p.up.rotation.z = -0.15 + bite * 0.1; p.up.rotation.y = u > 0.5 ? Math.sin(t * 0.8 + ph) * 0.4 : 0;
+    });
+  });
+  // people coming and going between the parking lot and the front entrance (up the steps, through the door)
+  { const yardY = -1.27, wall = Z(78);
+    const route = [[X(800), YARD.wall - 4.0, yardY], [X(800), wall - 1.0, yardY], [X(945), wall - 1.0, yardY], [X(945), wall + 0.3, 0], [X(950), Z(118), 0], [X(950), Z(125), 0]];
+    const pts = route.map(([x, z, y]) => new THREE.Vector3(x, y, z)), path = new THREE.CurvePath();
+    for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
+    const L = path.getLength();
+    [0, 0.5].forEach((off, i) => {
+      const p = person(scene, { skin: SKINS[(i + 3) % SKINS.length], hat: 0xffffff, vest: [0x2f5597, 0x9b4d5f][i], bald: true, office: true });
+      crew.push(p.g);
+      const tan = new THREE.Vector3();
+      anims.push((t) => {
+        const cyc = (t * 0.022 + off) % 1, goingIn = cyc < 0.5, u0 = goingIn ? cyc * 2 : 2 - cyc * 2; // walk in, then back out to the car
+        const u = Math.min(0.999, Math.max(0, u0 * 1.15 - 0.075));
+        const pt = path.getPointAt(u); path.getTangentAt(u, tan); if (!goingIn) tan.multiplyScalar(-1);
+        p.g.visible = u < 0.995 && u > 0.005;
+        const ph = t * 6.2 + i, sw = Math.sin(ph);
+        p.g.position.set(pt.x, pt.y + Math.abs(Math.cos(ph)) * 0.05, pt.z); p.g.rotation.y = -Math.atan2(tan.z, tan.x);
+        p.legL.rotation.z = sw * 0.5; p.legR.rotation.z = -sw * 0.5; p.knL.rotation.z = -Math.max(0, Math.cos(ph)) * 0.75 - 0.08; p.knR.rotation.z = -Math.max(0, -Math.cos(ph)) * 0.75 - 0.08;
+        p.armL.rotation.z = -sw * 0.4; p.armR.rotation.z = sw * 0.4; p.elL.rotation.z = p.elR.rotation.z = 0.3;
+      });
+    }); }
+  // a supervisor walking the floor between the machine lines with a tablet, stopping to look now and then
+  { const pts = [[650, 360], [470, 360], [470, 470], [700, 470], [700, 590], [420, 590], [420, 360]].map(([a, b]) => V(a, b));
+    const path = roundedPath([[650, 360], [470, 360], [470, 470], [700, 470], [700, 590], [420, 590], [420, 360]], 1.0, true), L = path.getLength();
+    const p = person(scene, { skin: SKINS[1], hat: 0xffffff, vest: 0xc6e03a });
+    crew.push(p.g);
+    const tab = mesh(boxG(0.04, 0.32, 0.45), smat(0x1c1e21), 0.4, 0.55, -0.1); tab.rotation.z = 0.9; p.up.add(tab);
+    tab.add(mesh(boxG(0.01, 0.28, 0.4), smat(0xffffff, { map: officeTex(2), emissive: 0xffffff, emissiveMap: officeTex(2), emissiveIntensity: 0.6 }), 0.025, 0, 0, false));
+    let sPos = 0, stop = 0; const tan = new THREE.Vector3();
+    anims.push((t, dt) => {
+      if (stop > 0) { stop -= dt; p.legL.rotation.z = p.legR.rotation.z = 0; p.knL.rotation.z = p.knR.rotation.z = -0.05; p.up.rotation.y = Math.sin(t * 0.7) * 0.5; return; }
+      sPos += dt * 1.1; if (Math.random() < dt * 0.05) stop = 3 + Math.random() * 3;
+      const u = (sPos / L) % 1, pt = path.getPointAt(u); path.getTangentAt(u, tan);
+      const ph = sPos * 3.1, sw = Math.sin(ph);
+      p.g.position.set(pt.x, Math.abs(Math.cos(ph)) * 0.05, pt.z); p.g.rotation.y = -Math.atan2(tan.z, tan.x);
+      p.legL.rotation.z = sw * 0.5; p.legR.rotation.z = -sw * 0.5; p.knL.rotation.z = -Math.max(0, Math.cos(ph)) * 0.75 - 0.08; p.knR.rotation.z = -Math.max(0, -Math.cos(ph)) * 0.75 - 0.08;
+      p.armR.rotation.z = 0.5; p.elR.rotation.z = 1.2; p.armL.rotation.z = -sw * 0.4; p.elL.rotation.z = 0.3; p.up.rotation.y = 0;
+    });
+  }
   return crew;
 }
 
