@@ -957,9 +957,15 @@ function buildPlant(scene, anims) {
     for (const sx of [-1, 1]) g.add(mesh(cylG(0.16, 1.1, 14), smat(C.yellow, { roughness: 0.4 }), cx + sx * (DW / 2 + 0.25), 0.55, zw + 0.9));
     g.add(mesh(boxG(0.5, 0.35, 0.3), smat(0x2a2d31, { metalness: 0.4 }), cx, DH + 0.85, zw - 0.4)); g.add(mesh(boxG(0.42, 0.02, 0.22), smat(0xfff6dd, { emissive: 0xfff2cc, emissiveIntensity: 0.9 }), cx, DH + 0.67, zw - 0.45, false)); // wall pack light
     g.add(mesh(cylG(0.09, DOCK_WALL_H + 1.0, 10), smat(0x8e959e, { metalness: 0.5 }), cx + DW / 2 + 1.15, (DOCK_WALL_H - 1.0) / 2, zw - 0.35)); // downspout
+    { const nt = canvasTex('dock' + k, 128, (x, S) => { x.fillStyle = '#1d2a4f'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.font = 'bold 76px Arial'; x.textAlign = 'center'; x.fillText(String(k), S / 2, 92); });
+      const np = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.75), new THREE.MeshStandardMaterial({ map: nt })); np.position.set(cx, DH + 0.95, zw - 0.26); np.rotation.y = Math.PI; g.add(np);       // door number outside
+      const ni = np.clone(); ni.position.set(cx + 1.1, DH + 0.95, zw + 0.27); ni.rotation.y = 0; g.add(ni); }                                                                                 // and inside
     const st = { panel, open: OPEN_DOORS.includes(k) ? 1 : 0, target: OPEN_DOORS.includes(k) ? 1 : 0, red, grn };
     DOCKS.set(k, st);
   }
+  { const sh = canvasTex('shiprec', 512, (x, S) => { x.fillStyle = '#1d2a4f'; x.fillRect(0, 0, S, S / 4); x.fillStyle = '#fff'; x.font = 'bold 72px Arial'; x.textAlign = 'center'; x.fillText('SHIPPING  •  RECEIVING', S / 2, 88); });
+    const sp = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), new THREE.MeshStandardMaterial({ map: sh })); sh.repeat.set(1, 0.25); sh.offset.set(0, 0.75);
+    sp.position.set(X(400), DOCK_WALL_H - 0.35, Z(78) - 0.27); sp.rotation.y = Math.PI; sp.scale.y = 0.4; g.add(sp); }
   anims.push((t, dt) => {
     for (const d of DOCKS.values()) {
       d.open += Math.max(-dt * 0.45, Math.min(dt * 0.45, d.target - d.open));         // a roll-up door takes ~2 s
@@ -1117,6 +1123,15 @@ function buildPlant(scene, anims) {
     const bell = mesh(new THREE.SphereGeometry(0.2, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), smat(0xc8302e, { metalness: 0.4 }), 0, 2.6, 0.2, false); bell.rotation.x = Math.PI / 2; e.add(bell);
     e.add(mesh(boxG(0.4, 0.25, 0.02), smat(0xc8302e), 0, 3.3, 0.05, false)); }
   { const e = mountOn(980, 150, false); e.add(mesh(boxG(0.45, 0.55, 0.2), smat(0xf2f2f0), 0, 1.4, 0.1)); e.add(mesh(boxG(0.35, 0.4, 0.01), smat(0x2fae6a), 0, 1.4, 0.21, false)); e.add(mesh(boxG(0.4, 0.15, 0.01), smat(0x2fae6a), 0, 1.85, 0.02, false)); } // AED
+  // the Isowa is down for maintenance: stanchions with a red/white chain, cones, lockout tag on the disconnect, a tech at work
+  { const x0 = X(955), x1 = X(1040), z = Z(634);
+    for (let k = 0; k <= 4; k++) { const x = x0 + (k * (x1 - x0)) / 4; g.add(mesh(cylG(0.05, 1.0, 8), smat(0xd6dbe1, { metalness: 0.7 }), x, 0.5, z)); g.add(mesh(cylG(0.2, 0.05, 14), smat(0x2a2d31), x, 0.025, z)); g.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), smat(0xc8302e), x, 1.02, z, false));
+      if (k < 4) for (let j = 0; j < 8; j++) g.add(mesh(boxG((x1 - x0) / 32, 0.05, 0.05), smat(j % 2 ? 0xffffff : 0xc8302e), x + (j + 0.5) * (x1 - x0) / 32, 0.92 - Math.sin((j + 0.5) / 8 * Math.PI) * 0.18, z, false)); }
+    for (const x of [x0 - 0.8, x1 + 0.8]) { g.add(mesh(new THREE.ConeGeometry(0.22, 0.7, 14), smat(0xf26a1b, { roughness: 0.6 }), x, 0.35, z)); g.add(mesh(cylG(0.17, 0.08, 14), smat(0xffffff), x, 0.38, z, false)); g.add(mesh(boxG(0.48, 0.04, 0.48), smat(0xf26a1b), x, 0.02, z)); }
+    const sgn = canvasTex('loto', 128, (x, S) => { x.fillStyle = '#c8302e'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 26px Arial'; x.fillText('DANGER', S / 2, 34); x.font = 'bold 16px Arial'; ['LOCKED OUT', 'DO NOT', 'OPERATE'].forEach((t, i) => x.fillText(t, S / 2, 66 + i * 20)); });
+    const tg = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), new THREE.MeshStandardMaterial({ map: sgn, side: THREE.DoubleSide })); tg.position.set((x0 + x1) / 2, 0.75, z + 0.02); g.add(tg);
+    g.add(mesh(boxG(1.0, 0.9, 0.6), smat(0xb3221f, { metalness: 0.4, roughness: 0.35 }), X(1045), 0.45, Z(626)));          // tool chest
+    for (let k = 0; k < 4; k++) g.add(mesh(boxG(0.95, 0.015, 0.01), smat(0x1c1e21), X(1045), 0.2 + k * 0.18, Z(626) + 0.31, false)); }
   // ===== floor safety markings: crosswalks over the main aisle, forklift arrows, STOP at the intersection =====
   { const white = smat(0xf4f4f0, { roughness: 0.7 });
     for (const py of [300, 470]) for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.28, 0.012, 1.8), white, X(760) - 1.4 + k * 0.56, 0.01, Z(py), false)); // zebra crossings over the main aisle
@@ -2280,6 +2295,12 @@ function buildPeople(scene, anims) {
       if (t - lastDrop > 0.7) { lastDrop = t; const it = wet[wi++ % wet.length]; it.w.position.set(X(752), 0.013, z - dir * 1.1); it.w.visible = true; it.life = 9; }
       for (const it of wet) if (it.life > 0) { it.life -= dt; it.w.scale.setScalar(Math.max(0.2, it.life / 9)); if (it.life <= 0) it.w.visible = false; }
     }); }
+  // maintenance tech kneeling at the Isowa, working with a wrench (and a lockout padlock on the panel)
+  { const p = person(scene, { skin: SKINS[2], hat: 0xffffff, vest: 0xf26a1b }); crew.push(p.g);
+    p.g.position.set(X(998), 0, Z(640)); p.g.rotation.y = -Math.PI / 2;
+    p.legL.rotation.z = 1.5; p.knL.rotation.z = -1.6; p.legR.rotation.z = 0.2; p.knR.rotation.z = -2.2; p.g.position.y = -0.38;
+    const wr = mesh(boxG(0.04, 0.35, 0.06), smat(0xc3c9d3, { metalness: 0.8 }), 0, -0.45, 0); p.elR.add(wr);
+    anims.push((t) => { if (EMERG.mode) return; p.up.rotation.z = -0.35; p.armR.rotation.z = 1.1 + Math.sin(t * 3) * 0.25; p.elR.rotation.z = 0.6 + Math.sin(t * 3) * 0.3; p.armL.rotation.z = 1.2; p.elL.rotation.z = 0.4; p.up.rotation.y = Math.sin(t * 0.3) * 0.15; }); }
   // a few birds wheeling high over the lot
   { const birdM = smat(0x2a2d31);
     for (let i = 0; i < 6; i++) { const b = new THREE.Group(); scene.add(b);
@@ -2423,6 +2444,10 @@ function forklift(scene) {
   const wheels = g.children.filter((c) => c.userData.wheel);
   d.g.traverse((o) => { o.userData.dyn = false; }); // seated driver doesn't move: merge into the forklift
   bake(g);
+  // blue safety spot lights projected on the floor ahead of and behind the truck (warns people it is coming)
+  { const bt = canvasTex('bluespot', 64, (x, S) => { x.clearRect(0, 0, S, S); const gr = x.createRadialGradient(S / 2, S / 2, 2, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(70,140,255,0.95)'); gr.addColorStop(0.5, 'rgba(50,110,255,0.55)'); gr.addColorStop(1, 'rgba(50,110,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, S, S); });
+    const bm = new THREE.MeshBasicMaterial({ map: bt, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    for (const dx of [4.2, -3.6]) { const sp = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), bm); sp.rotation.x = -Math.PI / 2; sp.position.set(dx, 0.03, 0); g.add(sp); } }
   return { g, car, load, beaconM, wheels };
 }
 // Pallet staging areas (the circled spots on the floor). Each slot holds one full pallet.
@@ -2880,6 +2905,8 @@ function buildTrucks(scene, anims) {
   // yard traffic control: only one truck moves in the yard / at the road junction at a time
   agents.forEach((a) => {
     const tk = truck(scene, a.color);
+    const drv = person(tk.g, { skin: SKINS[a.color % SKINS.length], hat: 0x2a2d31, vest: 0xc6e03a }); drv.g.position.set(TRAILER / 2 + 1.0, 0, 1.9); drv.g.rotation.y = Math.PI; drv.g.visible = false; // the driver waits beside the cab while loading
+    const clip = mesh(boxG(0.03, 0.4, 0.3), smat(0x6b4f2a), 0.33, 0.25, -0.33); clip.rotation.z = 0.5; drv.up.add(clip);
     tk.g.visible = false; TRK.push(tk.g);
     let segs = [], si = 0, s = 0, di = 0, hold = a.delay;
     const tan = new THREE.Vector3();
@@ -2929,6 +2956,8 @@ function buildTrucks(scene, anims) {
       }
       const dk = DOCKS.get(a.door);
       if (dk) { if (g.docked || (g.rev && s / g.len > 0.55)) { dk.target = 1; a.atDock = true; } else if (a.atDock && g.c && !g.rev && s / g.len > 0.05) { dk.target = 0; a.atDock = false; } }
+      drv.g.visible = !!g.docked;
+      if (drv.g.visible) { drv.up.rotation.y = Math.sin(t * 0.4) * 0.5; drv.armR.rotation.z = 0.5; drv.elR.rotation.z = 1.2; }
       if (g.wait !== undefined) {
         tk.g.visible = !g.hidden;
         s += dt;
