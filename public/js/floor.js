@@ -405,8 +405,10 @@ function build(wrap, focusId) {
   renderer.domElement.classList.add('floor-canvas');
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xc9ced4);
-  scene.fog = new THREE.Fog(0xc9ced4, 300, 700); // distances set again when the camera is fitted
+  { const c = document.createElement('canvas'); c.width = 2; c.height = 256; const x = c.getContext('2d'); const gr = x.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, '#7fa7d9'); gr.addColorStop(0.55, '#bcd3ec'); gr.addColorStop(1, '#dfe6ee'); x.fillStyle = gr; x.fillRect(0, 0, 2, 256);
+    const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace; scene.background = sky; } // sky: deep blue overhead fading to haze
+  scene.fog = new THREE.Fog(0xdfe6ee, 300, 700); // distances set again when the camera is fitted
 
   // soft light: a studio-room reflection map (gives metal and glass something to reflect), sky fill + one sun with soft shadows
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1100,6 +1102,21 @@ function buildPlant(scene, anims) {
     g.add(mesh(boxG(1.6, 0.08, 0.8), smat(0x5d636b, { metalness: 0.5 }), cx, 0.35, cz)); for (const sx of [-0.7, 0.7]) for (const sz of [-0.3, 0.3]) { g.add(mesh(boxG(0.06, 0.3, 0.06), smat(0x5d636b), cx + sx, 0.2, cz + sz)); g.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), smat(0x1c1e21), cx + sx, 0.07, cz + sz)); }
     for (const sz of [-0.25, 0.25]) g.add(mesh(boxG(1.6, 0.6, 0.05), smat(0x5d636b, { metalness: 0.5 }), cx, 0.7, cz + sz));
     g.add(mesh(boxG(1.5, 1.2, 0.06), smat(0xffffff, { map: dieTex(1), roughness: 0.8 }), cx, 1.0, cz)); }
+  // employee lockers by the break area (two banks, vents, handles, a few name tags)
+  for (let k = 0; k < 12; k++) { const x = X(640) + k * 0.62, z = Z(86) + 0.4, col = k < 6 ? 0x5d7ea8 : 0x8a97a8;
+    g.add(mesh(boxG(0.6, 2.1, 0.6), smat(col, { metalness: 0.4, roughness: 0.45 }), x, 1.05, z));
+    for (const y of [1.9, 1.75]) g.add(mesh(boxG(0.3, 0.03, 0.01), smat(0x2a2d31), x, y, z + 0.305, false));
+    g.add(mesh(boxG(0.04, 0.14, 0.04), smat(0xd6dbe1, { metalness: 0.8 }), x + 0.2, 1.1, z + 0.32, false));
+    if (k % 3 !== 1) g.add(mesh(boxG(0.18, 0.06, 0.005), smat(0xffffff), x, 1.45, z + 0.305, false)); }
+  g.add(mesh(boxG(4.5, 0.12, 0.35), smat(0x8a6845), X(640) + 3.4, 0.45, Z(86) + 1.3)); for (const dx of [0.5, 3.4, 6.3]) g.add(mesh(boxG(0.08, 0.45, 0.3), smat(0x5d636b), X(640) + dx, 0.22, Z(86) + 1.3)); // locker-room bench
+  // fire sprinkler risers (red pipe, control valve, gauges, alarm bell) and an AED cabinet in the hall
+  for (const [a, b] of [[48, 220], [840, 690], [300, 86]]) { const e = mountOn(a, b, false);
+    e.add(mesh(cylG(0.16, 3.6, 14), smat(0xc8302e, { roughness: 0.4, metalness: 0.3 }), 0, 1.8, 0.35));
+    e.add(mesh(cylG(0.28, 0.25, 14), smat(0xc8302e, { metalness: 0.3 }), 0, 1.1, 0.35)); e.add(mesh(new THREE.TorusGeometry(0.22, 0.03, 6, 16), smat(0xc8302e), 0, 1.1, 0.7, false));
+    for (const y of [1.45, 0.75]) { const gg = mesh(cylG(0.08, 0.04, 12), smat(0xf4f5f2), 0.2, y, 0.42, false); gg.rotation.x = Math.PI / 2; e.add(gg); }
+    const bell = mesh(new THREE.SphereGeometry(0.2, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), smat(0xc8302e, { metalness: 0.4 }), 0, 2.6, 0.2, false); bell.rotation.x = Math.PI / 2; e.add(bell);
+    e.add(mesh(boxG(0.4, 0.25, 0.02), smat(0xc8302e), 0, 3.3, 0.05, false)); }
+  { const e = mountOn(980, 150, false); e.add(mesh(boxG(0.45, 0.55, 0.2), smat(0xf2f2f0), 0, 1.4, 0.1)); e.add(mesh(boxG(0.35, 0.4, 0.01), smat(0x2fae6a), 0, 1.4, 0.21, false)); e.add(mesh(boxG(0.4, 0.15, 0.01), smat(0x2fae6a), 0, 1.85, 0.02, false)); } // AED
   // ===== floor safety markings: crosswalks over the main aisle, forklift arrows, STOP at the intersection =====
   { const white = smat(0xf4f4f0, { roughness: 0.7 });
     for (const py of [300, 470]) for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.28, 0.012, 1.8), white, X(760) - 1.4 + k * 0.56, 0.01, Z(py), false)); // zebra crossings over the main aisle
@@ -2244,6 +2261,33 @@ function buildPeople(scene, anims) {
       });
     });
   }
+  // ride-on floor scrubber going up and down the main aisle, leaving a wet shine behind it
+  { const sc = new THREE.Group(); scene.add(sc);
+    sc.add(mesh(rbox(1.6, 0.9, 1.0, 0.12, true), smat(0x1f4fbf, { roughness: 0.4, metalness: 0.2 }), 0, 0.55, 0));
+    sc.add(mesh(rbox(0.6, 0.5, 0.9, 0.1, true), smat(0x1c1e21), -0.6, 1.2, 0));
+    sc.add(mesh(boxG(0.3, 0.12, 1.2), smat(0x2a2d31), 0.75, 0.08, 0)); sc.add(mesh(cylG(0.18, 0.15, 12), smat(0x1c1e21), 0.5, 0.18, 0.5).rotateX(Math.PI / 2)); sc.add(mesh(cylG(0.18, 0.15, 12), smat(0x1c1e21), 0.5, 0.18, -0.5).rotateX(Math.PI / 2));
+    sc.add(mesh(boxG(0.1, 0.1, 1.3), smat(C.amber), -0.85, 0.1, 0)); // squeegee
+    const sw = mesh(new THREE.TorusGeometry(0.17, 0.03, 6, 14), smat(0x1c1e21), 0.35, 1.45, 0); sw.rotation.y = Math.PI / 2; sw.rotation.x = 0.6; sc.add(sw);
+    const bc = new THREE.MeshStandardMaterial({ color: C.amber, emissive: 0xff8a00, emissiveIntensity: 1 }); sc.add(mesh(cylG(0.08, 0.15, 10), bc, -0.6, 1.55, 0.3, false));
+    const d = person(scene); sc.add(d.g); d.g.position.set(-0.3, 0.5, 0); d.legL.rotation.z = d.legR.rotation.z = 1.4; d.knL.rotation.z = d.knR.rotation.z = -1.4; d.armL.rotation.z = d.armR.rotation.z = 1.0; d.elL.rotation.z = d.elR.rotation.z = 0.5;
+    const wet = []; const wetM = smat(0x9fb0c0, { transparent: true, opacity: 0.25, roughness: 0.02, metalness: 0.6, depthWrite: false });
+    for (let i = 0; i < 14; i++) { const w = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), wetM); w.rotation.x = -Math.PI / 2; w.position.y = 0.013; w.visible = false; scene.add(w); wet.push({ w, life: 0 }); }
+    let z = Z(230), dir = 1, wi = 0, lastDrop = 0;
+    anims.push((t, dt) => { if (EMERG.mode) return;
+      z += dir * dt * 1.1; if (z > Z(640)) dir = -1; if (z < Z(230)) dir = 1;
+      sc.position.set(X(752), 0, z); sc.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+      bc.emissiveIntensity = 0.3 + 1.1 * Math.max(0, Math.sin(t * 7));
+      if (t - lastDrop > 0.7) { lastDrop = t; const it = wet[wi++ % wet.length]; it.w.position.set(X(752), 0.013, z - dir * 1.1); it.w.visible = true; it.life = 9; }
+      for (const it of wet) if (it.life > 0) { it.life -= dt; it.w.scale.setScalar(Math.max(0.2, it.life / 9)); if (it.life <= 0) it.w.visible = false; }
+    }); }
+  // a few birds wheeling high over the lot
+  { const birdM = smat(0x2a2d31);
+    for (let i = 0; i < 6; i++) { const b = new THREE.Group(); scene.add(b);
+      const wl = mesh(boxG(0.5, 0.02, 0.18), birdM, 0, 0, 0.25, false), wr = mesh(boxG(0.5, 0.02, 0.18), birdM, 0, 0, -0.25, false); b.add(wl, wr); b.add(mesh(boxG(0.4, 0.1, 0.1), birdM, 0, 0, 0, false));
+      const wlg = new THREE.Group(); const wrg = new THREE.Group(); b.remove(wl, wr); wl.position.set(0, 0, 0.25); wr.position.set(0, 0, -0.25); wlg.add(wl); wrg.add(wr); b.add(wlg, wrg);
+      const r = 25 + i * 4, cx = X(600) + (i % 2) * 20, cz = Z(-120), h = 22 + i * 2, sp = 0.12 + i * 0.015, ph = i * 1.1;
+      anims.push((t) => { const a = t * sp + ph; b.position.set(cx + Math.cos(a) * r, h + Math.sin(t * 0.5 + i) * 1.5, cz + Math.sin(a) * r); b.rotation.y = -a - Math.PI;
+        const f = Math.sin(t * 9 + i) * 0.6; wlg.rotation.x = -f; wrg.rotation.x = f; }); } }
   // break room: a few people eating at the tables (fork to mouth, chatting, looking around)
   [[726, 100, 1], [726, 118, -1], [722, 136, 1], [732, 136, -1]].forEach(([a, b, side], i) => {
     const p = person(scene, { skin: SKINS[(i + 2) % SKINS.length], hat: C.blue, vest: i % 2 ? 0xc6e03a : C.amber, bald: i === 2 });
@@ -2568,7 +2612,15 @@ function truck(scene, cabColor, withCab = true) {
   const redL = smat(0xb3121b, { emissive: 0x7a0000, emissiveIntensity: 0.5 });
   const L = TRAILER, H = 3.6, Wt = 2.7, y0 = 1.27; // trailer floor at dock height (level with the plant floor)
   // dry-van trailer: smooth white panels, posts every ~1.1 units, top / bottom rails, rear doors
-  g.add(mesh(boxG(L, H, Wt), white, 0, y0 + H / 2, 0));
+  if (withCab) g.add(mesh(boxG(L, H, Wt), white, 0, y0 + H / 2, 0));
+  else { // a dropped trailer being loaded: open box (roof, floor, walls, nose), plywood lining, doors swung back, pallets inside
+    g.add(mesh(boxG(L, 0.08, Wt), white, 0, y0 + H - 0.04, 0)); g.add(mesh(boxG(L, 0.1, Wt), smat(0x6b5038, { roughness: 0.9 }), 0, y0 + 0.05, 0));
+    for (const z of [-1, 1]) { g.add(mesh(boxG(L, H, 0.06), white, 0, y0 + H / 2, z * (Wt / 2 - 0.03))); g.add(mesh(boxG(L - 0.2, 1.2, 0.02), smat(0xb08a62, { roughness: 0.9 }), 0, y0 + 0.7, z * (Wt / 2 - 0.08), false)); }
+    g.add(mesh(boxG(0.08, H, Wt), white, L / 2 - 0.04, y0 + H / 2, 0));
+    for (const z of [-1, 1]) { const dr = mesh(boxG(0.05, H - 0.15, Wt / 2), white, -L / 2 + Wt / 4 * 0 - 0.02, y0 + H / 2, z * (Wt / 2 + Wt / 4 + 0.05)); dr.rotation.y = 0; dr.position.x = -L / 2 + Wt / 4; dr.rotation.y = Math.PI / 2; g.add(dr); }
+    const ld = smat(C.kraft, { map: stackTex(), roughness: 0.9 }), wrapM = smat(0xdfe9f0, { transparent: true, opacity: 0.18, roughness: 0.05, depthWrite: false });
+    for (let k = 0; k < 8; k++) { const px = L / 2 - 0.9 - Math.floor(k / 2) * 1.55, pz = (k % 2 ? 0.66 : -0.66); pallet(g, px, y0 + 0.1, pz, k); g.add(mesh(boxG(1.38, 1.15, 1.25), ld, px, y0 + 0.3 + 0.575, pz)); g.add(mesh(boxG(1.42, 1.2, 1.3), wrapM, px, y0 + 0.3 + 0.6, pz, false)); }
+  }
   const nP = Math.round(L / 1.1);
   for (let i = 0; i <= nP; i++) for (const z of [-1, 1]) g.add(mesh(boxG(0.07, H, 0.03), steel, -L / 2 + (i * L) / nP, y0 + H / 2, z * (Wt / 2 + 0.015), false));
   for (const y of [y0 + 0.06, y0 + H - 0.06]) for (const z of [-1, 1]) g.add(mesh(boxG(L, 0.12, 0.05), steel, 0, y, z * (Wt / 2 + 0.02), false));
@@ -2576,8 +2628,8 @@ function truck(scene, cabColor, withCab = true) {
   g.add(mesh(boxG(L * 0.6, 0.32, 0.02), smat(C.blue), 0.4, y0 + H * 0.62, -Wt / 2 - 0.04, false));
   // rear doors: two leaves, hinges and lock rods, tail lights, bumper
   const rx = -L / 2 - 0.02;
-  g.add(mesh(boxG(0.04, H - 0.2, 0.02), dark, rx, y0 + H / 2, 0, false));
-  for (const z of [-0.95, -0.35, 0.35, 0.95]) g.add(mesh(boxG(0.05, H - 0.4, 0.05), chrome, rx - 0.02, y0 + H / 2, z, false)); // lock rods
+  if (withCab) { g.add(mesh(boxG(0.04, H - 0.2, 0.02), dark, rx, y0 + H / 2, 0, false));
+  for (const z of [-0.95, -0.35, 0.35, 0.95]) g.add(mesh(boxG(0.05, H - 0.4, 0.05), chrome, rx - 0.02, y0 + H / 2, z, false)); } // lock rods
   for (const y of [y0 + 0.5, y0 + H / 2, y0 + H - 0.5]) for (const z of [-1, 1]) g.add(mesh(boxG(0.05, 0.12, 0.3), steel, rx - 0.02, y, z * 1.15, false)); // hinges
   for (const z of [-1, 1]) { g.add(mesh(cylG(0.09, 0.05, 12), redL, rx - 0.05, y0 - 0.1, z * 1.0, false).rotateZ(Math.PI / 2)); }
   g.add(mesh(boxG(0.12, 0.14, Wt * 0.85), steel, rx - 0.15, y0 - 0.45, 0, false)); // ICC bumper
@@ -2970,6 +3022,11 @@ function buildTrucks(scene, anims) {
       for (let z = bz0 + 3; z < bz1 - 3; z += 4.2) { ext.add(mesh(boxG(0.1, 3.0, 2.8), smat(0xc9d0da, { metalness: 0.3 }), bx0 - 0.05, -0.27 + 1.5, z)); }
       for (let k = 0; k < 4; k++) ext.add(mesh(boxG(2.0, 1.0, 1.6), smat(0xb9bec6, { metalness: 0.4 }), bx0 + 6 + k * 9, -0.27 + h + 0.8, zc + (k % 2 ? 4 : -4))); // rooftop AC units
     }
+    // oil stains and asphalt patches in the parking spots and the yard
+    { const st = canvasTex('oil', 128, (x, S) => { x.clearRect(0, 0, S, S); const gr = x.createRadialGradient(S / 2, S / 2, 4, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(20,20,22,0.55)'); gr.addColorStop(0.6, 'rgba(20,20,22,0.25)'); gr.addColorStop(1, 'rgba(20,20,22,0)'); x.fillStyle = gr; x.beginPath(); x.ellipse(S / 2, S / 2, S / 2, S / 2.6, 0.4, 0, Math.PI * 2); x.fill(); });
+      const om = new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false });
+      for (let i = 0; i < 26; i++) { const o = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), om); o.rotation.x = -Math.PI / 2; o.rotation.z = i; o.position.set(i < 18 ? PX0 + ((i * 7) % NS + 0.5) * SPOT : X(200 + i * 30), -0.262, i < 18 ? (i % 2 ? rowA : rowB) + 0.4 : YARD.far - 1); ext.add(o); }
+      for (const [px, pz, w, d] of [[X(900), aisle, 4, 2.2], [X(300), YARD.far + 3, 6, 3], [X(1100), YARD.far, 3, 5]]) { const p = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(w, d), 10), smat(0x6e737b, { map: asphaltTex(), roughness: 0.9 })); p.rotation.x = -Math.PI / 2; p.position.set(px, -0.264, pz); ext.add(p); } }
     // storm drains in the yard
     for (const x of [X(200), X(400), X(600)]) ext.add(mesh(boxG(1.0, 0.02, 0.7), smat(0x2a2d31, { metalness: 0.6 }), x, -0.265, YARD.far - 2));
     bake(ext); }
