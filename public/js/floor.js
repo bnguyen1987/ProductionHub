@@ -3800,6 +3800,10 @@ function buildTrucks(scene, anims) {
     yard.add(mesh(rbox(x1 - x0, 0.18, 4.8, 0.08), smat(0xc9ced8), (x0 + x1) / 2, -0.2, nRow - 0.1));
     yard.add(mesh(rbox(x1 - x0 - 0.4, 0.2, 4.4, 0.06), smat(0xffffff, { roughness: 1, map: grassTex() }), (x0 + x1) / 2, -0.18, nRow - 0.1));
     LOT_TREES.push([(x0 + x1) / 2, nRow - 0.3]); }
+  { const x0 = NPX0 + NNS * SPOT + 0.2, x1 = ROAD_X - 6.2, z0 = nRow - 2.5, z1 = nRow + 2.3;   // planter at the street end of the north row
+    yard.add(mesh(rbox(x1 - x0, 0.18, z1 - z0, 0.08), smat(0xc9ced8), (x0 + x1) / 2, -0.2, (z0 + z1) / 2));
+    yard.add(mesh(rbox(x1 - x0 - 0.4, 0.2, z1 - z0 - 0.4, 0.06), smat(0xffffff, { roughness: 1, map: grassTex() }), (x0 + x1) / 2, -0.18, (z0 + z1) / 2));
+    LOT_TREES.push([(x0 + x1) / 2, (z0 + z1) / 2]); }
   yard.add(mesh(rbox(NNS * SPOT, 0.02, 0.14, 0.01), smat(0xffffff), NPX0 + (NNS * SPOT) / 2, -0.26, nRow + 2.3, false));
   yard.add(mesh(rbox(NNS * SPOT + 1, 0.3, 0.5, 0.08), smat(0xc9ced8), NPX0 + (NNS * SPOT) / 2, -0.12, nRow - 2.6)); // curb at the back
   // pallet yard on the west side: stacks of empty pallets (roll-up door left clear)
