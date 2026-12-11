@@ -3709,7 +3709,8 @@ function buildTrucks(scene, anims) {
   yard.add(mesh(rbox(NNS * SPOT, 0.02, 0.14, 0.01), smat(0xffffff), NPX0 + (NNS * SPOT) / 2, -0.26, nRow + 2.3, false));
   yard.add(mesh(rbox(NNS * SPOT + 1, 0.3, 0.5, 0.08), smat(0xc9ced8), NPX0 + (NNS * SPOT) / 2, -0.12, nRow - 2.6)); // curb at the back
   // pallet yard on the west side: stacks of empty pallets (roll-up door left clear)
-  for (const px of [-36, -13, 10]) for (let py = 445; py <= 605; py += 22) {
+  for (const px of [-82, -59, -36, -13, 10]) for (let py = 445; py <= 693; py += 22) {
+    if ((px < -36 && py < 555) || (px > -36 && py > 605)) continue;  // extra rows fill the back (south-west) corner; the lane to the roll-up door stays clear
     const n = 5 + ((px * 7 + py * 3) % 9 + 9) % 9; // 5–13 pallets high
     for (let k = 0; k < n; k++) pallet(yard, X(px) + ((k * 13) % 3 - 1) * 0.03, -0.28 + k * 0.205, Z(py), k);
   }
@@ -3951,9 +3952,21 @@ function buildTrucks(scene, anims) {
     { const ft = canvasTex('fence', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#a7adb5'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, 0); x.lineTo(S, S); x.moveTo(S, 0); x.lineTo(0, S); x.stroke(); }, true);
       const fm = new THREE.MeshStandardMaterial({ map: ft, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 });
       const fx0 = X(-110), fx1 = ROAD_X - 5.5, fz = Z(-250) + 0.6, fh = 2.6;
-      const fg = worldUV(new THREE.PlaneGeometry(fx1 - fx0, fh), 0.5); const fence = new THREE.Mesh(fg, fm); fence.position.set((fx0 + fx1) / 2, -0.27 + fh / 2, fz); ext.add(fence);
-      for (let x = fx0; x <= fx1; x += 3) ext.add(mesh(cylG(0.05, fh + 0.1, 8), pole, x, -0.27 + fh / 2, fz));
-      ext.add(mesh(boxG(fx1 - fx0, 0.06, 0.06), pole, (fx0 + fx1) / 2, -0.27 + fh, fz)); }
+      const gx0 = 26.5, GW = 6; // rolling gate opening next to the neighbour's wall
+      for (const [a, b] of [[fx0, gx0], [gx0 + GW, fx1]]) { const fg = worldUV(new THREE.PlaneGeometry(b - a, fh), 0.5); const fence = new THREE.Mesh(fg, fm); fence.position.set((a + b) / 2, -0.27 + fh / 2, fz); ext.add(fence);
+        ext.add(mesh(boxG(b - a, 0.06, 0.06), pole, (a + b) / 2, -0.27 + fh, fz)); }
+      for (let x = fx0; x <= fx1; x += 3) if (x < gx0 - 0.5 || x > gx0 + GW + 0.5) ext.add(mesh(cylG(0.05, fh + 0.1, 8), pole, x, -0.27 + fh / 2, fz));
+      for (const x of [gx0, gx0 + GW]) ext.add(mesh(cylG(0.09, fh + 0.3, 10), pole, x, -0.27 + (fh + 0.3) / 2, fz)); // heavy gate posts
+      // the gate: a framed chain-link panel on wheels that rolls west behind the fence and back, on a loop
+      { const gate = new THREE.Group(); gate.position.set(gx0 + GW / 2, -0.27, fz - 0.25); ext.add(gate);
+        const frm = smat(0x9aa1aa, { metalness: 0.7, roughness: 0.35 });
+        const gm = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(GW, fh - 0.2), 0.5), fm); gm.position.y = fh / 2; gate.add(gm);
+        for (const y of [0.15, fh - 0.05, fh / 2]) gate.add(mesh(boxG(GW, 0.07, 0.07), frm, 0, y, 0, false));
+        for (const x of [-GW / 2, 0, GW / 2]) gate.add(mesh(boxG(0.07, fh - 0.1, 0.07), frm, x, fh / 2 + 0.05, 0, false));
+        for (const x of [-GW / 2 + 0.3, GW / 2 - 0.3]) { const w = mesh(cylG(0.13, 0.08, 14), smat(0x2a2d31), x, 0.13, 0, false); w.rotation.x = Math.PI / 2; gate.add(w); }
+        gate.add(mesh(boxG(0.25, 0.35, 0.2), smat(0x4a505b, { metalness: 0.4 }), -GW / 2 - 0.4, 0.45, 0.35)); // gate operator box
+        anims.push((t) => { const c = t % 40, k = c < 15 ? 0 : c < 21 ? (c - 15) / 6 : c < 34 ? 1 : 1 - (c - 34) / 6; // shut, opening, open, closing
+          gate.position.x = gx0 + GW / 2 - (0.5 - 0.5 * Math.cos(Math.PI * k)) * (GW - 0.3); }); } }
     // emergency assembly point: a big painted X in the front lot and a green sign
     { const { x: ax, z: az } = ASM(), paintG = smat(0x2fae6a, { roughness: 0.8 });
       for (const r of [Math.PI / 4, -Math.PI / 4]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 0.7), paintG); st.rotation.x = -Math.PI / 2; st.rotation.z = r; st.position.set(ax, -0.255, az); ext.add(st); }
