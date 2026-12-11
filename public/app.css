@@ -656,3 +656,8 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-svg[width]{width:auto;max-width:100%;height:auto;margin:0 auto}
 /* measurement lines never get in the way of tapping a print */
 .lsheet .ls-svg line{pointer-events:none}
+
+.floor-banner{position:absolute;left:50%;top:58px;transform:translateX(-50%);z-index:3;display:flex;gap:10px;align-items:center;padding:8px 10px 8px 14px;border-radius:12px;font-weight:700;font-size:13.5px;color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.2);max-width:calc(100% - 20px)}
+.floor-banner.fire{background:#c8302e}.floor-banner.lock{background:#1d2a4f}
+.floor-banner .btn{background:#fff;color:#1b2233;border-color:#fff}
+.floor-tools .drill-fire{color:#b3221f}.floor-tools .drill-lock{color:#1d2a4f}

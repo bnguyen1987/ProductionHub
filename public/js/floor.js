@@ -185,6 +185,11 @@ const plateTex = (k) => canvasTex('plate' + k, 256, (x, S, r) => {
   x.beginPath(); x.arc(S / 2, S * 0.66, 36, 0, Math.PI * 2); x.fill();
   x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(30, S - 40, S - 60, 8);
 });
+const rackLabelTex = (k) => canvasTex('rl' + k, 128, (x, S, r) => {
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, S, S); x.fillStyle = '#111'; x.font = 'bold 40px Arial'; x.textAlign = 'center';
+  x.fillText(String.fromCharCode(65 + Math.floor(k / 8)) + '-' + String((k % 8) + 1).padStart(2, '0'), S / 2, 46);
+  for (let i = 8; i < S - 8; i += 3) if (r() > 0.4) x.fillRect(i, 64, 2 + (r() > 0.6 ? 1 : 0), 52);
+});
 const KRAFT = new Set([0xbb8f5c, 0xa67b49]);
 // worn paint: near-white with fine grain and faint smudges; multiplies every painted color
 const grimeTex = () => canvasTex('grime', 512, (x, S, r) => {
@@ -341,10 +346,13 @@ export function render(view, sub) {
     <div class="floor-wrap" id="flWrap">
       <div class="floor-tools">
         <span class="floor-hint">Drag to turn · scroll or pinch to zoom · tap a machine</span>
+        <button class="btn small drill-fire" type="button" id="flFire" title="Fire drill: everyone leaves the building and goes to the assembly point in the front lot">🔥 Fire</button>
+        <button class="btn small drill-lock" type="button" id="flLock" title="Lockdown (active shooter): doors lock, everyone hides in the nearest room">🔫 Lockdown</button>
         <button class="btn small" type="button" id="flReset">Reset view</button>
         <button class="btn small" type="button" id="flQuality" title="High: soft shadows and more detail (needs a good computer). Fast: smoother on phones.">Quality</button>
       </div>
       <div class="floor-card hidden" id="flCard" role="dialog" aria-live="polite"></div>
+      <div class="floor-banner hidden" id="flBanner" role="status" aria-live="assertive"><span id="flBannerText"></span><button class="btn small" type="button" id="flEnd">End drill</button></div>
       <div class="floor-loading" id="flLoad"><span class="spinner"></span> Building the floor…</div>
     </div>
     <p class="note" style="margin:12px 0 0">Laid out from the Plant Floor Layout drawing. Positions are close, not surveyed. Walking and forklift routes are for show only.</p>`;
@@ -426,18 +434,30 @@ function build(wrap, focusId) {
   const machines = new Map(); // id -> record
   const pickables = [];
 
+  PEOPLE.length = 0; EMERG.mode = null;
   buildPlant(scene, anims);
   buildMachines(scene, anims, machines, pickables);
   const crew = buildPeople(scene, anims, machines);
   const fleet = buildForklifts(scene, anims);
-  // everything outside sits a truck-dock height (~0.9 m) below the plant floor, like a real loading dock
-  const outside = new THREE.Group(); outside.position.y = -1.0; scene.add(outside);
+  // outside is at grade (the front door is at ground level); only the truck well in front of the dock doors is sunk to dock height
+  const outside = new THREE.Group(); scene.add(outside);
   buildTrucks(outside, anims);
   buildLandscape(outside, anims);
+  const drill = drillController(anims, scene);
 
   // the reflection map lights everything a little; keep painted parts mostly lit by the sun (colors stay rich), metal reflects fully
   scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if ('envMapIntensity' in m) m.envMapIntensity = m.metalness > 0.5 ? 1 : m.transparent ? 0.9 : 0.35; }); });
   three = { renderer, scene, camera, controls, raf: 0, ro: null, cleanup: [], machines };
+  // drill buttons
+  const banner = $('#flBanner'), btext = $('#flBannerText');
+  const setDrill = (mode) => {
+    if (!mode || EMERG.mode === mode) { drill.stop(); banner.classList.add('hidden'); banner.classList.remove('fire', 'lock'); return; }
+    drill.start(mode);
+    banner.classList.remove('hidden', 'fire', 'lock'); banner.classList.add(mode);
+    btext.textContent = mode === 'fire' ? 'FIRE DRILL — everyone out to the assembly point in the front lot (X).' : 'LOCKDOWN — doors locked, everyone hiding in the nearest room.';
+  };
+  $('#flFire').onclick = () => setDrill('fire'); $('#flLock').onclick = () => setDrill('lock'); $('#flEnd').onclick = () => setDrill(null);
+  banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
   if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; } // for testing only
   // name tags keep about the same size on screen at any zoom
@@ -674,8 +694,11 @@ function build(wrap, focusId) {
 function buildPlant(scene, anims) {
   const g = new THREE.Group(); scene.add(g);
   // ground and floor slab
-  const ground = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(600, 600), 16), new THREE.MeshStandardMaterial({ color: 0xe4e1da, map: concreteTex(), roughness: 1 }));
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -1.31; ground.receiveShadow = true; g.add(ground);
+  const gs = new THREE.Shape([new THREE.Vector2(-300, -300), new THREE.Vector2(300, -300), new THREE.Vector2(300, 300), new THREE.Vector2(-300, 300)]);
+  gs.holes.push(new THREE.Path([new THREE.Vector2(WELL.x0, -YARD.wall), new THREE.Vector2(WELL.x0, -(YARD.wall - WELL.flat - WELL.ramp)), new THREE.Vector2(WELL.x1, -(YARD.wall - WELL.flat - WELL.ramp)), new THREE.Vector2(WELL.x1, -YARD.wall)])); // the truck well
+  const gg = new THREE.ShapeGeometry(gs); { const uv = gg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 16, uv.getY(i) / 16); }
+  const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: 0xe4e1da, map: concreteTex(), roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.31; ground.receiveShadow = true; g.add(ground);
   const W = X(1078) - X(35), D = Z(698) - Z(78);
   const slab = mesh(rbox(W + 1, 1.6, D + 1, 0.06), smat(0xbdb8ae, { map: concreteTex(), roughness: 0.9 }), (X(35) + X(1078)) / 2, -0.8, (Z(78) + Z(698)) / 2, false); // floor slab on its foundation (dock height above the yard)
   g.add(slab);
@@ -726,6 +749,7 @@ function buildPlant(scene, anims) {
     let x = 145; for (const [cx, hw] of gaps) { wall(x, 78, cx - hw, 78, DOCK_WALL_H); x = cx + hw; } wall(x, 78, 931.5, 78, DOCK_WALL_H); } // stops at the stairwell: the curved front room is the front of the building
   // wall between the dock yard and the parking lot
   wall(737, 77, 737, -100, 2.6, 0.5);
+  g.add(mesh(boxG(0.5, 0.4, (77 + 100) * SC), smat(0xbdb8ae, { map: concreteTex() }), X(737), -0.2, Z((77 - 100) / 2))); // footing to the ground
   wall(1078, 95, 1078, 698); wall(1078, 698, 35, 698);
   // west wall with two roll-up doors (closed)
   { const ROLL = [[650, 26], [215, 26]]; let y = 698;
@@ -871,6 +895,7 @@ function buildPlant(scene, anims) {
     rackG.add(mesh(boxG(0.25, 0.25, 0.02), smat(0xfff200), x, 2.95, 0.86, false)); // capacity sign
   }
   for (const y of [1.35, 2.65]) for (const z of [-0.8, 0.8]) rackG.add(mesh(boxG(RL, 0.14, 0.07), beamOr, 0, y, z)); // step beams
+  for (let i = 0; i < bays; i++) for (const y of [1.35, 2.65]) rackG.add(mesh(boxG(0.45, 0.1, 0.01), smat(0xffffff, { map: rackLabelTex(i + (y > 2 ? 8 : 0) + (ry > 101 ? 16 : 0)) }), -RL / 2 + (i + 0.5) * RL / bays, y + 0.02, 0.84, false)); // location labels
   for (const y of [1.42, 2.72]) { rackG.add(mesh(boxG(RL, 0.02, 1.6), wire, 0, y, 0, false)); for (let k = 0; k < 40; k++) rackG.add(mesh(boxG(0.02, 0.03, 1.6), wire, -RL / 2 + (k + 0.5) * RL / 40, y + 0.02, 0, false)); }
   for (let s2 = 0; s2 < 3; s2++) for (let i = 0; i < 46; i++) {
     if ((i * 13 + s2 * 7 + ry) % 11 === 0) continue; // a few empty slots: those dies are out on a machine
@@ -948,9 +973,9 @@ function buildPlant(scene, anims) {
     { const roll = mesh(cylG(0.45, w, 14), smat(0xb3bccb), cx, 3.25, z - 0.1); roll.rotation.z = Math.PI / 2; g.add(roll); } // rolled-up door
     // ramp: concrete slope from the yard up to the door, with curbs and yellow edges
     const L = RAMP.len, zc = z - L / 2;
-    const ang = Math.atan2(1.27, L), slab = mesh(boxG(w, 0.3, Math.hypot(L, 1.27)), smat(0xc9ced8, { map: concreteTex() }), cx, -0.63 - 0.15, zc); slab.rotation.x = -ang; g.add(slab);
-    for (let i = 0; i < 5; i++) { const u = (1.2 + i * (L - 2) / 5) / L; g.add(mesh(boxG(w * 0.7, 0.02, 0.35), smat(C.yellow), cx, -u * 1.27 + 0.02, z - u * L, false).rotateX(-ang)); }
-    for (const sx of [-1, 1]) { g.add(mesh(boxG(0.5, 1.5, L), smat(0xd5dbe5, { map: concreteTex() }), cx + sx * (w / 2 + 0.25), -0.55, zc)); g.add(mesh(boxG(0.52, 0.08, L), smat(C.yellow), cx + sx * (w / 2 + 0.25), 0.22, zc, false)); }
+    const ang = Math.atan2(0.3, L), slab = mesh(boxG(w, 0.3, L), smat(0xc9ced8, { map: concreteTex() }), cx, -0.28, zc); slab.rotation.x = -ang; g.add(slab);
+    for (let i = 0; i < 5; i++) g.add(mesh(boxG(w * 0.7, 0.02, 0.35), smat(C.yellow), cx, -0.1 + i * 0.05, z - 1.2 - i * (L - 2) / 5, false));
+    for (const sx of [-1, 1]) { g.add(mesh(boxG(0.5, 0.9, L), smat(0xd5dbe5, { map: concreteTex() }), cx + sx * (w / 2 + 0.25), 0.05, zc)); g.add(mesh(boxG(0.52, 0.08, L), smat(C.yellow), cx + sx * (w / 2 + 0.25), 0.52, zc, false)); }
   }
   anims.push((t) => lights.forEach((l) => (l.lm.emissiveIntensity = 0.3 + 0.9 * Math.max(0, Math.sin(t * 2.4 + l.ph)))));
 
@@ -1011,28 +1036,28 @@ function buildPlant(scene, anims) {
       e.add(mesh(rbox(0.5, 0.7, 0.05, 0.02), smat(C.red), 0, 2.1, -0.2, false));               // sign on the wall
       e.add(mesh(boxG(0.22, 0.3, 0.1), smat(C.red), 0.45, 1.25, -0.2, false)); e.add(mesh(boxG(0.1, 0.06, 0.04), smat(0xffffff), 0.45, 1.25, -0.14, false)); // fire alarm pull station
     });
-  // ===== overhead: LED high-bay lights on chains over the production floor, three big slow ceiling fans =====
-  { const fix = smat(0x9aa1aa, { metalness: 0.6, roughness: 0.35 }), led = smat(0xfffaf0, { emissive: 0xfff6e0, emissiveIntensity: 1.1 }), chain = smat(0x4a505b);
-    for (let py = 150; py <= 660; py += 85) for (let px = 90; px <= 860; px += 95) {
-      const x = X(px), z = Z(py);
-      g.add(mesh(cylG(0.42, 0.12, 20), fix, x, 7.25, z, false));                        // round LED high-bay
-      g.add(mesh(cylG(0.2, 0.22, 14), fix, x, 7.42, z, false));                          // driver housing
-      g.add(mesh(cylG(0.38, 0.02, 20), led, x, 7.18, z, false));
-      g.add(mesh(cylG(0.015, 1.4, 4), chain, x, 8.2, z, false));                         // cord
-    } }
-  for (const [px, py] of [[300, 400], [560, 585], [700, 330]]) {
-    const x = X(px), z = Z(py), y = 7.8;
-    g.add(mesh(cylG(0.08, 1.4, 10), smat(0x5d636b, { metalness: 0.6 }), x, y + 0.7, z, false));
-    g.add(mesh(cylG(0.45, 0.5, 18), smat(0x2a2d31, { metalness: 0.5, roughness: 0.4 }), x, y - 0.1, z));     // motor
-    const hub = new THREE.Group(); hub.userData.dyn = true; hub.position.set(x, y - 0.4, z); g.add(hub);
-    hub.add(mesh(cylG(0.55, 0.15, 20), smat(C.yellow, { roughness: 0.4 }), 0, 0, 0));
-    for (let k = 0; k < 6; k++) { const bl = mesh(boxG(4.3, 0.05, 0.42), smat(0xd9dde2, { metalness: 0.7, roughness: 0.3 }), Math.cos(k * Math.PI / 3) * 2.6, 0, Math.sin(k * Math.PI / 3) * 2.6); bl.rotation.y = -k * Math.PI / 3; bl.rotation.x = 0.06; hub.add(bl); hub.add(mesh(boxG(0.3, 0.12, 0.5), smat(C.yellow), Math.cos(k * Math.PI / 3) * 4.75, 0, Math.sin(k * Math.PI / 3) * 4.75, false).rotateY(-k * Math.PI / 3)); }
-    bake(hub);
-    anims.push((t, dt) => { hub.rotation.y += dt * 0.9; });
-  }
-  // steps from the parking lot up to the front entrance walk
-  for (let k = 0; k < 5; k++) g.add(mesh(boxG(3.2, 0.254, 0.3), smat(0xcfcbc3, { map: concreteTex() }), X(945), -1.27 + 0.254 * (k + 0.5), Z(78) - 0.2 - (4 - k) * 0.3));
-  for (const sx of [-1.7, 1.7]) g.add(mesh(cylG(0.04, 1.8, 8), smat(0xd6dbe1, { metalness: 0.8 }), X(945) + sx, -0.5, Z(78) - 0.9).rotateX(0.75)); // handrails
+  // finished goods staged for shipping: painted lanes, stretch-wrapped pallets of bundled boxes, lane signs
+  { const wrapM = smat(0xdfe9f0, { transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.3, depthWrite: false });
+    const bund = smat(C.kraft, { map: stackTex(), roughness: 0.9 }), cap = smat(0xd9c39a, { roughness: 0.9 });
+    [600, 655, 685].forEach((lx, li) => {
+      const x = X(lx);
+      for (const sx of [-1, 1]) g.add(mesh(boxG(0.1, 0.012, 6.6), smat(0xffffff), x + sx * 1.15, 0.008, Z(142), false)); // lane lines
+      const lbl = canvasTex('lane' + li, 128, (c, S) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, S, S); c.fillStyle = '#1d2a4f'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.fillText('LANE', S / 2, 50); c.font = 'bold 54px Arial'; c.fillText(String(li + 1), S / 2, 108); });
+      const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), smat(0xffffff, { map: lbl })); sg.rotation.x = -Math.PI / 2; sg.position.set(x, 0.012, Z(142) + 3.7); g.add(sg);
+      [124, 142, 160].forEach((py, k) => {
+        if ((li + k) % 4 === 3) return; // an empty spot in the lane
+        const z = Z(py), tiers = (li + k) % 2 ? 2 : 1;
+        for (let tier = 0; tier < tiers; tier++) {
+          const y0 = tier * 1.55;
+          pallet(g, x, y0, z, k + li);
+          // bundles of folded boxes: layers of flat bundles, each tied with a strap
+          for (let r = 0; r < 4; r++) for (const bz of [-0.33, 0.33]) { g.add(mesh(boxG(1.38, 0.3, 0.62), bund, x, y0 + 0.2 + r * 0.31 + 0.15, z + bz)); g.add(mesh(boxG(0.05, 0.31, 0.63), smat(0xf2f2f0), x + 0.3, y0 + 0.2 + r * 0.31 + 0.155, z + bz, false)); }
+          g.add(mesh(boxG(1.42, 0.03, 1.32), cap, x, y0 + 1.46, z));                                         // top sheet
+          g.add(mesh(boxG(1.46, 1.08, 1.36), wrapM, x, y0 + 0.95, z, false));                                // stretch wrap
+          g.add(mesh(boxG(0.4, 0.3, 0.01), smat(0xffffff), x + 0.3, y0 + 1.1, z + 0.685, false));            // shipping label
+        }
+      });
+    }); }
   bake(g);
 }
 
@@ -1407,6 +1432,11 @@ function buildMachines(scene, anims, machines, pickables) {
       ctx.pb(0.18, 0.25, 0.12, 0x5d636b, cx + 0.3, 1.45, zc + W / 2 + 0.25, ctx.g);         // filter / regulator
       ctx.chrome(0.06, 0.02, cx + 0.3, 1.62, zc + W / 2 + 0.32, ctx.g).rotation.x = Math.PI / 2;
     });
+    // scrap: a gaylord box of trim at the delivery end, and a few trim strips that missed it
+    { const dx = (flow > 0 ? X(x1) : X(x0)) - flow * 1.2, dz = zc + W / 2 + 1.5;
+      ctx.pb(1.6, 1.3, 1.4, C.kraft2, dx, 0, dz, ctx.g); ctx.pb(1.66, 0.12, 1.46, C.kraft, dx, 1.18, dz, ctx.g);
+      for (let k = 0; k < 10; k++) { const tr = ctx.pb(0.9 + (k % 3) * 0.3, 0.04, 0.12, k % 2 ? C.kraft : 0xd9c39a, dx + ((k * 37) % 9 - 4) * 0.14, 1.3 + (k % 3) * 0.05, dz + ((k * 23) % 7 - 3) * 0.15, ctx.g); tr.rotation.set(0.3 * (k % 3 - 1), k * 0.7, 0.2 * (k % 2)); }
+      for (let k = 0; k < 6; k++) { const tr = ctx.pb(0.7 + (k % 2) * 0.4, 0.015, 0.1, 0xd9c39a, dx + ((k * 41) % 11 - 5) * 0.3, 0, dz - 1.2 + ((k * 17) % 5) * 0.25, ctx.g); tr.rotation.y = k * 1.3; tr.castShadow = false; } }
     // painted floor line around the machine, and a striped keep-clear patch at the feed end
     ctx.outline(X(x0) - 0.6, X(x1) + 0.6, zc - W / 2 - 0.75, zc + W / 2 + 0.75);
     ctx.hazard(1.1, W + 1.2, flow > 0 ? X(x0) - 1.25 : X(x1) + 1.25, zc);
@@ -1788,7 +1818,7 @@ function buildMachines(scene, anims, machines, pickables) {
   }, [261, 361]);
   // baler: outside against the north wall, fed through a chute in the wall; bales come out the east end
   machine('Baler', 'Baler', 'Baler', (c) => {
-    const x0 = X(359), x1 = X(449), xc = (x0 + x1) / 2, L = x1 - x0, zc = Z(78) - 2.0, y0 = -1.27;
+    const x0 = X(359), x1 = X(449), xc = (x0 + x1) / 2, L = x1 - x0, zc = Z(78) - 2.0, y0 = -1.27; // in the truck well
     c.box(L, 2.6, 3.0, C.body, xc, y0, zc, 0.25);
     c.box(L + 0.05, 0.35, 3.05, C.blue, xc, y0 + 2.1, zc, 0.1);
     c.box(2.6, 1.6, 2.2, C.body2, xc - L * 0.25, y0 + 2.6, zc, 0.2);          // hopper on top
@@ -1823,6 +1853,110 @@ function buildMachines(scene, anims, machines, pickables) {
 // =====================================================================
 // People: walkers on aisle loops, and operators working at machines
 // =====================================================================
+// ---------- drills: fire evacuation and lockdown ----------
+const EMERG = { mode: null };   // null | 'fire' | 'lock'
+const PEOPLE = [];               // every worker made by person()
+const ASM = () => ({ x: X(772) + 5 * 2.9, z: YARD.far + 2 }); // assembly point (the X in the front lot)
+const pxOf = (x, z) => [x / SC + OX, z / SC + OY];
+// open aisles on the plant floor (drawing px): people walk these instead of through machines
+const AISLE = { A: [170, 195], B: [440, 195], C: [620, 195], D: [760, 200], E: [760, 400], F: [760, 597], G: [705, 597], H: [420, 597], I: [340, 528], J: [170, 528] };
+const AISLE_E = [['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'E'], ['E', 'F'], ['F', 'G'], ['G', 'H'], ['H', 'I'], ['I', 'J'], ['J', 'A']];
+function aislePath(px, py, goal) {
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  let start = 'A'; for (const k in AISLE) if (dist(AISLE[k], [px, py]) < dist(AISLE[start], [px, py])) start = k;
+  const D = {}, prev = {}, Q = new Set(Object.keys(AISLE)); for (const k of Q) D[k] = Infinity; D[start] = 0;
+  while (Q.size) { let u = null; for (const k of Q) if (u === null || D[k] < D[u]) u = k; Q.delete(u); if (u === goal) break;
+    for (const [a, b] of AISLE_E) { const v = a === u ? b : b === u ? a : null; if (v && Q.has(v) && D[u] + dist(AISLE[u], AISLE[v]) < D[v]) { D[v] = D[u] + dist(AISLE[u], AISLE[v]); prev[v] = u; } } }
+  const out = []; for (let k = goal; k; k = prev[k]) { out.unshift(AISLE[k]); if (k === start) break; }
+  return out;
+}
+const HIDE_ROOMS = [[1048, 168], [1048, 222], [868, 102], [918, 275], [975, 275], [918, 348], [1000, 345], [1045, 345], [928, 207], [970, 207], [928, 237], [970, 237], [790, 120], [1030, 420], [1048, 284]];
+function drillController(anims, scene) {
+  const ctl = { list: [] };
+  const snap = (p) => ({ pos: p.g.position.clone(), rot: p.g.rotation.y, vis: p.g.visible, r: [p.legL, p.legR, p.knL, p.knR, p.armL, p.armR, p.elL, p.elR, p.up].map((o) => [o.rotation.x, o.rotation.y, o.rotation.z]) });
+  const restore = (p, sn) => { p.g.position.copy(sn.pos); p.g.rotation.y = sn.rot; p.g.visible = sn.vis; [p.legL, p.legR, p.knL, p.knR, p.armL, p.armR, p.elL, p.elR, p.up].forEach((o, i) => o.rotation.set(...sn.r[i])); };
+  ctl.start = (mode) => {
+    if (EMERG.mode) ctl.stop();
+    EMERG.mode = mode; ctl.list = [];
+    const asm = ASM(), used = {};
+    let n = 0;
+    for (const p of PEOPLE) {
+      if (p.g.parent !== scene) continue;                         // forklift drivers stay with their trucks (parked)
+      const sn = snap(p), [px, py] = pxOf(p.g.position.x, p.g.position.z);
+      const outside = py < 80 || px > 1078;
+      const office = !outside && px >= 845, brk = !outside && px >= 698 && px <= 748 && py <= 152;
+      let route = [];                                              // [px, py, y]
+      if (mode === 'fire') {
+        const k = n++, col = k % 10, row = Math.floor(k / 10);             // lined up in rows on the X, facing the building (for the head count)
+        const goal = [asm.x + (col - 4.5) * 0.85 + (row % 2) * 0.3, asm.z + 2.0 - row * 0.95];
+        const toRamp = [[680, 110, 0], [680, 79, 0], [680, -12, -0.27], [745, -110, -0.27]];
+        if (outside) route = [];
+        else if (office) route = [[950, 140, 0], [950, 120, 0], [945, 82, 0], [945, 70, -0.27], [945, 20, -0.27]];
+        else if (brk) route = [[722, 160, 0], [690, 150, 0], ...toRamp];
+        else route = [...aislePath(px, py, 'C').map(([a, b]) => [a, b, 0]), ...toRamp];
+        ctl.list.push({ p, sn, pts: [[p.g.position.x, p.g.position.y, p.g.position.z], ...route.map(([a, b, y]) => [X(a), y, Z(b)]), [goal[0], -0.27, goal[1]]], i: 0, done: false, speed: 2.4 + (k % 4) * 0.25, face: [asm.x, asm.z] });
+      } else {
+        // lockdown: get into the nearest room with a door, lock it, keep away from the door, crouch down
+        const byDist = HIDE_ROOMS.slice().sort((h1, h2) => Math.hypot(h1[0] - px, h1[1] - py) - Math.hypot(h2[0] - px, h2[1] - py));
+        let best = byDist.find((h) => (used[h.join(',')] || 0) < 6) || byDist[0];        // a room holds about 6; the rest go to the next room
+        if (outside) best = [1048, 168];
+        const key = best.join(','), c = used[key] = (used[key] || 0) + 1;
+        const goal = [X(best[0]) + ((c % 3) - 1) * 0.9, Z(best[1]) - 1.2 + Math.floor(c / 3) * 0.8];
+        if (outside) route = [[945, 20, -0.27], [945, 70, -0.27], [945, 82, 0], [950, 120, 0], [950, 140, 0]];
+        else if (!office && !brk) route = [...aislePath(px, py, 'D').map(([a, b]) => [a, b, 0])];
+        if (!office && !brk && best[0] > 845 && !outside) route.push([850, 200, 0]);
+        ctl.list.push({ p, sn, pts: [[p.g.position.x, p.g.position.y, p.g.position.z], ...route.map(([a, b, y]) => [X(a), y, Z(b)]), [goal[0], 0, goal[1]]], i: 0, done: false, speed: 3.6, face: null });
+      }
+      p.g.visible = true;
+      p.up.rotation.set(0, 0, 0); p.armL.rotation.x = p.armR.rotation.x = 0;
+    }
+    // doors: fire → dock doors open for the way out; lockdown → every dock door rolls down and locks
+    for (const d of DOCKS.values()) { d.saved = d.target; d.target = mode === 'fire' ? d.target : 0; }
+  };
+  ctl.stop = () => {
+    if (!EMERG.mode) return;
+    for (const it of ctl.list) restore(it.p, it.sn);
+    for (const d of DOCKS.values()) if (d.saved !== undefined) d.target = d.saved;
+    EMERG.mode = null; ctl.list = [];
+  };
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  anims.push((t, dt) => {                                         // runs last: overrides each worker's normal routine
+    if (!EMERG.mode) return;
+    for (const it of ctl.list) {
+      const { p } = it;
+      if (!it.cur) { it.cur = new THREE.Vector3(...it.pts[0]); it.rot = p.g.rotation.y; }
+      p.g.position.copy(it.cur); p.g.rotation.y = it.rot; p.g.visible = true;    // our own position (the normal routine keeps moving theirs)
+      if (!it.done) {
+        let step = it.speed * dt;
+        while (step > 0 && it.i < it.pts.length - 1) {
+          a.set(...it.pts[it.i]); b.set(...it.pts[it.i + 1]);
+          const cur = it.cur, segLen = Math.hypot(b.x - cur.x, b.z - cur.z);
+          if (segLen <= step) { cur.copy(b); it.i++; step -= segLen; continue; }
+          const k = step / segLen; cur.x += (b.x - cur.x) * k; cur.z += (b.z - cur.z) * k;
+          const tot = Math.hypot(b.x - a.x, b.z - a.z) || 1, done = 1 - Math.hypot(b.x - cur.x, b.z - cur.z) / tot; cur.y = a.y + (b.y - a.y) * done;
+          it.rot = -Math.atan2(b.z - a.z, b.x - a.x); step = 0;
+        }
+        p.g.position.copy(it.cur); p.g.rotation.y = it.rot;
+        if (it.i >= it.pts.length - 1) it.done = true;
+        const ph = t * (EMERG.mode === 'lock' ? 9 : 7.5) + p.g.id, sw = Math.sin(ph), run = EMERG.mode === 'lock' ? 1.3 : 1;
+        p.legL.rotation.z = sw * 0.55 * run; p.legR.rotation.z = -sw * 0.55 * run;
+        p.knL.rotation.z = -Math.max(0, Math.cos(ph)) * 0.9 - 0.1; p.knR.rotation.z = -Math.max(0, -Math.cos(ph)) * 0.9 - 0.1;
+        p.armL.rotation.z = -sw * 0.5 * run; p.armR.rotation.z = sw * 0.5 * run; p.elL.rotation.z = p.elR.rotation.z = EMERG.mode === 'lock' ? 1.2 : 0.4;
+        p.up.rotation.z = EMERG.mode === 'lock' ? -0.25 : -0.05;
+      } else if (EMERG.mode === 'fire') {                            // at the assembly point: stand facing the building, shift a little, look around
+        if (it.face) { it.rot = -Math.atan2(Z(300) - it.cur.z, X(600) - it.cur.x); p.g.rotation.y = it.rot; }
+        p.legL.rotation.z = p.legR.rotation.z = 0; p.knL.rotation.z = p.knR.rotation.z = -0.05;
+        p.armL.rotation.z = 0.1; p.armR.rotation.z = 0.1; p.elL.rotation.z = p.elR.rotation.z = 0.5; p.armL.rotation.x = -0.3; p.armR.rotation.x = 0.3; // arms folded
+        p.up.rotation.y = Math.sin(t * 0.6 + p.g.id) * 0.35; p.up.rotation.z = 0;
+      } else {                                                       // hiding: crouched low, still, against the wall away from the door
+        p.legL.rotation.z = p.legR.rotation.z = 1.7; p.knL.rotation.z = p.knR.rotation.z = -2.3;
+        p.g.position.y = -0.55; p.up.rotation.z = -0.55; p.up.rotation.y = 0;
+        p.armL.rotation.z = p.armR.rotation.z = 0.9; p.elL.rotation.z = p.elR.rotation.z = 1.8;
+      }
+    }
+  });
+  return ctl;
+}
 const SHIRTS = [0x8a929c, 0xe9e9e6, 0x3c4656, 0x6b4f3a, 0x2f3f5c];
 let personN = 0;
 // a worker: legs with knees, an upper body that can lean and twist (arms with elbows, head on top).
@@ -1870,7 +2004,9 @@ function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = f
   const armL = arm(1), armR = arm(-1);
   bake(up);
   for (const part of [armL, armR, legL.userData.knee, legR.userData.knee, armL.userData.elbow, armR.userData.elbow]) part.traverse((o) => { if (o.isMesh) o.castShadow = false; }); // small parts: no shadow pass (the body's shadow is enough)
-  return { g, legL, legR, armL, armR, up, knL: legL.userData.knee, knR: legR.userData.knee, elL: armL.userData.elbow, elR: armR.userData.elbow };
+  const P = { g, legL, legR, armL, armR, up, knL: legL.userData.knee, knR: legR.userData.knee, elL: armL.userData.elbow, elR: armR.userData.elbow, office };
+  PEOPLE.push(P);
+  return P;
 }
 const SKINS = [0xe0b48a, 0xc68e5e, 0x8d5a3b, 0xf0c9a0, 0xa8714a];
 function buildPeople(scene, anims) {
@@ -1981,8 +2117,8 @@ function buildPeople(scene, anims) {
     });
   });
   // people coming and going between the parking lot and the front entrance (up the steps, through the door)
-  { const yardY = -1.27, wall = Z(78);
-    const route = [[X(800), YARD.wall - 4.0, yardY], [X(800), wall - 1.0, yardY], [X(945), wall - 1.0, yardY], [X(945), wall + 0.3, 0], [X(950), Z(118), 0], [X(950), Z(125), 0]];
+  { const yardY = -0.27, wall = Z(78);
+    const route = [[X(800), YARD.wall - 4.0, yardY], [X(800), wall - 1.0, yardY], [X(945), wall - 1.0, yardY], [X(945), wall + 0.3, 0.02], [X(950), Z(118), 0], [X(950), Z(125), 0]];
     const pts = route.map(([x, z, y]) => new THREE.Vector3(x, y, z)), path = new THREE.CurvePath();
     for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
     const L = path.getLength();
@@ -2109,6 +2245,13 @@ function forklift(scene) {
 // door openings (drawing px on the wall line; last value = which way the door swings)
 const DOORS = [[845, 133, 1], [922, 127, 1], [909, 205, -1], [909, 238, -1], [1018, 302, -1], [980, 412, -1]];
 const OPEN_DOORS = [12, 11, 2];
+// truck well: the strip in front of dock doors 12–1 is sunk 1.0 below grade so trailer floors meet the dock; a ramp leads down
+const WELL = { x0: X(160), x1: X(645), flat: 15, ramp: 8, depth: 1.0 };
+function wellY(x, z) {
+  if (x < WELL.x0 || x > WELL.x1) return 0;
+  const w = YARD.wall, d = w - z; if (d < 0 || d > WELL.flat + WELL.ramp) return 0;
+  return d <= WELL.flat ? -WELL.depth : -WELL.depth * (1 - (d - WELL.flat) / WELL.ramp);
+}
 const DOCK_WALL_H = 4.6; // the dock wall is tall enough for the 3.4-unit doors and trailers
 const DOCKS = new Map(); // dock door number → { panel, open, target }
 // big drive-in door with a ramp (drawing px: center x, half width; ramp length in units)
@@ -2214,7 +2357,7 @@ function buildForklifts(scene, anims) {
     };
     const tan = new THREE.Vector3(), wp = new THREE.Vector3();
     fleet.push({ f, steps, pos, get carrying() { return f.load.visible; } });
-    anims.push((t, dt) => {
+    anims.push((t, dt) => { if (EMERG.mode) return; // stopped for a drill
       if (!steps.length) plan();
       const st = steps[0];
       let moving = false;
@@ -2428,8 +2571,25 @@ function buildTrucks(scene, anims) {
     for (let k = 0; k < n; k++) pallet(yard, X(px) + ((k * 13) % 3 - 1) * 0.03, -0.28 + k * 0.205, Z(py), k);
   }
   yard.add(mesh(rbox(NS * SPOT + 1, 0.3, 0.5, 0.08), smat(0xc9ced8), PX0 + (NS * SPOT) / 2, -0.12, YARD.wall - 0.6)); // curb at the building
-  const asphalt = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(x1 - x0, z1 - z0), 10), smat(0xffffff, { roughness: 0.95, map: asphaltTex() }));
-  asphalt.rotation.x = -Math.PI / 2; asphalt.position.set((x0 + x1) / 2, -0.28, (z0 + z1) / 2); asphalt.receiveShadow = true; yard.add(asphalt);
+  { const am = smat(0xffffff, { roughness: 0.95, map: asphaltTex() }), conc = smat(0xc9c5bc, { map: concreteTex(), roughness: 0.9 });
+    const flat = (ax0, ax1, az0, az1, y) => { const m = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(ax1 - ax0, az1 - az0), 10), am); m.rotation.x = -Math.PI / 2; m.position.set((ax0 + ax1) / 2, y, (az0 + az1) / 2); m.receiveShadow = true; yard.add(m); };
+    const wz = YARD.wall, wf = wz - WELL.flat, wr = wf - WELL.ramp, D2 = WELL.depth;
+    flat(x0, WELL.x0, z0, z1, -0.28); flat(WELL.x1, x1, z0, z1, -0.28); flat(WELL.x0, WELL.x1, z0, wr, -0.28);
+    flat(WELL.x0, WELL.x1, wf, z1, -0.28 - D2);                                                     // well floor
+    const rl = Math.hypot(WELL.ramp, D2), rp = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(WELL.x1 - WELL.x0, rl), 10), am);
+    rp.rotation.x = -Math.PI / 2 - Math.atan2(D2, WELL.ramp); rp.position.set((WELL.x0 + WELL.x1) / 2, -0.28 - D2 / 2, (wf + wr) / 2); rp.receiveShadow = true; yard.add(rp); // ramp down
+    // retaining walls on both ends of the well, with yellow safety tops and a guard rail
+    for (const xw of [WELL.x0 - 0.25, WELL.x1 + 0.25]) {
+      yard.add(mesh(boxG(0.5, D2 + 0.15, WELL.flat), conc, xw, -0.28 - D2 / 2 + 0.075, wz - WELL.flat / 2));
+      const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(WELL.ramp, 0); sh.lineTo(0, D2 + 0.15); sh.lineTo(0, 0);
+      const wg = new THREE.ExtrudeGeometry(sh, { depth: 0.5, bevelEnabled: false }); wg.rotateY(Math.PI / 2);
+      const wedge = mesh(wg, conc, xw - 0.25, -0.28 - D2, wf); yard.add(wedge);
+      yard.add(mesh(boxG(0.52, 0.06, WELL.flat), smat(C.yellow), xw, -0.1, wz - WELL.flat / 2, false));
+      for (let zz = wz - 1; zz > wf; zz -= 2.5) yard.add(mesh(boxG(0.08, 1.0, 0.08), smat(C.yellow), xw, 0.35, zz));
+      yard.add(mesh(boxG(0.08, 0.08, WELL.flat - 1), smat(C.yellow), xw, 0.85, wz - WELL.flat / 2 - 0.5));
+    }
+    // trench drain along the bottom of the well
+    yard.add(mesh(boxG(WELL.x1 - WELL.x0, 0.02, 0.4), smat(0x2a2d31, { metalness: 0.6 }), (WELL.x0 + WELL.x1) / 2, -0.27 - D2, wf + 1.0)); }
   // dead end on the left: curb and bollards
   // asphalt continues down the west side of the building
   { const wx0 = X(-110), wx1 = X(35) - 0.3, wz0 = YARD.wall - 0.01, wz1 = Z(707);
@@ -2447,7 +2607,7 @@ function buildTrucks(scene, anims) {
     yard.add(mesh(rbox(cx1 - cx0 + 0.3, 0.16, cz1 - cz0 + 0.3, 0.06), smat(0xc9ced8), (cx0 + cx1) / 2, -0.22, (cz0 + cz1) / 2)); // curb
     yard.add(mesh(rbox(cx1 - cx0, 0.18, cz1 - cz0, 0.06), smat(0xffffff, { roughness: 1, map: grassTex() }), (cx0 + cx1) / 2, -0.19, (cz0 + cz1) / 2));
     ISLAND.push(cx0, cx1, cz0, cz1); }
-  for (let k = 1; k <= 13; k++) { const px = 186 + ((12 - k) * (620 - 186)) / 11 + (620 - 186) / 22; const st = mesh(rbox(0.16, 0.02, TRAILER + 1, 0.01), smat(0xffffff), X(px), -0.26, YARD.wall - (TRAILER + 1) / 2, false); yard.add(st); }
+  for (let k = 1; k <= 13; k++) { const px = 186 + ((12 - k) * (620 - 186)) / 11 + (620 - 186) / 22; const st = mesh(rbox(0.16, 0.02, TRAILER - 1, 0.01), smat(0xffffff), X(px), -1.26, YARD.wall - (TRAILER - 1) / 2, false); yard.add(st); }
   bake(yard);
   // parked cars (one spot in row A is left open for the car that comes and goes)
   const CAR_COLORS = [0xf2f2f0, 0x1a1c20, 0xa9aeb5, 0x5d636b, 0x1f3354, 0x8e1c1f, 0xe8e6e0, 0x2c3a2e, 0x6e2230, 0xc7c9cc, 0x0f1012, 0x34507a];
@@ -2499,7 +2659,7 @@ function buildTrucks(scene, anims) {
     ];
     segs.forEach((x) => { if (x.c) x.len = x.c.getLength(); });
     let si = 0, s = 0;
-    anims.push((t, dt) => {
+    anims.push((t, dt) => { if (EMERG.mode) return; // stopped for a drill
       const g = segs[si];
       if (g.lock) { if (g.lock === 'get') { if (yardLock.owner && yardLock.owner !== c) return; yardLock.owner = c; } else if (yardLock.owner === c) yardLock.owner = null; si = (si + 1) % segs.length; s = 0; return; }
       if (g.wait !== undefined) { c.g.visible = !g.hidden; s += dt; if (s >= g.wait) { si = (si + 1) % segs.length; s = 0; } return; }
@@ -2516,7 +2676,7 @@ function buildTrucks(scene, anims) {
   // trailers already at the docks (no tractor)
   for (const k of [12, 11, 2]) {
     const t = truck(scene, C.red, false);
-    t.g.position.set(doorX(k), -0.27, YARD.wall - 0.35 - TRAILER / 2);
+    t.g.position.set(doorX(k), -1.27, YARD.wall - 0.35 - TRAILER / 2);
     t.g.rotation.y = Math.PI / 2;
   }
   // two trucks taking turns at the free doors
@@ -2565,7 +2725,7 @@ function buildTrucks(scene, anims) {
       si = 0; s = 0;
     };
     plan();
-    anims.push((t, dt) => {
+    anims.push((t, dt) => { if (EMERG.mode) return; // stopped for a drill
       if (hold > 0) { hold -= dt; return; }
       let g = segs[si];
       if (g.lock) {
@@ -2589,7 +2749,9 @@ function buildTrucks(scene, anims) {
       const p = g.c.getPointAt(u); g.c.getTangentAt(u, tan);
       if (g.rev) tan.multiplyScalar(-1);
       const onRamp = Math.abs(p.x - X(RAMP.x)) < 4 && p.z > YARD.wall - RAMP.len - 4 ? Math.min(1, Math.max(0, (p.z - (YARD.wall - RAMP.len - 4)) / (RAMP.len + 4))) : 0;
-      tk.g.position.set(p.x, -0.27 + onRamp * 1.27, p.z);
+      const hd = TRAILER / 2, fx = Math.cos(tk.g.rotation.y), fz = -Math.sin(tk.g.rotation.y), dirS = g.rev ? -1 : 1;
+      const hr = wellY(p.x - fx * hd, p.z - fz * hd), hf = wellY(p.x + fx * (hd + CAB), p.z + fz * (hd + CAB)); // truck well: rear and front heights
+      tk.g.position.set(p.x, -0.27 + onRamp * 0.27 + (hr + hf) / 2, p.z); tk.g.rotation.z = Math.atan2(hf - hr, TRAILER + CAB);
       tk.g.rotation.y = -Math.atan2(tan.z, tan.x);
       tk.wheels.forEach((w) => (w.rotation.y += (g.rev ? -1 : 1) * dt * g.v * 2));
       tk.lm.emissiveIntensity = g.rev ? 0.6 + 0.6 * Math.max(0, Math.sin(t * 9)) : 0.8;
@@ -2627,6 +2789,14 @@ function buildTrucks(scene, anims) {
       const fg = worldUV(new THREE.PlaneGeometry(fx1 - fx0, fh), 0.5); const fence = new THREE.Mesh(fg, fm); fence.position.set((fx0 + fx1) / 2, -0.27 + fh / 2, fz); ext.add(fence);
       for (let x = fx0; x <= fx1; x += 3) ext.add(mesh(cylG(0.05, fh + 0.1, 8), pole, x, -0.27 + fh / 2, fz));
       ext.add(mesh(boxG(fx1 - fx0, 0.06, 0.06), pole, (fx0 + fx1) / 2, -0.27 + fh, fz)); }
+    // emergency assembly point: a big painted X in the front lot and a green sign
+    { const { x: ax, z: az } = ASM(), paintG = smat(0x2fae6a, { roughness: 0.8 });
+      for (const r of [Math.PI / 4, -Math.PI / 4]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 0.7), paintG); st.rotation.x = -Math.PI / 2; st.rotation.z = r; st.position.set(ax, -0.255, az); ext.add(st); }
+      const ring = new THREE.Mesh(new THREE.RingGeometry(3.3, 3.6, 48), smat(0xffffff)); ring.rotation.x = -Math.PI / 2; ring.position.set(ax, -0.256, az); ext.add(ring);
+      const at = canvasTex('asm', 256, (c, S) => { c.fillStyle = '#0b8a4a'; c.fillRect(0, 0, S, S); c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.font = 'bold 40px Arial'; c.fillText('EMERGENCY', S / 2, 70); c.fillText('ASSEMBLY', S / 2, 118); c.fillText('POINT', S / 2, 166);
+        c.beginPath(); for (const [dx, dy] of [[-30, 0], [30, 0]]) { c.arc(S / 2 + dx, 210 + dy, 14, 0, Math.PI * 2); } c.fill(); });
+      ext.add(mesh(cylG(0.06, 3.2, 8), pole, ax + 3.9, -0.27 + 1.6, az));
+      const sg = mesh(boxG(1.3, 1.3, 0.05), smat(0xffffff, { map: at }), ax + 3.9, 2.6, az + 0.04); ext.add(sg); }
     // storm drains in the yard
     for (const x of [X(200), X(400), X(600)]) ext.add(mesh(boxG(1.0, 0.02, 0.7), smat(0x2a2d31, { metalness: 0.6 }), x, -0.265, YARD.far - 2));
     bake(ext); }
@@ -2639,7 +2809,7 @@ function buildTrucks(scene, anims) {
       const st = { c, south, x: south ? SB : NB, z: zN + ((i * 37) % 60) / 60 * (zS - zN), v: 5 + (i % 3), vNow: 0 };
       cars.push(st);
     }
-    anims.push((t, dt) => {
+    anims.push((t, dt) => { if (EMERG.mode) return; // stopped for a drill
       for (const st of cars) {
         const dir = st.south ? 1 : -1;
         let gap = 99;
