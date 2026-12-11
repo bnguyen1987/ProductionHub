@@ -353,6 +353,7 @@ export function render(view, sub) {
         <div class="fl-group">
           <button class="fl-btn" type="button" id="flLabels" aria-pressed="true" title="Show / hide machine status labels">Labels</button>
           <button class="fl-btn" type="button" id="flQuality" title="High: soft shadows and more detail (needs a good computer). Fast: smoother on phones.">Quality</button>
+          <button class="fl-btn fl-photo" type="button" id="flPhoto" style="display:none" title="Photo: render this exact view with real light (ray tracing) — a picture for slides. Takes 30–90 seconds.">Photo</button>
         </div>
         <div class="fl-group fl-drills">
           <span class="fl-group-l">Drills</span>
@@ -373,6 +374,7 @@ export function render(view, sub) {
       <div class="fl-legend"><span><i class="st-run"></i>Running</span><span><i class="st-maint"></i>Maintenance</span><span><i class="st-stop"></i>Stopped</span><em>Drag to orbit · scroll to zoom · tap a machine</em></div>
       <div class="floor-card hidden" id="flCard" role="dialog" aria-live="polite"></div>
       <div class="floor-banner hidden" id="flBanner" role="status" aria-live="assertive"><span id="flBannerText"></span><button class="btn small" type="button" id="flEnd">End drill</button></div>
+      <div class="fl-photo-panel hidden" id="flPhotoPanel"><div><b id="flPhotoT">Preparing…</b><div class="fl-bar"><i id="flPhotoBar"></i></div><small id="flPhotoS">Drag to reframe — the picture restarts from the new view.</small></div><button class="fl-btn" type="button" id="flPhotoSave" disabled>Save image</button><button class="fl-btn" type="button" id="flPhotoExit">Close</button></div>
       <div class="floor-loading" id="flLoad"><span class="spinner"></span> Building the floor…</div>
     </div>
     <p class="note" style="margin:12px 0 0">Laid out from the Plant Floor Layout drawing. Positions are close, not surveyed. People, vehicles and machine status are a simulation for presentation, not live data.</p>`;
@@ -430,15 +432,15 @@ function build(wrap, focusId) {
     const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace; scene.background = sky; }
   { // studio backdrop for the model: soft light-grey gradient (replaces the sky)
     const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'); const gr = x.createRadialGradient(256, 200, 40, 256, 256, 420);
-    gr.addColorStop(0, '#f7f8fa'); gr.addColorStop(0.6, '#e6e9ee'); gr.addColorStop(1, '#c9ced6'); x.fillStyle = gr; x.fillRect(0, 0, 512, 512);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.65, '#f3f3f2'); gr.addColorStop(1, '#e4e4e2'); x.fillStyle = gr; x.fillRect(0, 0, 512, 512);
     const bg = new THREE.CanvasTexture(c); bg.colorSpace = THREE.SRGBColorSpace; scene.background = bg; }
-  scene.fog = new THREE.Fog(0xe6e9ee, 600, 1400); // distances set again when the camera is fitted
+  scene.fog = new THREE.Fog(0xf3f3f2, 600, 1400); // distances set again when the camera is fitted
 
   // soft light: a studio-room reflection map (gives metal and glass something to reflect), sky fill + one sun with soft shadows
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envRT = pmrem.fromScene(new RoomEnvironment(renderer), 0.04);
   scene.environment = envRT.texture; pmrem.dispose();
-  scene.add(new THREE.HemisphereLight(0xe8f0ff, 0xb9ae9c, 0.75));   // cool sky above, warm bounce off the floor
+  scene.add(new THREE.HemisphereLight(0xf4f7ff, 0xcfc6b8, 1.0));   // cool sky above, warm bounce off the floor
   const sun = new THREE.DirectionalLight(0xfff1dc, 2.1);            // warm afternoon sun
   sun.position.set(-38, 70, 46);
   sun.castShadow = true;
@@ -448,7 +450,7 @@ function build(wrap, focusId) {
   scene.add(sun);
 
   // a real (perspective) lens, like a photo taken from up high
-  const FOV = 32;
+  const FOV = 24;
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 2500);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.dampingFactor = 0.08;
@@ -528,6 +530,58 @@ function build(wrap, focusId) {
     clockEl.textContent = new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (EMERG.mode ? ' · DRILL IN PROGRESS' : ' · All systems normal');
     clockEl.classList.toggle('alert', !!EMERG.mode);
   };
+  // ---- Photo mode: path-traced still of the current view (soft light, real shadows and reflections) ----
+  {
+    const panel = $('#flPhotoPanel'), tEl = $('#flPhotoT'), bar = $('#flPhotoBar'), sEl = $('#flPhotoS'), saveB = $('#flPhotoSave'), TARGET = 400;
+    let busy = false, wantSave = false;
+    const onCam = () => { if (three.photo) { three.photo.pt.pausePathTracing = false; three.photo.pt.updateCamera(); } };
+    const exit = () => {
+      const ph = three.photo; if (!ph) return;
+      controls.removeEventListener('change', onCam);
+      scene.background = ph.saved.bg; scene.environment = ph.saved.env; scene.fog = ph.saved.fog;
+      ph.hidden.forEach((o) => (o.visible = true));
+      try { ph.pt.dispose(); } catch {}
+      ph.sky.dispose(); three.photo = null; panel.classList.add('hidden'); $('#flPhoto').setAttribute('aria-pressed', 'false'); $('#flChips').style.visibility = '';
+    };
+    $('#flPhotoExit').onclick = exit;
+    saveB.onclick = () => { wantSave = true; };
+    $('#flPhoto').onclick = async () => {
+      if (three.photo) { exit(); return; } if (busy) return; busy = true;
+      $('#flPhoto').setAttribute('aria-pressed', 'true');
+      panel.classList.remove('hidden'); saveB.disabled = true; tEl.textContent = 'Preparing the scene for ray tracing…'; bar.style.width = '2%'; sEl.textContent = 'This takes a few seconds the first time.';
+      await new Promise((r) => setTimeout(r, 60));
+      try {
+        if (!('backgroundRotation' in THREE.Scene.prototype)) { THREE.Scene.prototype.backgroundRotation = new THREE.Euler(); THREE.Scene.prototype.environmentRotation = new THREE.Euler(); } // fields from newer three.js that the ray tracer reads
+        const { WebGLPathTracer, GradientEquirectTexture } = await import('../vendor/pathtracer.js');
+        const sky = new GradientEquirectTexture(256); sky.topColor.set(0x9fc0e6); sky.bottomColor.set(0xe9e7e2); sky.exponent = 1.6; sky.update();
+        const saved = { bg: scene.background, env: scene.environment, fog: scene.fog };
+        const hidden = []; scene.traverse((o) => { if (o.visible && (o.isSprite || (o.material && o.material.blending === THREE.AdditiveBlending))) { o.visible = false; hidden.push(o); } });
+        scene.background = sky; scene.environment = sky; scene.fog = null;
+        if (!scene.backgroundRotation) scene.backgroundRotation = new THREE.Euler(); if (!scene.environmentRotation) scene.environmentRotation = new THREE.Euler(); // (newer three.js fields the ray tracer reads)
+        await new Promise((r) => setTimeout(r, 30));
+        // the ray tracer expects RGBA vertex colours: widen our RGB ones (once per geometry; the live view is unaffected)
+        scene.traverse((o) => { const c = o.isMesh && o.geometry.attributes.color; if (c && c.itemSize === 3) { const a = new Float32Array(c.count * 4); for (let i = 0; i < c.count; i++) { a[i * 4] = c.getX(i); a[i * 4 + 1] = c.getY(i); a[i * 4 + 2] = c.getZ(i); a[i * 4 + 3] = 1; } o.geometry.setAttribute('color', new THREE.BufferAttribute(a, 4)); } });
+        const pt = new WebGLPathTracer(renderer);
+        pt.textureSize.set(256, 256); pt.tiles.set(3, 3); pt.renderDelay = 0; pt.minSamples = 1; pt.fadeDuration = 400; pt.bounces = 4;
+        pt.setScene(scene, camera);
+        $('#flChips').style.visibility = 'hidden'; $('#flCard')?.classList.add('hidden');
+        controls.addEventListener('change', onCam);
+        three.photo = { pt, sky, saved, hidden, tick: () => {
+          pt.renderSample();
+          const n = Math.floor(pt.samples), k = Math.min(1, n / TARGET);
+          bar.style.width = (k * 100).toFixed(1) + '%';
+          tEl.textContent = k < 1 ? `Rendering photo… ${Math.round(k * 100)}%` : 'Photo ready';
+          sEl.textContent = k < 1 ? 'It sharpens as it goes. Drag to reframe — it restarts from the new view.' : 'Save it for your slides, or drag to try another angle.';
+          saveB.disabled = n < 8;
+          if (wantSave) { wantSave = false; renderer.domElement.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'GoldenWest-Ontario-plant.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/png'); }
+          if (k >= 1) pt.pausePathTracing = true;
+        } };
+        onCam();
+      } catch (e) { console.error('photo', e && e.stack); tEl.textContent = 'Photo mode is not available on this device.'; sEl.textContent = String(e.message || e).slice(0, 140); $('#flPhoto').setAttribute('aria-pressed', 'false'); }
+      busy = false;
+    };
+    three.cleanup.push(exit);
+  }
   // ---- camera views: smooth moves to set viewpoints ----
   let tw = null;
   const flyTo = (tx, tz, distK, azDeg, polDeg, dur = 1.6) => {
@@ -584,7 +638,7 @@ function build(wrap, focusId) {
   three.composer = composer;
 
   // ---------- camera fit: a high-angle view of the whole building ----------
-  const HOME = { az: THREE.MathUtils.degToRad(18), polar: THREE.MathUtils.degToRad(50) };
+  const HOME = { az: THREE.MathUtils.degToRad(32), polar: THREE.MathUtils.degToRad(52) };
   function fit() {
     const w = wrap.clientWidth, h = wrap.clientHeight, aspect = w / Math.max(1, h);
     // tall screens (phones): turn the long building to run up the screen and look down a little more
@@ -757,6 +811,7 @@ function build(wrap, focusId) {
   function frame() {
     three.raf = requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05);
+    if (three.photo) { if (three.tween) three.tween(); controls.update(); three.photo.tick(); return; } // photo mode: the path tracer owns the canvas
     t += dt;
     for (const f of anims) f(t, dt);
     if (!EMERG.mode) { stripes().offset.x -= dt * 1.6; belt().offset.x -= dt * 2.2; } // conveyors stop during a drill
@@ -769,6 +824,7 @@ function build(wrap, focusId) {
       m.halo.material.opacity = m === selected ? 0.55 + 0.25 * Math.sin(t * 4) : 0.28;
     }
     if (three.tween) three.tween();
+    for (const w of SHELL) { const c = camera.position; w.visible = w.name === 'n' ? c.z > Z(78) : w.name === 's' ? c.z < Z(698) : w.name === 'w' ? c.x > X(35) : c.x < X(1078); } // cut-away: hide the walls between you and the plant
     controls.update();
     sizeTags();
     if (composer) composer.render(); else renderer.render(scene, camera);
@@ -792,8 +848,17 @@ function buildPlant(scene, anims) {
   // the site is presented as a model on a plinth: ground only within the property, dark base edges below it
   const B0x = X(-135), B1x = ROAD_X + 53, B0z = YARD.far - 24, B1z = Z(785);
   const gs = new THREE.Shape([new THREE.Vector2(B0x, -B1z), new THREE.Vector2(B1x, -B1z), new THREE.Vector2(B1x, -B0z), new THREE.Vector2(B0x, -B0z)]);
-  { const base = smat(0x2b3038, { roughness: 0.55, metalness: 0.2 }), lip = smat(0xd9dde3, { roughness: 0.5 }), Hb = 2.6;
-    g.add(mesh(boxG(B1x - B0x + 0.6, Hb, B1z - B0z + 0.6), base, (B0x + B1x) / 2, -0.32 - Hb / 2, (B0z + B1z) / 2, false));
+  { const base = smat(0xf08a24, { roughness: 0.45, metalness: 0.05 }), base2 = smat(0xe2761a, { roughness: 0.5 }), lip = smat(0xd9dde3, { roughness: 0.5 }), Hb = 2.6;
+    { // top layer is cut open where the truck well sinks into it
+      const ps = new THREE.Shape([new THREE.Vector2(B0x - 0.3, B0z - 0.3), new THREE.Vector2(B1x + 0.3, B0z - 0.3), new THREE.Vector2(B1x + 0.3, B1z + 0.3), new THREE.Vector2(B0x - 0.3, B1z + 0.3)]);
+      ps.holes.push(new THREE.Path([new THREE.Vector2(WELL.x0, YARD.wall - WELL.flat - WELL.ramp), new THREE.Vector2(WELL.x1, YARD.wall - WELL.flat - WELL.ramp), new THREE.Vector2(WELL.x1, YARD.wall), new THREE.Vector2(WELL.x0, YARD.wall)]));
+      const pg = new THREE.ExtrudeGeometry(ps, { depth: Hb * 0.55, bevelEnabled: false }); pg.rotateX(Math.PI / 2); pg.translate(0, -0.32, 0);
+      g.add(mesh(pg, base, 0, 0, 0, false)); }
+    g.add(mesh(boxG(B1x - B0x + 0.62, 0.06, B1z - B0z + 0.62), smat(0x9a4a0e), (B0x + B1x) / 2, -0.32 - Hb * 0.55, (B0z + B1z) / 2, false)); // seam between the layers
+    g.add(mesh(boxG(B1x - B0x + 0.6, Hb * 0.45, B1z - B0z + 0.6), base2, (B0x + B1x) / 2, -0.32 - Hb * 0.55 - Hb * 0.225, (B0z + B1z) / 2, false));
+    { const sh = canvasTex('plshadow', 128, (x, S) => { const gr = x.createRadialGradient(S / 2, S / 2, S * 0.3, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(40,40,40,0.35)'); gr.addColorStop(1, 'rgba(40,40,40,0)'); x.fillStyle = gr; x.fillRect(0, 0, S, S); });
+      const sp = new THREE.Mesh(new THREE.PlaneGeometry((B1x - B0x) * 1.25, (B1z - B0z) * 1.25), new THREE.MeshBasicMaterial({ map: sh, transparent: true, depthWrite: false })); sp.rotation.x = -Math.PI / 2; sp.position.set((B0x + B1x) / 2, -0.32 - Hb - 0.02, (B0z + B1z) / 2); g.add(sp);
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), smat(0xf3f3f2, { roughness: 0.35, metalness: 0.0 })); fl.rotation.x = -Math.PI / 2; fl.position.y = -0.32 - Hb - 0.05; fl.receiveShadow = true; g.add(fl); }
     for (const [w, d, x, z] of [[B1x - B0x + 0.7, 0.12, (B0x + B1x) / 2, B0z - 0.3], [B1x - B0x + 0.7, 0.12, (B0x + B1x) / 2, B1z + 0.3], [0.12, B1z - B0z + 0.7, B0x - 0.3, (B0z + B1z) / 2], [0.12, B1z - B0z + 0.7, B1x + 0.3, (B0z + B1z) / 2]]) g.add(mesh(boxG(w, 0.1, d), lip, x, -0.33, z, false)); }
   gs.holes.push(new THREE.Path([new THREE.Vector2(WELL.x0, -YARD.wall), new THREE.Vector2(WELL.x0, -(YARD.wall - WELL.flat - WELL.ramp)), new THREE.Vector2(WELL.x1, -(YARD.wall - WELL.flat - WELL.ramp)), new THREE.Vector2(WELL.x1, -YARD.wall)])); // the truck well
   const gg = new THREE.ShapeGeometry(gs); { const uv = gg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 16, uv.getY(i) / 16); }
@@ -1027,7 +1092,7 @@ function buildPlant(scene, anims) {
 
   // dock doors 12 → 1: 3.0 wide × 3.4 tall roll-up doors (a 9' × 10' door for an 8.5' wide trailer), with dock seals, bumpers,
   // a leveler plate inside, a dock light, and a red / green signal outside. Doors roll up when a trailer is backed in.
-  DOCKS.clear();
+  DOCKS.clear(); SHELL.length = 0;
   const lights = [], seal = smat(0x1c1e21, { roughness: 0.95 }), steelP = smat(0x8e959e, { roughness: 0.45, metalness: 0.6 });
   const ribM = smat(0xc9d0da, { roughness: 0.5, metalness: 0.3 }), panelM = smat(0xdfe4ea, { roughness: 0.45, metalness: 0.3 });
   for (let i = 0; i < 12; i++) {
@@ -1285,6 +1350,22 @@ function buildPlant(scene, anims) {
     const nt = canvasTex('entr', 256, (x, S) => { x.fillStyle = '#1d2a4f'; x.fillRect(0, 0, S, 48); x.fillStyle = '#fff'; x.font = 'bold 24px Arial'; x.textAlign = 'center'; x.fillText('GOLDENWEST', S / 2, 32); });
     nt.repeat.set(1, 48 / 256); nt.offset.set(0, 1 - 48 / 256);
     const np = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.64), new THREE.MeshStandardMaterial({ map: nt })); np.position.set(cx, 3.1, z0 - 2.51); np.rotation.y = Math.PI; g.add(np); }
+  // building shell: tilt-up concrete panels rising to the roof line on all four sides (above the existing walls)
+  { const tilt = canvasTex('tilt', 512, (x, S, r) => { grain(x, S, r, [206, 204, 199], 7); blotches(x, S, r, 40, '150,146,140', 0.1, 20, 120); blotches(x, S, r, 30, '235,233,228', 0.12, 20, 90);
+      x.fillStyle = 'rgba(120,118,112,0.55)'; x.fillRect(0, 0, 3, S); for (const yy of [S * 0.5]) x.fillRect(0, yy, S, 2);
+      x.fillStyle = 'rgba(90,88,84,0.45)'; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { x.beginPath(); x.arc(64 + i * 128, 64 + j * 128, 5, 0, Math.PI * 2); x.fill(); }
+      for (let i = 0; i < 12; i++) { x.fillStyle = `rgba(110,100,90,${0.04 + r() * 0.05})`; const xx = r() * S; x.fillRect(xx, 0, 3 + r() * 6, S * (0.3 + r() * 0.7)); } }); // rain streaks
+    const tm = smat(0xffffff, { map: tilt, roughness: 0.85 }), TOP = 7.6, cap = smat(0xbfbcb6, { roughness: 0.8 });
+    const band = (grp, x1, z1, x2, z2, y0) => { const L = Math.hypot(x2 - x1, z2 - z1), h = TOP - y0; const geo = new THREE.BoxGeometry(L, h, 0.5); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * L / 9, uv.getY(i) * h / 9 + y0 / 9);
+      const m = mesh(geo, tm, (x1 + x2) / 2, y0 + h / 2, (z1 + z2) / 2); m.rotation.y = -Math.atan2(z2 - z1, x2 - x1); grp.add(m);
+      const c2 = mesh(boxG(L + 0.1, 0.18, 0.62), cap, (x1 + x2) / 2, TOP + 0.09, (z1 + z2) / 2, false); c2.rotation.y = m.rotation.y; grp.add(c2); };
+    const side = (name) => { const grp = new THREE.Group(); grp.userData.dyn = true; grp.name = name; g.add(grp); SHELL.push(grp); return grp; };
+    const N = side('n'), Wt = side('w'), S2 = side('s'), E = side('e');
+    band(N, X(35), Z(78), X(1078), Z(78), DOCK_WALL_H);
+    band(Wt, X(35), Z(78), X(35), Z(698), 2.15);
+    band(S2, X(35), Z(698), X(1078), Z(698), 2.15);
+    band(E, X(1078), Z(78), X(1078), Z(698), 2.45);
+    for (const grp of SHELL) bake(grp); }
   // ===== floor safety markings: crosswalks over the main aisle, forklift arrows, STOP at the intersection =====
   { const white = smat(0xf4f4f0, { roughness: 0.7 });
     for (const py of [300, 470]) for (let k = 0; k < 6; k++) g.add(mesh(boxG(0.28, 0.012, 1.8), white, X(760) - 1.4 + k * 0.56, 0.01, Z(py), false)); // zebra crossings over the main aisle
@@ -2697,7 +2778,8 @@ function wellY(x, z) {
   return d <= WELL.flat ? -WELL.depth : -WELL.depth * (1 - (d - WELL.flat) / WELL.ramp);
 }
 const DOCK_WALL_H = 4.6; // the dock wall is tall enough for the 3.4-unit doors and trailers
-const DOCKS = new Map(); // dock door number → { panel, open, target }
+const DOCKS = new Map();
+const SHELL = []; // the four upper wall bands (n, w, s, e): a side facing the camera is cut away like a model // dock door number → { panel, open, target }
 // big drive-in door with a ramp (drawing px: center x, half width; ramp length in units)
 const RAMP = { x: 680, half: 30, len: 9 }; // trailers parked here are loaded by the forklifts
 const FACE = { w: [-1, 0], e: [1, 0], n: [0, -1], s: [0, 1] };
