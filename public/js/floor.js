@@ -4041,9 +4041,8 @@ function buildTrucks(scene, anims) {
       ext.add(mesh(cylG(0.1, 8.5, 10), pole, x, -0.27 + 0.8 + 4.25, z));
       for (let k = 0; k < arms; k++) { const s2 = k ? -1 : 1; ext.add(mesh(boxG(1.4, 0.08, 0.08), pole, x + s2 * 0.7, 8.95, z)); ext.add(mesh(boxG(0.8, 0.2, 0.5), smat(0x2a2d31, { metalness: 0.4 }), x + s2 * 1.5, 8.85, z)); ext.add(mesh(boxG(0.7, 0.02, 0.42), lamp, x + s2 * 1.5, 8.74, z, false)); }
     };
-    for (let i = 0; i <= NS; i += 3) lightPole(PX0 + i * SPOT, aisle, 2);
+    for (let i = 0; i <= NS - 1; i += 3) lightPole(PX0 + i * SPOT, rowB - 2.9, 2);           // behind row B, out of the drive aisle
     for (let i = 2; i < NNS; i += 6) lightPole(NPX0 + i * SPOT, nRow - 2.9, 1);
-    for (const x of [X(150), X(420)]) lightPole(x, YARD.far - 5, 2);
     // wheel stops in every parking spot
     for (const [zc, n, dir] of [[rowA, NS, 1], [rowB, NS - 1, 1]]) for (let i = 0; i < n; i++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, PX0 + (i + 0.5) * SPOT, -0.2, zc + dir * 1.95));
     for (let i = 0; i < NNS; i++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, NPX0 + (i + 0.5) * SPOT, -0.2, nRow - 1.95));
