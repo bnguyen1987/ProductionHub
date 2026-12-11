@@ -3153,7 +3153,9 @@ function buildForklifts(scene, anims) {
     C: [353, 378, 403, 428].map((y) => spot(830, y, 'e')),  // clear of the column at (791, 330)           // east aisle, by the slitter
   };
   [290, 350, 380, 410, 440].forEach((y, i) => full(100, y, i % 2 === 0, 'fg'));
-  empties(72, 300); empties(72, 360, 5); empties(72, 420, 7);
+  // finished orders by the west wall (were empty-pallet stacks), and a second block in the north-west corner below the tanks
+  for (const px of [58, 75]) for (let py = 290; py <= 450; py += 17) full(px, py, (py / 17 | 0) % 3 !== 0, 'fg');
+  for (let px = 70; px <= 121; px += 17) for (let py = 115; py <= 236; py += 17) full(px, py, ((px + py) / 17 | 0) % 3 !== 1, 'fg');
   [735, 760, 810, 835].forEach((x, i) => full(x, 184, i % 2 === 1, true));
   // WIP: flat sheets from the corrugator waiting for their machine, stacked on pallets in the open floor east of the presses
   // (two blocks with a walkway between, clear of the forklift aisles at x 708 and 760)
