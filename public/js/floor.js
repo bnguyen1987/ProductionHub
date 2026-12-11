@@ -538,7 +538,7 @@ function build(wrap, focusId) {
     const running = ms.filter((m) => STATUS(m) === 'run').length, onSite = PEOPLE.filter((p) => p.g.visible).length;
     const docked = [...DOCKS.values()].filter((d) => d.open > 0.5).length;
     const kHtml = [['Machines running', `${running}<small>/${ms.length}</small>`, running === ms.length ? 'ok' : running ? 'warn' : 'bad'],
-      ['People on site', String(onSite), ''], ['Forklifts active', EMERG.mode ? '0<small>/3</small>' : '3<small>/3</small>', ''], ['Trailers at doors', `${docked}<small>/12</small>`, '']]
+      ['People on site', String(onSite), ''], ['Forklifts active', EMERG.mode ? `0<small>/${fleet.length}</small>` : `${fleet.length}<small>/${fleet.length}</small>`, ''], ['Trailers at doors', `${docked}<small>/12</small>`, '']]
       .map(([k, v, c]) => `<div class="fl-kpi ${c}"><span>${k}</span><b>${v}</b></div>`).join('');
     if (kHtml !== kpiEl._h) { kpiEl._h = kHtml; kpiEl.innerHTML = kHtml; }
     clockEl.textContent = new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (EMERG.mode ? ' · DRILL IN PROGRESS' : ' · All systems normal');
@@ -3177,6 +3177,32 @@ function buildForklifts(scene, anims) {
       f.g.rotation.y = yaw;
       f.car.position.y = 0.2 + fh;
       f.beaconM.emissiveIntensity = moving ? 0.3 + 1.2 * Math.max(0, Math.sin(t * 8 + ci)) : 0.25;
+    });
+  });
+  // ---- three more forklifts shuttling loads up and down their own aisle (west side, south-west cross aisle, east by the slitters) ----
+  // each picks up at one end, drives the aisle loaded, sets the load down at the other end and drives back empty (lanes checked clear)
+  [[[193, 135], [193, 425]], [[145, 521], [420, 521]], [[963, 375], [963, 555]]].forEach(([A, B], si) => {
+    const f = forklift(scene), a = V(...A), b = V(...B), len = a.distanceTo(b), dir = b.clone().sub(a).normalize();
+    let s0 = (si * 0.37 % 1) * len, fwd = si % 2 === 0, state = 'drive', timer = 0, fh = 0.5, yaw = Math.atan2(-dir.z, dir.x) + (fwd ? 0 : Math.PI);
+    f.load.visible = fwd;
+    fleet.push({ f, steps: [], pos: f.g.position, get carrying() { return f.load.visible; } });
+    anims.push((t, dt) => { if (EMERG.mode) return;
+      let moving = false;
+      const want = Math.atan2(-dir.z, dir.x) + (fwd ? 0 : Math.PI);
+      let d = ((want - yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+      if (state === 'drive') {
+        if (Math.abs(d) > 0.02) { yaw += Math.sign(d) * Math.min(Math.abs(d), 2.2 * dt); moving = true; } // turn to face the way
+        else { yaw = want; s0 += (fwd ? 1 : -1) * 3.0 * dt; moving = true; f.wheels.forEach((w) => (w.rotation.y += dt * 7.5));
+          if (s0 >= len || s0 <= 0) { s0 = Math.max(0, Math.min(len, s0)); state = 'act'; timer = 0; } }
+      } else { // forks down, set down / pick up, forks up, then head back
+        timer += dt; const k = timer / 2.0;
+        fh = k < 0.5 ? 0.5 * (1 - k / 0.5) : 0.5 * Math.min(1, (k - 0.5) / 0.5);
+        if (k >= 0.5 && !f.load.userData.toggled) { f.load.visible = !f.load.visible; f.load.userData.toggled = true; }
+        if (k >= 1) { fh = 0.5; f.load.userData.toggled = false; fwd = !fwd; state = 'drive'; }
+      }
+      f.g.position.set(a.x + dir.x * s0, 0, a.z + dir.z * s0);
+      f.g.rotation.y = yaw; f.car.position.y = 0.2 + fh;
+      f.beaconM.emissiveIntensity = moving ? 0.3 + 1.2 * Math.max(0, Math.sin(t * 8 + si + 3)) : 0.25;
     });
   });
   return fleet;
