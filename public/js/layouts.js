@@ -7,7 +7,7 @@ import { pageCanvas } from './dieline.js';
 const today = () => { const d = new Date(); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`; };
 const EMPTY = () => ({
   id: '', customer: '', shipTo: '', fileNo: '', specNo: '', plateNo: '', design: '', ident: '', style: '', size: '', board: '',
-  joint: '', slots: '', flapEnds: '', mm: '', dieCut: '', dieW: '', dieL: '', upL: '1', upW: '1', sheetW: '', sheetL: '', leadEdge: 'top', dieNo: '', dieImg: '', plateSizes: '', blankW: '', blankL: '', print: '', routing: '', view: 'Outside', widthPanels: '', lengthPanels: '',
+  joint: '', slots: '', flapEnds: '', mm: '', dieCut: '', dieW: '', dieL: '', upL: '1', upW: '1', sheetW: '', sheetL: '', leadEdge: 'top', dieBoxDims: '', dieNo: '', dieImg: '', plateSizes: '', blankW: '', blankL: '', print: '', routing: '', view: 'Outside', widthPanels: '', lengthPanels: '',
   printPanels: [], plates: [], notes: '', changes: '', detailTexts: [], details: [], detailLogos: true, origDate: '', revDate: today(), sales: '', designer: '', approved: '', orig: null,
 });
 const INFO = [
@@ -362,7 +362,7 @@ function corrBadge(d) {
   return `<span class="ls-corr" title="Corrugation (flutes) run ${dir === 'down' ? 'up and down' : 'left and right'}">CORR <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><g transform="${g}" fill="none" stroke="#1f3a5f" stroke-width="1.6"><path d="${wave}" transform="translate(2 9)"/><path d="${wave}" transform="translate(2 15)"/><path d="${wave}" transform="translate(2 21)"/><path d="M3 29 H29 M3 29 l3 -2.5 M3 29 l3 2.5 M29 29 l-3 -2.5 M29 29 l-3 2.5" stroke-width="1.3"/></g></svg></span>`;
 }
 // die-cut: the printed sheet is drawn to scale in the left part of the drawing (picture 1); the die-cut box goes beside it (picture 2)
-const DIE_PX = 420;
+const DIE_PX = 380; // (the die-cut box beside it gets the rest)
 const dieScale = (totL, totW, drawH = 270, solo = false) => Math.min((solo ? 786 : DIE_PX) / totL, (drawH * (solo ? 1.6 : 1.3)) / totW); // solo: the printed sheet alone gets the full width
 // the die-cut box (one piece) with its print, for picture 2: the box's own panels, items moved back by the trim.
 // On a 2-up or more sheet only the first (top left) piece is shown.
@@ -373,6 +373,7 @@ function boxView(d) {
   const rows = nums(c.widthPanels), multi = g.uL * g.uW > 1;
   const rn = String(d.boxRowNames || '').split('|'), cn = String(d.boxColNames || '').split('|');
   c.isDieBox = true; // the die-cut box picture: no "scored length" line under it
+  const noDims = d.dieBoxDims === 'hide';                                                // print measurements taken off the box (the printed sheet keeps them)
   c.rowNames = own && rn.length === rows.length ? rn : null; c.colNames = own && cn.length === nums(c.lengthPanels).length ? cn : null;
   if (d.dieImg) { c.toScale = true; c.bgImg = d.dieImg; } // the real die shape behind the box, so it is drawn to scale
   c.estNote = own && d.boxEst === 'yes' && d.dieStyle ? `${dieStyleName(d.dieStyle)} panels estimated from ${String(d.size || '').trim() || 'the box size'} - check against the die` : '';
@@ -384,6 +385,7 @@ function boxView(d) {
     const rh = rows[k] || sW;
     p.panel = k + 1; p.dy = Math.round(Math.max(-0.5, Math.min(0.5, (cy - top) / rh - 0.5)) * 10000) / 10000;
     if (isFinite(st)) p.start = fx(Math.max(0, Math.round((st - tL) * 16) / 16));
+    if (noDims) p.nodim = true;
     return p;
   });
   return c;
@@ -530,7 +532,7 @@ export function render(v) {
             <div class="row">
               <div class="field"><label>Sheet width (in)</label><input type="text" inputmode="decimal" data-die="sheetW"></div>
               <div class="field"><label>Sheet length (in)</label><input type="text" inputmode="decimal" data-die="sheetL"></div>
-              <div class="field"><label>Lead edge</label><select data-die="leadEdge"><option value="top">Top</option><option value="bottom">Bottom</option><option value="left">Left</option><option value="right">Right</option></select></div>
+              <div class="field"><label>Lead edge</label><select data-die="leadEdge"><option value="top">Top</option><option value="bottom">Bottom</option><option value="left">Left</option><option value="right">Right</option><option value="none">None (don't show)</option></select></div>
               <div class="field"><label>Die #</label><input type="text" data-die="dieNo"></div>
             </div>
             <div class="row">
@@ -701,6 +703,7 @@ export function render(v) {
   $('#lSheet').addEventListener('click', (e) => {
     if (dragged) { dragged = false; return; }
     const dp = e.target.closest('[data-diepic]');
+    if (dp && dp.dataset.diepic === 'dims') { L.dieBoxDims = L.dieBoxDims === 'hide' ? '' : 'hide'; update(); return; }
     if (dp) { const a = dp.dataset.diepic; L.dieHideSheet = a === 'hidesheet' ? 'yes' : ''; L.dieHideBox = a === 'hidebox' ? 'yes' : ''; paintDie(); update(); return; }
     const b3e = e.target.closest('[data-b3]');
     if (b3e) { const a = b3e.dataset.b3; L.box3d = a === 'off' ? 'off' : a === 'on' ? '' : String(((+L.box3d || 0) + 1) % 4); update(); return; }
@@ -1882,21 +1885,22 @@ function box3dSvg(d, print) {
 function dieTwo(d, selIdx, opt) {
   const xBtn = (k, what) => opt.print ? '' : `<button type="button" class="ls-picx in ls-capx" data-diepic="${k}" title="Take the ${what} off the sheet (the other picture gets bigger)" aria-label="Hide the ${what}">×</button>`;
   const back = (k, what) => opt.print ? '' : `<button type="button" class="linklike ls-capshow" data-diepic="${k}">+ Show the ${what}</button>`;
+  const dimsBtn = opt.print ? '' : `<button type="button" class="linklike ls-capdims" data-diepic="dims" title="Show or hide the print measurements on the die-cut box (the printed sheet keeps them)">${d.dieBoxDims === 'hide' ? 'Show measurements' : 'Hide measurements'}</button>`;
   if (d.dieHideSheet === 'yes') { // just the die-cut box, the full width
     const one = drawing({ ...boxView(d), solo: true }, selIdx, opt.H || 270, false).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace(/<rect class="ls-handle"[^>]*\/>/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
     const n = dieGeom(d).uL * dieGeom(d).uW;
-    return `<div class="ls-cap">DIE-CUT BOX <i>after die cut${n > 1 ? ` · 1 of ${n}` : ''}</i>${back('sheet', 'printed sheet')}</div>${one}`;
+    return `<div class="ls-cap">DIE-CUT BOX <i>after die cut${n > 1 ? ` · 1 of ${n}` : ''}</i>${dimsBtn}${back('sheet', 'printed sheet')}</div>${one}`;
   }
   if (d.dieHideBox === 'yes') // just the printed sheet, the full width
     return `<div class="ls-cap">PRINTED SHEET <i>before die cut</i>${back('box', 'die-cut box')}</div>${drawing(d, selIdx, opt.H || 270, !opt.print)}`;
   const g = geom(d), H0 = opt.H || 270, k = dieScale(g.totL, sum(g.rows), H0);
   const vb1 = Math.ceil(64 + g.totL * k + 48), vb2 = Math.max(330, 1000 - vb1 - 14);
   const H1 = sum(g.rows) * k; // picture 2 as tall as the sheet
-  const two = drawing(boxView(d), -1, Math.max(180, H1), false, vb2 - 64 - 118, vb2).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
+  const two = drawing(boxView(d), -1, Math.max(180, H1 * 1.25), false, vb2 - 64 - 70, vb2).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
   const n = dieGeom(d).uL * dieGeom(d).uW;
   return `<div class="ls-two">
     <div class="ls-two1" style="flex:${vb1} 1 0"><div class="ls-cap">1 · PRINTED SHEET <i>before die cut</i>${xBtn('hidesheet', 'printed sheet')}</div>${drawing(d, selIdx, H0, !opt.print)}</div>
-    <div class="ls-two2" style="flex:${vb2} 1 0"><div class="ls-cap">2 · DIE-CUT BOX <i>after die cut${n > 1 ? ` · 1 of ${n}` : ''}</i>${xBtn('hidebox', 'die-cut box')}</div>${two}</div>
+    <div class="ls-two2" style="flex:${vb2} 1 0"><div class="ls-cap">2 · DIE-CUT BOX <i>after die cut${n > 1 ? ` · 1 of ${n}` : ''}</i>${dimsBtn}${xBtn('hidebox', 'die-cut box')}</div>${two}</div>
   </div>`;
 }
 
@@ -1976,7 +1980,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     for (let i = R.length - 1; i >= 0; i--) pts.push([ends.R[i], R[i].y + R[i].h], [ends.R[i], R[i].y]);
     o.push(`<path d="M${pts.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join(' L')} Z" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linejoin="miter"/>`);
   }
-  if (false) { // lead edge bar: taken off the printed sheet (the Lead edge field is still kept)
+  if (DC && !d.isDieBox && (d.leadEdge || 'top') !== 'none') { // lead edge bar on the printed sheet (Lead edge: None takes it off)
     // plain sheet: no die line on the printed sheet (the die-cut box is picture 2)
     // lead edge: a thick bar on that edge of the sheet, named outside it
     const le = d.leadEdge || 'top', LE = '#e67e22';
