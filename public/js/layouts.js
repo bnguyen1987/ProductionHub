@@ -137,6 +137,7 @@ function undoLast() {
 }
 
 // ---- inches ----
+const BMC_IN = 2, TEXT_IN = 0.5; // plant sizes: a BMC stamp is 2" round, printed text is about 1/2" tall
 const pin = (s) => parseInches(String(s ?? '').replace(/["”]/g, '').trim());
 const f = (x) => fmtIn(x, '');
 // Plant style: inches:sixteenths (10:05 = 10 5/16"). Used on the sheet unless "fractions" is picked.
@@ -200,8 +201,8 @@ function spacesRaw(p, idx = sel, hsOver) {
     if (k < 0) k = sp[0] < 0 ? 0 : g.scores.length - 2;
     if (k >= 0 && g.scores.length > 1) { out.k = k; out.left = sp[0] - g.scores[k]; out.right = g.scores[k + 1] - sp[1]; out.w = sp[1] - sp[0]; }
   }
-  // a BMC is a true 1" circle (it is drawn bigger); a plate / hand hole with a Length typed uses that Length
-  const plIn = pin(p.plen), hs = rowIn > 0 && p.kind === 'bmc' ? 1 / rowIn : rowIn > 0 && hasW(p) && plIn > 0 ? Math.min(plIn / rowIn, 0.98) : hsOver !== undefined ? hsOver : itemHs[idx];
+  // a BMC is a true 2" circle; text is about 1/2" tall; a plate / hand hole with a Length typed uses that Length
+  const plIn = pin(p.plen), hs = rowIn > 0 && p.kind === 'bmc' ? BMC_IN / rowIn : rowIn > 0 && p.kind === 'text' ? Math.min(TEXT_IN / rowIn, 0.98) : rowIn > 0 && hasW(p) && plIn > 0 ? Math.min(plIn / rowIn, 0.98) : hsOver !== undefined ? hsOver : itemHs[idx];
   if (rowIn > 0 && hs >= 0) { const dy = Math.max(-0.5, Math.min(0.5, +p.dy || 0)); out.rowIn = rowIn; out.hs = hs; out.top = (0.5 + dy - hs / 2) * rowIn; out.bottom = (0.5 - dy - hs / 2) * rowIn; }
   return out;
 }
@@ -765,7 +766,7 @@ function onKey(e) {
 function nudge(dIn) {
   const p = L.plates[sel]; if (!p) return;
   const lp = nums(L.lengthPanels), tl = lp.length ? sum(lp) : pin(L.blankL);
-  const w = hasW(p) && isFinite(pin(p.width)) ? pin(p.width) : p.kind === 'bmc' ? 1 : 0;
+  const w = hasW(p) && isFinite(pin(p.width)) ? pin(p.width) : p.kind === 'bmc' ? BMC_IN : 0;
   let st = (isFinite(pin(p.start)) ? pin(p.start) : 0) + dIn;
   st = Math.max(0, isFinite(tl) ? Math.min(tl - w, st) : st);
   p.start = f(Math.round(st * 16) / 16);
@@ -1007,7 +1008,7 @@ function span(p, g) {
   const s = pin(p.start);
   if (!isFinite(s)) return null;
   let w;
-  if (p.kind === 'bmc') w = 1;
+  if (p.kind === 'bmc') w = BMC_IN;
   else if (p.kind === 'text') w = textAlongPx(p) / g.pxIn;
   else w = isFinite(pin(p.width)) && pin(p.width) > 0 ? pin(p.width) : g.totL * 0.1;
   return [s, s + w];
@@ -1607,7 +1608,7 @@ async function readLayout(input) {
       const tst = /mullen|burst/i.test(bm.test || '') ? 'Mullen' : /ect/i.test(bm.test || '') ? 'ECT' : def.test;
       const wall = /double/i.test(bm.wall || '') ? 'double' : /single/i.test(bm.wall || '') ? 'single' : def.wall;
       const tl = lp.length ? sum(lp) : pin(L.blankL);
-      const bmcIn = 1; // a BMC is 1" round
+      const bmcIn = BMC_IN; // a BMC is 2" round
       const ps = placeStart(bm, bmcIn, lp);
       const hasPos = ps !== null || (bm.start_in !== null && bm.start_in !== undefined && isFinite(+bm.start_in));
       const bp = parseInt(bm.panel, 10);
@@ -1807,7 +1808,7 @@ function box3dSvg(d, print) {
       const sp = span(p, g); if (!sp) return;
       const mid = (sp[0] + sp[1]) / 2; if (mid < a || mid >= a + len) return;
       const w = sp[1] - sp[0], ang = angleOf(p), side = ang === 90 || ang === 270, ir = p.img ? ratioOf(p.img) : 0;
-      const h = p.kind === 'bmc' ? 1 : pin(p.plen) > 0 ? pin(p.plen) : p.img && ir ? (side ? w / ir : w * ir) : p.kind === 'text' ? Math.min(rh * 0.5, ((+p.fsz || 9) * 1.4) / g.pxIn) : Math.min(rh * 0.6, 3);
+      const h = p.kind === 'bmc' ? BMC_IN : pin(p.plen) > 0 ? pin(p.plen) : p.img && ir ? (side ? w / ir : w * ir) : p.kind === 'text' ? Math.min(rh * 0.5, TEXT_IN) : Math.min(rh * 0.6, 3);
       const cx = mid - a, cy = rh * (0.5 + Math.max(-0.5, Math.min(0.5, +p.dy || 0))), vw = side ? h : w, vh = side ? w : h;
       let inner = '';
       if (p.kind === 'bmc') inner = `<circle r=".5" fill="none" stroke="#111" stroke-width=".06"/><text y=".1" font-size=".28" text-anchor="middle" font-weight="700" fill="#111">BMC</text>`;
@@ -1940,7 +1941,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   const segs = lp.length ? lp.map((v, j) => [scores[j], scores[j + 1]]) : [[0, totL]];
   const items = (d.plates || []).map((p) => {
     const st = pin(p.start); if (p.kind === 'hole' || !isFinite(st) || p.panel < 1 || p.panel > R.length) return null; // a hand hole is not print
-    const w = hasW(p) && isFinite(pin(p.width)) && pin(p.width) > 0 ? pin(p.width) : p.kind === 'bmc' ? 1 : textAlongPx(p) / ((x1 - x0) / totL);
+    const w = hasW(p) && isFinite(pin(p.width)) && pin(p.width) > 0 ? pin(p.width) : p.kind === 'bmc' ? BMC_IN : textAlongPx(p) / ((x1 - x0) / totL);
     return { row: p.panel - 1, a: st, b: st + w };
   }).filter(Boolean);
   const shadedRows = new Set();
@@ -2100,13 +2101,13 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       return;
     }
     if (p.kind === 'bmc') {
-      // A BMC is 1" round. Drawn to scale when that is big enough to read, never smaller than 22 px; measured as 1".
-      const D = 1, rr = Math.min(r.h * 0.45, Math.max(11, (D * pxIn) / 2)), cx = X(p.s + D / 2), xa = cx - rr;
+      // A BMC is 2" round. Drawn to scale when that is big enough to read, never smaller than 22 px; measured as 2".
+      const D = BMC_IN, rr = Math.min(r.h * 0.45, Math.max(11, (D * pxIn) / 2)), cx = X(p.s + D / 2), xa = cx - rr;
       const b = bmcOf(p), big = rr >= 15;
       o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><g${rot(cx)}><circle cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" r="${rr.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" stroke="${INK}" stroke-width="1.2"/><circle cx="${cx.toFixed(1)}" cy="${m.toFixed(1)}" r="${(rr - 2).toFixed(1)}" fill="none" stroke="${INK}" stroke-width=".5"/>${big ? t(cx, m - 1, 'BMC', { size: 7.5, weight: 700 }) + t(cx, m + 7, `${b.v} ${b.tst === 'ECT' ? 'ECT' : 'LB'}`, { size: 6 }) : t(cx, m + 2.2, 'BMC', { size: 6, weight: 700 })}</g></g>`);
       selBox(xa, m - rr, rr * 2, rr * 2);
       p.xa = Math.min(xa, X(p.s)); p.xb = Math.max(cx + rr, X(p.s + D)); p.e = p.s + D;
-      // blue up / down distances to the panel's scores, worked out for a true 1" circle (the drawn circle may be bigger)
+      // blue up / down distances to the panel's scores, worked out for a true 2" circle (the drawn circle may be bigger)
       const rowIn = rows[p.panel - 1];
       if (!p.nodim && rowIn > 0) {
         const dy = Math.max(-0.5, Math.min(0.5, +p.dy || 0));
