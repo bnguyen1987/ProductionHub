@@ -764,6 +764,31 @@ function build(wrap, focusId) {
     const t = controls.target, cx = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, t.x)), cz = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, t.z)), cy = Math.max(-2, Math.min(8, t.y));
     if (cx !== t.x || cz !== t.z || cy !== t.y) { off.set(cx - t.x, cy - t.y, cz - t.z); t.add(off); camera.position.add(off); }
   }
+  // people: tap one to see who they are
+  const whoEl = document.createElement('div'); whoEl.className = 'floor-who'; whoEl.style.display = 'none'; wrap.append(whoEl);
+  three.cleanup.push(() => whoEl.remove());
+  let whoT = 0; const wp = new THREE.Vector3(), sph = new THREE.Sphere(), hitQ = new THREE.Vector3();
+  const roleOf = (p) => {
+    if (p.driver) return p.stays && SHIFT.gap ? 'Forklift driver · loading finished goods (works the break)' : p.stays ? 'Forklift driver · finished goods loader' : 'Forklift driver';
+    if (p.role) return p.role;
+    if (p.office) return 'Office staff';
+    let best = null, bd = 6; for (const m of machines.values()) { const d = Math.hypot(m.anchor.x - p.g.position.x, m.anchor.z - p.g.position.z); if (d < bd) { bd = d; best = m; } }
+    return best ? `Operator · ${best.name}` : 'Warehouse crew';
+  };
+  function pickPerson(e) {
+    const r = el.getBoundingClientRect();
+    ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ptr, camera);
+    let best = null, bd = Infinity;
+    for (const p of PEOPLE) { let v = true; for (let o = p.g; o; o = o.parent) if (!o.visible) { v = false; break; } if (!v) continue;
+      p.g.getWorldPosition(wp); wp.y += 0.9; sph.set(wp, 0.5); if (!ray.ray.intersectSphere(sph, hitQ)) continue;
+      const d = hitQ.distanceTo(ray.ray.origin); if (d < bd) { bd = d; best = p; } }
+    return best;
+  }
+  function showWho(p, e) {
+    const r = wrap.getBoundingClientRect(), now = p.gone ? '' : (SHIFT.mode === 'leave' && !p.office) || (OFFICE.mode === 'leave' && p.office) ? ' · heading home' : (SHIFT.mode === 'arrive' && !p.office) || (OFFICE.mode === 'arrive' && p.office) ? ' · just got in' : '';
+    whoEl.textContent = roleOf(p) + now; whoEl.style.left = (e.clientX - r.left) + 'px'; whoEl.style.top = (e.clientY - r.top) + 'px'; whoEl.style.display = '';
+    clearTimeout(whoT); whoT = setTimeout(() => (whoEl.style.display = 'none'), 4000);
+  }
   function pick(e) {
     const r = el.getBoundingClientRect();
     ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -791,6 +816,8 @@ function build(wrap, focusId) {
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
     if (moved > 6) return; // that was a drag
+    const w = pickPerson(e); if (w) { showWho(w, e); select(null); return; }
+    whoEl.style.display = 'none';
     const m = pick(e);
     select(m && m !== selected ? m : null);
   };
@@ -2966,6 +2993,7 @@ function buildPeople(scene, anims) {
       const green = (i + k) % 4 === 3;
       const p = person(scene, { skin: SKINS[(i + k) % SKINS.length], hat: (i + k) % 3 ? C.blue : 0xffffff, vest: green ? 0xc6e03a : C.amber, bald: green && !madeBald });
       if (green) madeBald = true; // one green-shirt walker goes without a hard hat
+      p.role = 'Material handler';
       crew.push(p.g);
       let s = (k * 0.5 + i * 0.13) * L;
       const tan = new THREE.Vector3();
@@ -3027,7 +3055,7 @@ function buildPeople(scene, anims) {
       });
     });
   // a worker sweeping the north aisle with a push broom, back and forth
-  { const p = person(scene, { skin: SKINS[4], hat: C.blue, vest: C.amber }); crew.push(p.g);
+  { const p = person(scene, { skin: SKINS[4], hat: C.blue, vest: C.amber }); crew.push(p.g); p.role = 'Utility · sweeping the aisles';
     const broom = new THREE.Group(); broom.position.set(0.35, 0.55, 0); p.up.add(broom);
     const hd = mesh(boxG(0.04, 1.7, 0.04), smat(0x8a6845), 0.55, -0.6, 0); hd.rotation.z = 0.9; broom.add(hd);
     broom.add(mesh(boxG(0.18, 0.1, 1.1), smat(0x1c1e21), 1.25, -1.48, 0)); broom.add(mesh(boxG(0.1, 0.08, 1.1), smat(0xd6a400), 1.25, -1.56, 0));
@@ -3044,7 +3072,7 @@ function buildPeople(scene, anims) {
   // pairs of workers stopped to talk: gesturing, nodding, shifting weight
   for (const [px, py] of [[712, 252], [690, 560]]) {
     [0, 1].forEach((k) => {
-      const p = person(scene, { skin: SKINS[(px + k) % SKINS.length], hat: k ? 0xffffff : C.blue, vest: k ? 0xc6e03a : C.amber }); crew.push(p.g);
+      const p = person(scene, { skin: SKINS[(px + k) % SKINS.length], hat: k ? 0xffffff : C.blue, vest: k ? 0xc6e03a : C.amber }); crew.push(p.g); p.role = k ? 'Lead · going over a job' : 'Warehouse crew · going over a job';
       p.g.position.set(X(px) + (k ? 0.65 : -0.65), 0, Z(py)); p.g.rotation.y = k ? Math.PI : 0;
       const ph = px * 0.1 + k * 2;
       anims.push((t) => {
@@ -3058,7 +3086,7 @@ function buildPeople(scene, anims) {
   }
   // QC inspector at the EMBA check table (turns a sample over, measures it, writes on the sheet); plate mounter at the mounting table
   for (const [px, py, rot, kind] of [[446, 356, Math.PI / 2, 'qc']]) {
-    const p = person(scene, { skin: SKINS[(px >> 3) % SKINS.length], hat: kind === 'qc' ? 0xffffff : C.blue, vest: kind === 'qc' ? 0xc6e03a : C.amber }); crew.push(p.g);
+    const p = person(scene, { skin: SKINS[(px >> 3) % SKINS.length], hat: kind === 'qc' ? 0xffffff : C.blue, vest: kind === 'qc' ? 0xc6e03a : C.amber }); if (kind === 'qc') p.role = 'QC inspector · EMBA check table'; crew.push(p.g);
     p.g.position.set(X(px), 0, Z(py)); p.g.rotation.y = rot;
     const ph = px * 0.05;
     anims.push((t) => { if (EMERG.mode) return; const u = (t * 0.12 + ph) % 1;
@@ -3067,7 +3095,7 @@ function buildPeople(scene, anims) {
       else { p.armR.rotation.z = 0.8; p.elR.rotation.z = 1.0 + Math.sin(t * 9) * 0.06; p.armL.rotation.z = 0.6; p.elL.rotation.z = 0.9; p.up.rotation.y = 0.25; } }); }
   // break room: a few people eating at the tables (fork to mouth, chatting, looking around)
   [[726, 105, 1], [726, 123, -1], [722, 141, 1], [732, 141, -1]].forEach(([a, b, side], i) => {
-    const p = person(scene, { skin: SKINS[(i + 2) % SKINS.length], hat: C.blue, vest: i % 2 ? 0xc6e03a : C.amber, bald: i === 2 });
+    const p = person(scene, { skin: SKINS[(i + 2) % SKINS.length], hat: C.blue, vest: i % 2 ? 0xc6e03a : C.amber, bald: i === 2 }); p.role = 'On break';
     crew.push(p.g);
     p.g.position.set(X(a) + (i % 2 ? 0.6 : -0.6), -0.27, Z(b) + side * 0.95); p.g.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
     p.legL.rotation.z = p.legR.rotation.z = 1.5; p.knL.rotation.z = p.knR.rotation.z = -1.5;
@@ -3102,7 +3130,7 @@ function buildPeople(scene, anims) {
   // a supervisor walking the floor between the machine lines with a tablet, stopping to look now and then
   { const pts = [[650, 360], [470, 360], [470, 470], [700, 470], [700, 590], [420, 590], [420, 360]].map(([a, b]) => V(a, b));
     const path = roundedPath([[650, 360], [470, 360], [470, 470], [700, 470], [700, 590], [420, 590], [420, 360]], 1.0, true), L = path.getLength();
-    const p = person(scene, { skin: SKINS[1], hat: 0xffffff, vest: 0xc6e03a });
+    const p = person(scene, { skin: SKINS[1], hat: 0xffffff, vest: 0xc6e03a }); p.role = 'Floor supervisor';
     crew.push(p.g);
     const tab = mesh(boxG(0.04, 0.32, 0.45), smat(0x1c1e21), 0.4, 0.55, -0.1); tab.rotation.z = 0.9; p.up.add(tab);
     tab.add(mesh(boxG(0.01, 0.28, 0.4), smat(0xffffff, { map: officeTex(2), emissive: 0xffffff, emissiveMap: officeTex(2), emissiveIntensity: 0.6 }), 0.025, 0, 0, false));
