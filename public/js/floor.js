@@ -2864,11 +2864,12 @@ function goHome(anims, scene, G, office) {
   anims.push((t, dt) => {                                         // runs after the normal routines: overrides the crew that is leaving
     const wm = clockNow(), inWin = G.win(wm);
     if (inWin && !G.off) begin(!G.win(wm - 20));                    // only walk out if the shift just ended; later on they are already gone
-    else if (!inWin && G.off && G.mode !== 'arrive') { if (G.win(wm - 20)) arrive(); else end(); } // watch them come in only at the start of the shift
+    else if (G.off && G.mode !== 'arrive' && !G.win(wm + 12) && (inWin || G.win(wm - 20))) arrive();   // they start coming in about 12 minutes before the shift, so it starts on time
+    else if (!inWin && G.off && G.mode !== 'arrive') end();                                              // (page opened well into the shift: they are already at work)
     if (!office && G.off && G.mode !== 'arrive') { const on = maintOn(wm); for (const p of PEOPLE) if (p.maint) { // maintenance techs: on the floor for their shift only
       if (on && p.gone) { back(p); const i = hidden.indexOf(p); if (i >= 0) hidden.splice(i, 1); }
       else if (!on && !p.gone && p.g.parent === scene) { p.gone = true; hidden.push(p); } } }
-    if (G.mode === 'arrive' && G.carsIn && list.every((it) => it.done)) end();
+    if (G.mode === 'arrive' && !inWin && G.carsIn && list.every((it) => it.done)) end();                // machines start at shift time, once everyone is in
     if (!G.off || EMERG.mode) { if (G.off) for (const it of list) if (!it.done) it.p.g.visible = false; return; }
     if (G.mode === 'arrive' && G.spots.some((sp) => sp.carIn)) for (const p of hidden) if (p.driver) p.gone = false;   // the first ones in take the forklifts
     for (const p of hidden) if (p.gone) p.g.visible = false;
