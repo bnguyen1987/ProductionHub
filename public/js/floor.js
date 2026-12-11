@@ -926,6 +926,8 @@ function buildPlant(scene, anims) {
     g.add(mesh(boxG(2.6, 0.012, 0.18), smat(C.yellow), cx, 0.05, zw + 2.35, false));
     g.add(mesh(boxG(0.08, 0.08, 1.3), smat(0x2a2d31), cx - DW / 2 - 0.4, 2.6, zw + 0.9, false)); g.add(mesh(cylG(0.14, 0.22, 12), smat(0xf2f2f0, { emissive: 0xfff2cc, emissiveIntensity: 0.4 }), cx - DW / 2 - 0.4, 2.5, zw + 1.55, false));
     for (const sx of [-1, 1]) g.add(mesh(cylG(0.16, 1.1, 14), smat(C.yellow, { roughness: 0.4 }), cx + sx * (DW / 2 + 0.25), 0.55, zw + 0.9));
+    g.add(mesh(boxG(0.5, 0.35, 0.3), smat(0x2a2d31, { metalness: 0.4 }), cx, DH + 0.85, zw - 0.4)); g.add(mesh(boxG(0.42, 0.02, 0.22), smat(0xfff6dd, { emissive: 0xfff2cc, emissiveIntensity: 0.9 }), cx, DH + 0.67, zw - 0.45, false)); // wall pack light
+    g.add(mesh(cylG(0.09, DOCK_WALL_H + 1.0, 10), smat(0x8e959e, { metalness: 0.5 }), cx + DW / 2 + 1.15, (DOCK_WALL_H - 1.0) / 2, zw - 0.35)); // downspout
     const st = { panel, open: OPEN_DOORS.includes(k) ? 1 : 0, target: OPEN_DOORS.includes(k) ? 1 : 0, red, grn };
     DOCKS.set(k, st);
   }
@@ -954,6 +956,40 @@ function buildPlant(scene, anims) {
 
 
   // fire extinguishers (red on the drawing), hung on the nearest wall or column with a sign above
+  const mountOn = (a, b, cols = true) => {
+      let best = null;
+      for (const [x1, y1, x2, y2, t] of WALLS) {
+        const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy || 1;
+        const u = Math.max(0.02, Math.min(0.98, ((a - x1) * dx + (b - y1) * dy) / L2));
+        const qx = x1 + u * dx, qy = y1 + u * dy, d = Math.hypot(a - qx, b - qy);
+        if (!best || d < best.d) { let nx = -dy, ny = dx; const n = Math.hypot(nx, ny) || 1; nx /= n; ny /= n; if ((a - qx) * nx + (b - qy) * ny < 0) { nx = -nx; ny = -ny; } best = { px: qx, py: qy, nx, ny, d, gap: (t / SC) / 2 + 0.6 }; }
+      }
+      if (cols) for (const [cx, cy] of COLS) { const d = Math.hypot(a - cx, b - cy) - 4; if (d < best.d) { const n = Math.hypot(a - cx, b - cy) || 1; best = { px: cx, py: cy, nx: (a - cx) / n, ny: (b - cy) / n, d, gap: 6.2 }; } }
+      const e = new THREE.Group(); e.position.set(X(best.px + best.nx * best.gap), 0, Z(best.py + best.ny * best.gap)); e.rotation.y = Math.atan2(best.nx, best.ny); g.add(e); return e; // +z points away from the wall
+    };
+  // wall fittings: fire alarm pulls, electrical panels, safety boards, eyewash, time clock, clocks
+  const wallItems = [
+    ['panel', 48, 250], ['panel', 48, 290], ['panel', 160, 85], ['panel', 640, 85], ['panel', 300, 690], ['panel', 900, 690], ['panel', 848, 200],
+    ['board', 700, 150], ['board', 600, 690], ['board', 48, 520], ['eyewash', 760, 150], ['eyewash', 48, 380], ['timeclock', 690, 150],
+    ['clock', 726, 86], ['clock', 1048, 300], ['clock', 1000, 95], ['speaker', 400, 690], ['speaker', 48, 450], ['speaker', 800, 86],
+  ];
+  const signTex = (k) => canvasTex('sign' + k, 256, (x, S) => {
+    x.fillStyle = ['#0b6e3a', '#ffffff', '#1d2a4f'][k]; x.fillRect(0, 0, S, S); x.textAlign = 'center';
+    if (k === 0) { x.fillStyle = '#ffffff'; x.font = 'bold 34px Arial'; x.fillText('SAFETY', S / 2, 60); x.fillText('FIRST', S / 2, 100); x.font = 'bold 22px Arial'; x.fillText('DAYS WITHOUT', S / 2, 160); x.fillText('A LOST-TIME INJURY', S / 2, 186); x.fillStyle = '#ffffff'; x.fillRect(70, 200, 116, 46); x.fillStyle = '#0b6e3a'; x.font = 'bold 40px Arial'; x.fillText('127', S / 2, 238); }
+    if (k === 1) { x.fillStyle = '#c0392b'; x.fillRect(0, 0, S, 50); x.fillStyle = '#ffffff'; x.font = 'bold 30px Arial'; x.fillText('DANGER', S / 2, 37); x.fillStyle = '#1c1e21'; x.font = 'bold 22px Arial'; ['HEARING AND EYE', 'PROTECTION', 'REQUIRED', 'IN THIS AREA'].forEach((t, i) => x.fillText(t, S / 2, 100 + i * 34)); }
+    if (k === 2) { x.fillStyle = '#ffffff'; x.font = 'bold 22px Arial'; x.fillText('PRODUCTION BOARD', S / 2, 34); x.fillStyle = '#e8eef8'; for (let i = 0; i < 6; i++) x.fillRect(16, 52 + i * 32, S - 32, 24); x.fillStyle = '#1d2a4f'; x.font = '15px Arial'; ['147  EMBA      RUN', '144  McKINLEY  SETUP', '126  JUMBO     RUN', '132  SHANGHAI  RUN', '137  MARUMATSU RUN', '130  ISOWA     DOWN'].forEach((t, i) => { x.textAlign = 'left'; x.fillText(t, 24, 69 + i * 32); }); }
+  });
+  wallItems.forEach(([kind, a, b], i) => {
+    const e = mountOn(a, b, false);
+    if (kind === 'panel') { e.add(mesh(boxG(0.9, 1.3, 0.2), smat(0xb9bec6, { metalness: 0.4, roughness: 0.5 }), 0, 1.5, 0.1)); e.add(mesh(boxG(0.02, 1.2, 0.01), smat(0x4a505b), 0, 1.5, 0.21, false)); e.add(mesh(boxG(0.25, 0.25, 0.01), smat(C.yellow), 0, 1.9, 0.21, false)); e.add(mesh(boxG(0.1, 2.0, 0.1), smat(0x8e959e, { metalness: 0.6 }), 0.3, 2.5, 0.05)); } // panel + conduit up
+    if (kind === 'board') { e.add(mesh(boxG(1.4, 1.4, 0.05), smat(0xffffff, { map: signTex(i % 3), roughness: 0.6 }), 0, 1.7, 0.03)); }
+    if (kind === 'eyewash') { e.add(mesh(boxG(0.6, 0.6, 0.05), smat(0x2fae6a), 0, 2.0, 0.03)); e.add(mesh(cylG(0.04, 1.2, 8), smat(C.yellow), 0, 0.6, 0.25)); e.add(mesh(cylG(0.22, 0.08, 16), smat(C.yellow), 0, 1.25, 0.3)); }
+    if (kind === 'timeclock') { e.add(mesh(boxG(0.45, 0.55, 0.2), smat(0x2a2d31), 0, 1.5, 0.1)); e.add(mesh(boxG(0.3, 0.12, 0.01), smat(0x37d67a, { emissive: 0x37d67a, emissiveIntensity: 0.7 }), 0, 1.65, 0.21, false)); e.add(mesh(boxG(1.2, 0.9, 0.08), smat(0x8a6845), 0.9, 1.5, 0.04)); for (let k = 0; k < 24; k++) e.add(mesh(boxG(0.08, 0.13, 0.01), smat(0xf2f2f0), 0.45 + (k % 8) * 0.12, 1.2 + Math.floor(k / 8) * 0.25, 0.09, false)); } // time clock + badge rack
+    if (kind === 'clock') { const c0 = mesh(cylG(0.25, 0.05, 24), smat(0xffffff), 0, 2.0, 0.03); c0.rotation.x = Math.PI / 2; e.add(c0); const rim = mesh(cylG(0.27, 0.04, 24), smat(0x1c1e21), 0, 2.0, 0.02); rim.rotation.x = Math.PI / 2; e.add(rim); e.add(mesh(boxG(0.03, 0.17, 0.01), smat(0x1c1e21), 0, 2.07, 0.06, false)); const hh = mesh(boxG(0.03, 0.12, 0.01), smat(0x1c1e21), 0.04, 1.98, 0.06, false); hh.rotation.z = -2; e.add(hh); }
+    if (kind === 'speaker') { e.add(mesh(cylG(0.2, 0.3, 14), smat(0x9aa1aa), 0, 2.0, 0.2).rotateX(Math.PI / 2 - 0.4)); }
+  });
+  // exit signs over the doors (green, lit) and an alarm strobe
+  for (const [a, b] of DOORS) { const e = mountOn(a, b, false); e.position.y = 0; e.add(mesh(boxG(0.65, 0.25, 0.08), smat(0x0f9d58, { emissive: 0x0f9d58, emissiveIntensity: 0.8 }), 0, 2.25, 0.05, false)); e.add(mesh(boxG(0.18, 0.12, 0.08), smat(0xf2f2f0, { emissive: 0xffffff, emissiveIntensity: 0.3 }), 0.5, 2.25, 0.05, false)); }
   [[180, 92], [295, 113], [510, 113], [322, 180], [667, 180], [768, 90], [715, 90], [48, 172], [155, 320], [495, 330], [808, 330], [320, 463], [680, 453], [320, 568], [495, 568], [805, 568], [48, 610], [665, 682], [960, 262], [990, 370], [1070, 460], [998, 222], [1068, 540]]
     .forEach(([a, b]) => {
       let best = null; // { px, py, nx, ny, d, gap }
@@ -973,6 +1009,7 @@ function buildPlant(scene, anims) {
       e.add(mesh(cylG(0.2, 0.75, 10), smat(C.red), 0, 0.98, 0));                               // extinguisher, off the floor
       e.add(mesh(cylG(0.08, 0.16, 8), smat(C.line), 0, 1.43, 0, false));
       e.add(mesh(rbox(0.5, 0.7, 0.05, 0.02), smat(C.red), 0, 2.1, -0.2, false));               // sign on the wall
+      e.add(mesh(boxG(0.22, 0.3, 0.1), smat(C.red), 0.45, 1.25, -0.2, false)); e.add(mesh(boxG(0.1, 0.06, 0.04), smat(0xffffff), 0.45, 1.25, -0.14, false)); // fire alarm pull station
     });
   bake(g);
 }
@@ -1320,6 +1357,34 @@ function buildMachines(scene, anims, machines, pickables) {
       if (i === 0 && ctx.brand) ctx.plate(ctx.brand.toUpperCase(), `#${ctx.id}`, cur + (flow * len) / 2, 0.95, zc - W / 2 - 0.02, -1, ctx.g, Math.min(1.9, len * 0.8));
       cur += flow * len;
     });
+    // drive side: electrical cabinets by the feed end, overhead cable tray along the machine with cables dropping to each unit,
+    // compressed-air line with drops
+    const zc2 = zc + W / 2 + 1.5, feedX = flow > 0 ? X(x0) : X(x1);
+    for (let k = 0; k < 3; k++) {
+      const cx = feedX + flow * (0.7 + k * 0.95);
+      ctx.pb(0.9, 2.3, 0.55, 0xc9ced6, cx, 0, zc2, ctx.g);
+      ctx.pb(0.02, 2.1, 0.01, 0x4a505b, cx, 0.1, zc2 - 0.28, ctx.g);                       // door seam
+      ctx.pb(0.05, 0.25, 0.05, 0x2a2d31, cx + 0.3, 1.1, zc2 - 0.29, ctx.g);                 // handle
+      ctx.pb(0.3, 0.3, 0.01, C.yellow, cx, 1.6, zc2 - 0.285, ctx.g);                        // arc-flash warning
+      ctx.pb(0.5, 0.12, 0.01, 0x4a505b, cx, 0.3, zc2 - 0.285, ctx.g);                       // vent
+      const sw = ctx.pb(0.06, 0.18, 0.08, k === 0 ? C.red : 0x2a2d31, cx - 0.3, 1.3, zc2 - 0.32, ctx.g); sw.castShadow = false; // disconnect handle
+    }
+    const xa = Math.min(X(x0), X(x1)) + 0.3, xb = Math.max(X(x0), X(x1)) - 0.3, ty = 4.2, tz = zc + W / 2 + 1.05;
+    for (let x = xa; x <= xb + 0.01; x += (xb - xa) / Math.max(1, Math.round((xb - xa) / 3.5))) {
+      ctx.pb(0.1, ty, 0.1, 0x7c838c, x, 0, tz + 0.3, ctx.g);                               // tray post
+      ctx.pb(0.08, 0.08, 0.7, 0x7c838c, x, ty - 0.1, tz, ctx.g);
+    }
+    ctx.pb(xb - xa, 0.05, 0.5, 0x9aa1aa, (xa + xb) / 2, ty, tz, ctx.g);                     // cable tray
+    for (const s of [-1, 1]) ctx.pb(xb - xa, 0.12, 0.03, 0x9aa1aa, (xa + xb) / 2, ty, tz + s * 0.25, ctx.g);
+    for (let k = 0; k < 4; k++) ctx.pb(xb - xa, 0.07, 0.07, [0x1c1e21, 0x2f5597, 0x1c1e21, 0xd6a400][k], (xa + xb) / 2, ty + 0.05, tz - 0.15 + k * 0.1, ctx.g); // cables
+    ctx.pb(xb - xa, 0.07, 0.07, 0x2b6cd1, (xa + xb) / 2, ty - 0.6, tz + 0.3, ctx.g);          // air line (blue)
+    let ux = flow > 0 ? X(x0) : X(x1);
+    units.forEach((u) => { const len = (u.len / total) * L, cx = ux + (flow * len) / 2; ux += flow * len;
+      ctx.tube([[cx, ty, tz], [cx, ty - 0.6, tz - 0.1], [cx, 3.0, zc + W / 2 - 0.1]], 0.05, 0x1c1e21, ctx.g);   // cable drop into the unit
+      ctx.tube([[cx + 0.3, ty - 0.6, tz + 0.3], [cx + 0.3, 2.2, tz + 0.2], [cx + 0.3, 1.6, zc + W / 2 + 0.2]], 0.03, 0x2b6cd1, ctx.g); // air drop
+      ctx.pb(0.18, 0.25, 0.12, 0x5d636b, cx + 0.3, 1.45, zc + W / 2 + 0.25, ctx.g);         // filter / regulator
+      ctx.chrome(0.06, 0.02, cx + 0.3, 1.62, zc + W / 2 + 0.32, ctx.g).rotation.x = Math.PI / 2;
+    });
     // painted floor line around the machine, and a striped keep-clear patch at the feed end
     ctx.outline(X(x0) - 0.6, X(x1) + 0.6, zc - W / 2 - 0.75, zc + W / 2 + 0.75);
     ctx.hazard(1.1, W + 1.2, flow > 0 ? X(x0) - 1.25 : X(x1) + 1.25, zc);
@@ -1374,6 +1439,9 @@ function buildMachines(scene, anims, machines, pickables) {
         ctx.pb(fl * 0.96, 0.08, 0.1, DARK, 0, h - 0.04, s * (W / 2 - 0.18), g);   // frame cap
       }
       for (const s of [-1, 1]) ctx.pb(0.08, 0.08, W - 0.7, C.yellow, s * fl * 0.43, h - 0.3, 0, g); // safety bars across the top
+      for (const s of [-1, 1]) for (let b = 0; b < 6; b++) for (const yy of [0.25, h - 0.35]) { const bo = ctx.cyl(0.04, 0.05, 0x4a505b, -fl * 0.42 + b * fl * 0.168, yy, s * (W / 2 + 0.005), 6, g); bo.rotation.x = Math.PI / 2; bo.castShadow = false; } // frame bolts
+      for (const s of [-1, 1]) { ctx.pb(0.22, 0.2, 0.01, C.yellow, fl * 0.32, h * 0.78, s * (W / 2 + 0.01), g); ctx.pb(0.06, 0.1, 0.012, 0x1c1e21, fl * 0.32, h * 0.8, s * (W / 2 + 0.012), g); } // pinch-point labels
+      for (let k = 0; k < 2; k++) { const gx = -fl * 0.15 + k * 0.32, gy = h * 0.5; const gd = ctx.cyl(0.11, 0.04, 0xf4f5f2, gx, gy, sideZ + 0.32, 16, g); gd.rotation.x = Math.PI / 2; const rim = ctx.cyl(0.125, 0.03, 0x2a2d31, gx, gy, sideZ + 0.31, 16, g); rim.rotation.x = Math.PI / 2; const nd = ctx.pb(0.015, 0.09, 0.01, C.red, gx, gy - 0.02, sideZ + 0.345, g); nd.rotation.z = -0.6 - k; } // gauges
       // operator side: door with a window, handle, buttons; the drive side: gear box and motor
       ctx.glass(len * 0.24, h * 0.32, 0.04, -len * 0.2, h * 0.36, -sideZ - 0.03, g);
       ctx.pb(0.06, 0.5, 0.08, DARK, -len * 0.05, h * 0.4, -sideZ - 0.06, g);
@@ -1519,10 +1587,15 @@ function buildMachines(scene, anims, machines, pickables) {
     for (let i = 0; i < n; i++) {
       const a = path.getPointAt(i / n), b = path.getPointAt((i + 1) / n);
       const len = a.distanceTo(b) + 0.06, ang = -Math.atan2(b.z - a.z, b.x - a.x);
-      const piece = mesh(rbox(len, h, W, 0.06), ctx.m(color), (a.x + b.x) / 2, h / 2, (a.z + b.z) / 2);
-      piece.rotation.y = ang; ctx.g.add(piece);
-      const top = stripPlane(len, W * 0.86, stripes(), 0.42); top.position.set(0, h / 2 + 0.01, 0); top.receiveShadow = true; piece.add(top);
-      for (const s2 of [-1, 1]) { const rl = mesh(boxG(len, 0.12, 0.08), ctx.m(0xc3c9d3), 0, h / 2 + 0.08, s2 * (W / 2 - 0.02), false); piece.add(rl); } // side rails
+      // open steel bed: two side channels with the rollers between, on legs with cross braces
+      const piece = new THREE.Group(); piece.position.set((a.x + b.x) / 2, h, (a.z + b.z) / 2); piece.rotation.y = ang; ctx.g.add(piece);
+      for (const s2 of [-1, 1]) piece.add(mesh(boxG(len, 0.26, 0.08), ctx.m(color), 0, -0.13, s2 * (W / 2 - 0.04)));
+      piece.add(mesh(boxG(len, 0.04, W * 0.9), ctx.m(0x2a2d31), 0, -0.22, 0, false));
+      const top = stripPlane(len, W * 0.86, stripes(), 0.42); top.position.set(0, 0.01, 0); top.receiveShadow = true; piece.add(top);
+      for (const s2 of [-1, 1]) { const rl = mesh(boxG(len, 0.12, 0.08), ctx.m(0xc3c9d3), 0, 0.08, s2 * (W / 2 - 0.02), false); piece.add(rl); } // side rails
+      if (i % 2 === 0) { for (const s2 of [-1, 1]) { piece.add(mesh(boxG(0.1, h - 0.26, 0.1), ctx.m(color), 0, -0.26 - (h - 0.26) / 2, s2 * (W / 2 - 0.08))); piece.add(mesh(boxG(0.22, 0.03, 0.22), ctx.m(0x7c838c), 0, -h + 0.015, s2 * (W / 2 - 0.08), false)); }
+        piece.add(mesh(boxG(0.06, 0.06, W - 0.2), ctx.m(color), 0, -h + 0.25, 0, false)); }
+      if (i === 0) { piece.add(mesh(boxG(0.5, 0.45, 0.4), ctx.m(0x2f5597), 0, -0.55, W / 2 + 0.2)); piece.add(mesh(cylG(0.16, 0.4, 14), ctx.m(0x5d636b), 0.35, -0.55, W / 2 + 0.2).rotateZ(Math.PI / 2)); } // drive motor + gearbox
     }
     if (!items) return;
     const k = Math.max(1, Math.floor(L / 4.5));
@@ -2449,6 +2522,40 @@ function buildTrucks(scene, anims) {
       if (u >= 1) { si++; s = 0; if (si >= segs.length) plan(); }
     });
   });
+  // ---- site details: light poles, wheel stops, accessible spot, hydrant, fence, trash bins ----
+  { const ext = new THREE.Group(); scene.add(ext);
+    const conc = smat(0xc9c5bc, { map: concreteTex(), roughness: 0.9 }), pole = smat(0x5d636b, { metalness: 0.6, roughness: 0.4 });
+    const lamp = smat(0xfff6dd, { emissive: 0xfff2cc, emissiveIntensity: 0.9 });
+    const lightPole = (x, z, arms = 2) => {
+      ext.add(mesh(cylG(0.35, 0.8, 16), conc, x, -0.27 + 0.4, z));
+      ext.add(mesh(cylG(0.1, 8.5, 10), pole, x, -0.27 + 0.8 + 4.25, z));
+      for (let k = 0; k < arms; k++) { const s2 = k ? -1 : 1; ext.add(mesh(boxG(1.4, 0.08, 0.08), pole, x + s2 * 0.7, 8.95, z)); ext.add(mesh(boxG(0.8, 0.2, 0.5), smat(0x2a2d31, { metalness: 0.4 }), x + s2 * 1.5, 8.85, z)); ext.add(mesh(boxG(0.7, 0.02, 0.42), lamp, x + s2 * 1.5, 8.74, z, false)); }
+    };
+    for (let i = 0; i <= NS; i += 3) lightPole(PX0 + i * SPOT, aisle, 2);
+    for (let i = 2; i < NNS; i += 6) lightPole(NPX0 + i * SPOT, nRow - 2.9, 1);
+    for (const x of [X(150), X(420)]) lightPole(x, YARD.far - 5, 2);
+    // wheel stops in every parking spot
+    for (const [zc, n, dir] of [[rowA, NS, 1], [rowB, NS - 1, 1]]) for (let i = 0; i < n; i++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, PX0 + (i + 0.5) * SPOT, -0.2, zc + dir * 1.95));
+    for (let i = 0; i < NNS; i++) ext.add(mesh(boxG(1.6, 0.14, 0.22), conc, NPX0 + (i + 0.5) * SPOT, -0.2, nRow - 1.95));
+    // accessible spot next to the walkway: blue paint and the sign
+    { const ax = PX0 + 0.5 * SPOT; const p = new THREE.Mesh(new THREE.PlaneGeometry(SPOT - 0.3, 4.4), smat(0x1f5fbf)); p.rotation.x = -Math.PI / 2; p.position.set(ax, -0.255, rowA); ext.add(p);
+      const c = new THREE.Mesh(new THREE.CircleGeometry(0.7, 24), smat(0xffffff)); c.rotation.x = -Math.PI / 2; c.position.set(ax, -0.25, rowA); ext.add(c);
+      ext.add(mesh(cylG(0.05, 2.6, 8), pole, ax, -0.27 + 1.3, rowA + 2.5)); ext.add(mesh(boxG(0.6, 0.6, 0.04), smat(0x1f5fbf), ax, 2.2, rowA + 2.5)); }
+    // fire hydrant on the grass by the street; trash and recycle bins by the entrance
+    { const hx = ROAD_X - 6.2, hz = Z(420), red = smat(0xc8302e, { roughness: 0.4, metalness: 0.2 });
+      ext.add(mesh(cylG(0.25, 0.9, 16), red, hx, -0.27 + 0.45, hz)); ext.add(mesh(new THREE.SphereGeometry(0.27, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), red, hx, 0.63 - 0.27 + 0.02, hz));
+      for (const r of [0, Math.PI / 2, Math.PI]) { const n = mesh(cylG(0.09, 0.2, 10), red, hx + Math.cos(r) * 0.3, 0.6 - 0.27, hz + Math.sin(r) * 0.3); n.rotation.z = Math.PI / 2; n.rotation.y = -r; ext.add(n); } }
+    for (const [k, col] of [[0, 0x2a2d31], [1, 0x1f5fbf]]) ext.add(mesh(cylG(0.4, 1.1, 16), smat(col, { roughness: 0.6 }), X(1090) + k * 1.0, -0.27 + 0.55, Z(70)));
+    // chain-link fence along the north edge of the lot
+    { const ft = canvasTex('fence', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#a7adb5'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, 0); x.lineTo(S, S); x.moveTo(S, 0); x.lineTo(0, S); x.stroke(); }, true);
+      const fm = new THREE.MeshStandardMaterial({ map: ft, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 });
+      const fx0 = X(-110), fx1 = ROAD_X - 5.5, fz = Z(-250) + 0.6, fh = 2.6;
+      const fg = worldUV(new THREE.PlaneGeometry(fx1 - fx0, fh), 0.5); const fence = new THREE.Mesh(fg, fm); fence.position.set((fx0 + fx1) / 2, -0.27 + fh / 2, fz); ext.add(fence);
+      for (let x = fx0; x <= fx1; x += 3) ext.add(mesh(cylG(0.05, fh + 0.1, 8), pole, x, -0.27 + fh / 2, fz));
+      ext.add(mesh(boxG(fx1 - fx0, 0.06, 0.06), pole, (fx0 + fx1) / 2, -0.27 + fh, fz)); }
+    // storm drains in the yard
+    for (const x of [X(200), X(400), X(600)]) ext.add(mesh(boxG(1.0, 0.02, 0.7), smat(0x2a2d31, { metalness: 0.6 }), x, -0.265, YARD.far - 2));
+    bake(ext); }
   // street traffic: cars drive both ways on the side road, slow down and stop behind a truck
   { const SB = ROAD_X - 2.2, NB = ROAD_X + 2.2, zN = rz0 + 1, zS = rz1 - 1, cols = [0xf2f2f0, 0x1a1c20, 0x8e1c1f, 0xa9aeb5, 0x1f3354, 0x5d636b];
     const cars = [];
