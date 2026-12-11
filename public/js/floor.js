@@ -1322,8 +1322,10 @@ function buildPlant(scene, anims) {
       const h = 1.6 + ((i * 7) % 4) * 0.12;
       r.add(mesh(boxG(0.025, h, Dd * 0.8), plateMats[i % 4], x, 2.58 - h, 0, false));
     }
+    return r;
   };
-  platePlateRack(305, 213, 355, 245); platePlateRack(375, 213, 425, 245); platePlateRack(452, 213, 500, 245); platePlateRack(508, 213, 556, 245); // print plate racks
+  // print plate racks, turned to run north–south (six of them in the row)
+  for (const cx of [300, 340, 380, 420, 460, 500]) { const r = platePlateRack(cx - 25, 213, cx + 25, 245); r.rotation.y = Math.PI / 2; r.position.z = Z(229); }
   plateRack(538, 574, 655, 588); // ink rack
 
   // dock doors 12 → 1: 3.0 wide × 3.4 tall roll-up doors (a 9' × 10' door for an 8.5' wide trailer), with dock seals, bumpers,
