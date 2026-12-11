@@ -3779,6 +3779,7 @@ function buildTrucks(scene, anims) {
   // pallet yard on the west side: stacks of empty pallets (roll-up door left clear)
   for (const px of [-82, -59, -36, -13, 10]) for (let py = 445; py <= 693; py += 22) {
     if ((px < -36 && py < 555) || (px > -36 && py > 605)) continue;  // extra rows fill the back (south-west) corner; the lane to the roll-up door stays clear
+    if ((px === -36 && py < 660) || (px === -59 && py < 610)) continue; // a clear aisle between the stacks along the wall and the outer rows
     const n = 5 + ((px * 7 + py * 3) % 9 + 9) % 9; // 5–13 pallets high
     for (let k = 0; k < n; k++) pallet(yard, X(px) + ((k * 13) % 3 - 1) * 0.03, -0.28 + k * 0.205, Z(py), k);
   }
