@@ -1000,13 +1000,13 @@ function buildPlant(scene, anims) {
   wall(737, 77, 737, -100, 2.6, 0.5);
   g.add(mesh(boxG(0.5, 0.4, (77 + 100) * SC), smat(0xbdb8ae, { map: concreteTex() }), X(737), -0.2, Z((77 - 100) / 2))); // footing to the ground
   // offices: the east wall is one big window (floor-to-roof glass curtain wall with aluminum mullions)
-  { WALLS.push([1078, 95, 1078, 452, 0.5]);
-    const x = X(1078), z0 = Z(95), z1 = Z(452), L = z1 - z0, al = smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 });
+  { WALLS.push([1078, 95, 1078, 318, 0.5]); // stops at the Design room (no windows)
+    const x = X(1078), z0 = Z(95), z1 = Z(318), L = z1 - z0, al = smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 });
     const gl = new THREE.MeshStandardMaterial({ color: 0x8fb4c8, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.32, depthWrite: false, userData: { keep: true } });
     const pane = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.2, L), gl); pane.position.set(x, 1.1, (z0 + z1) / 2); g.add(pane);
     const n = Math.round(L / 1.6); for (let i = 0; i <= n; i++) g.add(mesh(boxG(0.14, 2.2, 0.08), al, x, 1.1, z0 + (i * L) / n, false));
     for (const y of [0.05, 2.17]) g.add(mesh(boxG(0.16, 0.1, L), al, x, y, (z0 + z1) / 2, false)); }
-  wall(1078, 452, 1078, 698); wall(1078, 698, 35, 698);
+  wall(1078, 318, 1078, 698); wall(1078, 698, 35, 698);
   // west wall with two roll-up doors (closed)
   { const ROLL = [[650, 26], [215, 26]]; let y = 698;
     for (const [cy, hw] of ROLL) {
@@ -1606,8 +1606,8 @@ function buildPlant(scene, anims) {
     band(N, X(35), Z(78), X(1078), Z(78), DOCK_WALL_H);
     band(Wt, X(35), Z(78), X(35), Z(698), 2.15);
     band(S2, X(35), Z(698), X(1078), Z(698), 2.15);
-    band(E, X(1078), Z(78), X(1078), Z(95), 2.45); band(E, X(1078), Z(452), X(1078), Z(698), 2.45);
-    { const x = X(1078), z0 = Z(95), z1 = Z(452), L = z1 - z0, y0 = 2.2, h = TOP - y0, al = smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 }); // the glass carries on up to the roof line
+    band(E, X(1078), Z(78), X(1078), Z(95), 2.45); band(E, X(1078), Z(318), X(1078), Z(698), 2.45);
+    { const x = X(1078), z0 = Z(95), z1 = Z(318), L = z1 - z0, y0 = 2.2, h = TOP - y0, al = smat(0xb9bec6, { metalness: 0.7, roughness: 0.3 }); // the glass carries on up to the roof line
       const gl = new THREE.MeshStandardMaterial({ color: 0x8fb4c8, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.32, depthWrite: false, userData: { keep: true } });
       const pane = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, L), gl); pane.position.set(x, y0 + h / 2, (z0 + z1) / 2); E.add(pane);
       const n = Math.round(L / 1.6); for (let i = 0; i <= n; i++) E.add(mesh(boxG(0.14, h, 0.08), al, x, y0 + h / 2, z0 + (i * L) / n, false));
