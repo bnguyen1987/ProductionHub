@@ -3,6 +3,7 @@
 // 10 px on the drawing = 1 unit (about 0.7 m). The drawing's x runs west→east, y runs north→south.
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/OrbitControls.js';
+import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
 import { $, $$, esc, api } from './common.js';
 import { LIST, rowsOf, printSpecs } from './specs.js';
 
@@ -48,6 +49,11 @@ function cylG(r, h, seg = 14) {
   if (!gcache.has(key)) gcache.set(key, new THREE.CylinderGeometry(r, r, h, seg));
   return gcache.get(key);
 }
+function boxG(w, h, d) { // plain box (cheap: for small parts)
+  const key = `b${w.toFixed(3)}|${h.toFixed(3)}|${d.toFixed(3)}`;
+  if (!gcache.has(key)) gcache.set(key, new THREE.BoxGeometry(w, h, d));
+  return gcache.get(key);
+}
 const mcache = new Map();
 function smat(color, extra = {}) { // shared (scenery) material
   const key = color + JSON.stringify(extra);
@@ -80,6 +86,30 @@ function belt() {
   x.fillStyle = '#5c6370'; for (let i = 0; i < 64; i += 8) x.fillRect(i, 0, 2, 8);
   beltTex = new THREE.CanvasTexture(c); beltTex.wrapS = beltTex.wrapT = THREE.RepeatWrapping; beltTex.colorSpace = THREE.SRGBColorSpace;
   return beltTex;
+}
+// operator screen (HMI): dark blue with a few bars and numbers
+let hmiTex = null;
+function hmi() {
+  if (hmiTex) return hmiTex;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 80;
+  const x = c.getContext('2d');
+  x.fillStyle = '#10204a'; x.fillRect(0, 0, 128, 80);
+  x.fillStyle = '#2b45d6'; x.fillRect(0, 0, 128, 12);
+  x.fillStyle = '#e8eefc'; x.font = 'bold 9px sans-serif'; x.fillText('RUN  12,480 / hr', 6, 9);
+  [['#2fc28a', 70], ['#f4a522', 46], ['#6f82ea', 88]].forEach(([col, w], i) => { x.fillStyle = '#22325f'; x.fillRect(8, 22 + i * 16, 112, 9); x.fillStyle = col; x.fillRect(8, 22 + i * 16, w, 9); });
+  x.fillStyle = '#e0383a'; x.fillRect(100, 66, 20, 9); x.fillStyle = '#2fc28a'; x.fillRect(74, 66, 20, 9);
+  hmiTex = new THREE.CanvasTexture(c); hmiTex.colorSpace = THREE.SRGBColorSpace;
+  return hmiTex;
+}
+// hazard stripes (yellow / black) for the floor at feed ends and on guards
+let hazTex = null;
+function hazard() {
+  if (hazTex) return hazTex;
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const x = c.getContext('2d'); x.fillStyle = '#ffc93c'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#2e333d';
+  for (let i = -32; i < 64; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 8, 0); x.lineTo(i + 8 - 32, 32); x.lineTo(i - 32, 32); x.fill(); }
+  hazTex = new THREE.CanvasTexture(c); hazTex.wrapS = hazTex.wrapT = THREE.RepeatWrapping; hazTex.colorSpace = THREE.SRGBColorSpace;
+  return hazTex;
 }
 const D = (o) => { o.userData.dyn = true; return o; }; // marks a part that moves (never merged)
 // Bake every still mesh under `root` into as few meshes as possible (one draw call per material group).
@@ -222,10 +252,11 @@ export function destroy() {
     if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); }); }
     if (o.geometry && !gcacheHas(o.geometry)) o.geometry.dispose();
   });
+  if (three.scene.environment) three.scene.environment.dispose();
   three.renderer.dispose();
   three.renderer.domElement.remove();
   three = null;
-  mcache.clear(); stripMats.clear(); stripeTex = null; beltTex = null;
+  mcache.clear(); stripMats.clear(); stripeTex = null; beltTex = null; hmiTex = null; hazTex = null;
 }
 const gcacheHas = (g) => { for (const v of gcache.values()) if (v === g) return true; return false; };
 
@@ -238,7 +269,7 @@ function build(wrap, focusId) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.98;
   wrap.prepend(renderer.domElement);
   renderer.domElement.classList.add('floor-canvas');
 
@@ -246,12 +277,15 @@ function build(wrap, focusId) {
   scene.background = new THREE.Color(C.bg);
   scene.fog = new THREE.Fog(C.bg, 220, 420);
 
-  // soft light: sky fill + one sun with soft shadows
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d2e3, 1.15));
+  // soft light: a studio-room reflection map (gives metal and glass something to reflect), sky fill + one sun with soft shadows
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRT = pmrem.fromScene(new RoomEnvironment(renderer), 0.04);
+  scene.environment = envRT.texture; pmrem.dispose();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d2e3, 0.85));
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
   sun.position.set(-38, 70, 46);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const big = wrap.clientWidth > 900 && devicePixelRatio <= 2; sun.shadow.mapSize.set(big ? 4096 : 2048, big ? 4096 : 2048); // sharper shadows on bigger screens
   Object.assign(sun.shadow.camera, { left: -64, right: 80, top: 58, bottom: -58, near: 10, far: 220 });
   sun.shadow.radius = 4; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
   scene.add(sun);
@@ -275,6 +309,8 @@ function build(wrap, focusId) {
   buildTrucks(scene, anims);
   buildLandscape(scene, anims);
 
+  // the reflection map lights everything a little; keep painted parts mostly lit by the sun (colors stay rich), metal reflects fully
+  scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if ('envMapIntensity' in m) m.envMapIntensity = m.metalness > 0.5 ? 1 : m.transparent ? 0.9 : 0.35; }); });
   three = { renderer, scene, camera, controls, raf: 0, ro: null, cleanup: [], machines };
   three.anims = anims; three.fleet = fleet;
   if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; } // for testing only
@@ -734,20 +770,89 @@ function buildMachines(scene, anims, machines, pickables) {
   hx.fillStyle = grd; hx.fillRect(0, 0, 128, 128);
   const haloTex = new THREE.CanvasTexture(hc);
 
-  function machine(id, name, type, fn, labelAt) {
+  // machine paint: most machines are white with blue trim; the Marumatsu die cutters are green
+  const THEME = { body: C.body, body2: C.body2, accent: C.blue, accent2: C.blueSoft };
+  const GREEN = { body: 0xd6e7d4, body2: 0xb7d1b8, accent: 0x2e7d4f, accent2: 0x5c9f6e };
+  const INKS = [0x1f4fbf, 0xd0312d, 0x23262d, 0x1f8f4e];
+  const STEEL = 0xc3c9d3, DARK = 0x4a505b;
+  const glassM = smat(0x9fc3e8, { transparent: true, opacity: 0.42, roughness: 0.08, metalness: 0.2 });
+  const chromeM = smat(0xd9dee6, { roughness: 0.25, metalness: 0.75 });
+
+  function machine(id, name, type, fn) {
     const group = new THREE.Group(); scene.add(group);
     const mats = [];
     const mm = new Map();
     const ctx = {
-      g: group, anims,
+      g: group, anims, id, name, th: THEME, ink: 0,
+      brand: (name.match(/EMBA|McKinley|Marumatsu|Isowa|Shanghai|Jumbo/i) || [''])[0],
       m(color, extra) { const k = color + JSON.stringify(extra || {}); if (!mm.has(k)) { const m = new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.06, ...(extra || {}) }); mm.set(k, m); mats.push(m); } return mm.get(k); },
       box(w, h, d, color, x, y, z, r = 0.14, parent = group) { const o = mesh(rbox(w, h, d, r), this.m(color), x, y + h / 2, z); parent.add(o); return o; },
       cyl(rad, h, color, x, y, z, seg = 14, parent = group) { const o = mesh(cylG(rad, h, seg), this.m(color), x, y, z); parent.add(o); return o; },
+      // plain box (bottom at y): small parts
+      pb(w, h, d, color, x, y, z, parent = group) { const o = mesh(boxG(w, h, d), this.m(color), x, y + h / 2, z); o.castShadow = h > 0.35 || w > 0.8 || d > 0.8; parent.add(o); return o; },
+      glass(w, h, d, x, y, z, parent = group) { const o = mesh(boxG(w, h, d), glassM, x, y + h / 2, z, false); parent.add(o); return o; },
+      chrome(rad, h, x, y, z, parent = group, seg = 12) { const o = mesh(cylG(rad, h, seg), chromeM, x, y, z, false); parent.add(o); return o; },
+      tube(pts, r, color, parent = group) {
+        const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
+        const o = mesh(new THREE.TubeGeometry(curve, 10, r, 6), this.m(color), 0, 0, 0, false); parent.add(o); return o;
+      },
+      // operator screen on the side of a unit; side = -1 (north face) or +1 (south face)
+      screen(x, y, z, side, parent = group, w = 0.9) {
+        this.pb(w + 0.12, w * 0.68, 0.12, DARK, x, y, z, parent);
+        const sc = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.56), smat(0xffffff, { map: hmi(), emissive: 0xffffff, emissiveMap: hmi(), emissiveIntensity: 0.55 }));
+        sc.position.set(x, y + w * 0.34, z + side * 0.065); if (side < 0) sc.rotation.y = Math.PI; parent.add(sc);
+      },
+      // emergency stop: yellow box with a red mushroom button
+      estop(x, y, z, side, parent = group) {
+        this.pb(0.24, 0.24, 0.12, C.yellow, x, y, z, parent);
+        const b = this.cyl(0.08, 0.08, C.red, x, y + 0.12, z + side * 0.09, 10, parent); b.rotation.x = Math.PI / 2; b.castShadow = false;
+      },
+      // push-button box: green start, red stop, amber jog
+      buttons(x, y, z, side, parent = group) {
+        this.pb(0.5, 0.3, 0.1, 0xe3e7ee, x, y, z, parent);
+        [C.green, C.red, C.amber].forEach((col, i) => { const b = this.cyl(0.05, 0.05, col, x - 0.15 + i * 0.15, y + 0.15, z + side * 0.06, 8, parent); b.rotation.x = Math.PI / 2; b.castShadow = false; });
+      },
+      // 5-gallon ink pail with a colored lid and a hose up to the unit
+      pail(x, z, col, to, parent = group) {
+        this.cyl(0.24, 0.46, 0xf1f3f7, x, 0.23, z, 12, parent);
+        this.cyl(0.25, 0.05, col, x, 0.48, z, 12, parent);
+        this.cyl(0.2, 0.02, col, x, 0.12, z, 12, parent).scale.set(1.02, 1, 1.02);
+        if (to) this.tube([[x, 0.5, z], [x, to[1] * 0.75, z - 0.1], [(x + to[0]) / 2, to[1] + 0.3, (z + to[2]) / 2], to], 0.04, DARK, parent);
+      },
+      // yellow guard rail along x (posts + two bars)
+      rail(xa, xb, z, h = 1.1, parent = group) {
+        const L = Math.abs(xb - xa), n = Math.max(1, Math.round(L / 1.4)), x0 = Math.min(xa, xb);
+        for (let i = 0; i <= n; i++) this.pb(0.1, h, 0.1, C.yellow, x0 + (i * L) / n, 0, z, parent);
+        for (const y of [h * 0.5, h - 0.05]) this.pb(L, 0.07, 0.07, C.yellow, x0 + L / 2, y, z, parent);
+      },
+      // nameplate on a side face
+      plate(text, sub, x, y, z, side, parent = group, w = 1.9) {
+        const c = document.createElement('canvas'); c.width = 384; c.height = 96;
+        const k = c.getContext('2d'); k.fillStyle = '#1d2a66'; k.fillRect(0, 0, 384, 96); k.strokeStyle = '#c3c9d3'; k.lineWidth = 6; k.strokeRect(3, 3, 378, 90);
+        k.fillStyle = '#ffffff'; k.textAlign = 'center'; k.font = 'bold 46px Arial, sans-serif'; k.fillText(text, 192, sub ? 50 : 62);
+        if (sub) { k.font = '600 24px Arial, sans-serif'; k.fillStyle = '#c9d3f2'; k.fillText(sub, 192, 82); }
+        const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }));
+        p.position.set(x, y, z + side * 0.02); if (side < 0) p.rotation.y = Math.PI; parent.add(p);
+      },
+      // painted floor line rectangle (yellow) around a machine
+      outline(x0, x1, z0, z1, parent = group) {
+        const t = 0.14, y = 0.004, col = C.yellow;
+        const ln = (w, d, x, z) => { const o = this.pb(w, 0.012, d, col, x, y, z, parent); o.castShadow = false; };
+        ln(x1 - x0, t, (x0 + x1) / 2, z0); ln(x1 - x0, t, (x0 + x1) / 2, z1); ln(t, z1 - z0, x0, (z0 + z1) / 2); ln(t, z1 - z0, x1, (z0 + z1) / 2);
+      },
+      // yellow / black striped floor patch (feed ends: keep clear)
+      hazard(w, d, x, z, parent = group) {
+        const g = new THREE.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2);
+        const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 0.9, uv.getY(i) * d / 0.9);
+        const o = new THREE.Mesh(g, smat(0xffffff, { map: hazard() })); o.position.set(x, 0.006, z); o.receiveShadow = true; parent.add(o);
+      },
       light(x, y, z, parent = group) { // status tower light, pulsing
         const lm = new THREE.MeshStandardMaterial({ color: C.green, emissive: C.green, emissiveIntensity: 1 });
         const pole = mesh(cylG(0.06, 1.1, 8), this.m(C.frame), x, y + 0.55, z, false); parent.add(pole);
         const a = mesh(cylG(0.16, 0.28, 10), lm, x, y + 1.2, z, false); parent.add(a);
         const b = mesh(cylG(0.16, 0.28, 10), new THREE.MeshStandardMaterial({ color: C.amber, emissive: C.amber, emissiveIntensity: 0.15 }), x, y + 1.5, z, false); parent.add(b);
+        const r = mesh(cylG(0.16, 0.28, 10), this.m(0x8c2a2b), x, y + 0.92, z, false); parent.add(r);
         const ph = Math.random() * 6;
         anims.push((t) => { lm.emissiveIntensity = 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); });
       },
@@ -764,74 +869,206 @@ function buildMachines(scene, anims, machines, pickables) {
   }
 
   // ---- line machine: units laid along the x axis from the feed end ----
-  // flow +1 = feed on the west end, -1 = feed on the east end
+  // flow +1 = feed on the west end, -1 = feed on the east end. The operators work the north side (-z);
+  // motors, gear boxes and ink pails sit on the south side (+z).
   function lineMachine(ctx, { x0, x1, yc, wpx, flow, units }) {
     const L = (x1 - x0) * SC, W = wpx * SC, zc = Z(yc);
     const total = units.reduce((a, u) => a + u.len, 0);
     let cur = flow > 0 ? X(x0) : X(x1);
-    let first = true;
-    for (const u of units) {
+    units.forEach((u, i) => {
       const len = (u.len / total) * L;
-      unit(ctx, u.t, cur + (flow * len) / 2, zc, len, W, flow, first);
-      cur += flow * len; first = false;
-    }
+      unit(ctx, u.t, cur + (flow * len) / 2, zc, len, W, flow, i === 0, i === units.length - 1);
+      if (i === 0 && ctx.brand) ctx.plate(ctx.brand.toUpperCase(), `#${ctx.id}`, cur + (flow * len) / 2, 0.95, zc - W / 2 - 0.02, -1, ctx.g, Math.min(1.9, len * 0.8));
+      cur += flow * len;
+    });
+    // painted floor line around the machine, and a striped keep-clear patch at the feed end
+    ctx.outline(X(x0) - 0.6, X(x1) + 0.6, zc - W / 2 - 0.75, zc + W / 2 + 0.75);
+    ctx.hazard(1.1, W + 1.2, flow > 0 ? X(x0) - 1.25 : X(x1) + 1.25, zc);
   }
-  function unit(ctx, t, cx, cz, len, W, flow, first) {
+  function unit(ctx, t, cx, cz, len, W, flow, first, last) {
     const g = new THREE.Group(); g.position.set(cx, 0, cz); ctx.g.add(g);
-    const sideZ = W / 2 + 0.06;
+    const th = ctx.th, sideZ = W / 2 + 0.06, op = -1, dr = 1; // op = operator side, dr = drive side
+    const spin = (o, sp) => ctx.anims.push((tt, dt) => { o.rotation.y += dt * sp; });
+    // a roll across the machine (axis along z) inside a holder group; returns the spinning mesh
+    const roll = (r, w, color, x, y, chrome = false) => {
+      const h = new THREE.Group(); h.position.set(x, y, 0); h.rotation.x = Math.PI / 2; g.add(h);
+      return D(chrome ? ctx.chrome(r, w, 0, 0, 0, h, 14) : ctx.cyl(r, w, color, 0, 0, 0, 14, h));
+    };
     if (t === 'feeder') {
-      ctx.box(len * 0.94, 3.1, W, C.body, 0, 0, 0, 0.22, g);
-      ctx.box(len * 0.96, 0.32, W + 0.08, C.blue, 0, 2.55, 0, 0.1, g);
-      ctx.box(0.7, 1.1, 0.5, C.body2, -flow * len * 0.2, 3.1, sideZ - 0.4, 0.1, g); // control panel
-      ctx.cyl(0.12, 0.12, C.red, -flow * len * 0.2, 4.25, sideZ - 0.4, 10, g);
-      ctx.light(flow * len * 0.3, 3.1, -W / 2 + 0.4, g);
-      if (first) { // sheet stack waiting to feed, going down then refilled
-        const st = D(ctx.box(Math.min(2.2, len * 0.8), 1, W * 0.8, C.kraft, -flow * (len / 2 + 1.3), 0, 0, 0.05, g));
+      const hb = 1.45, fx = flow * len * 0.2;
+      ctx.box(len * 0.94, hb, W, th.body, 0, 0, 0, 0.18, g);                          // base
+      ctx.pb(len * 0.9, 0.05, W * 0.9, DARK, 0, hb, 0, g);                             // feed table (lead-edge feed)
+      for (const s of [-1, 1]) {                                                       // side frames over the downstream half
+        ctx.box(len * 0.46, 3.1, 0.34, th.body, fx, 0, s * (W / 2 - 0.17), 0.12, g);
+        ctx.pb(len * 0.47, 0.3, 0.36, th.accent, fx, 2.45, s * (W / 2 - 0.17), g);
+      }
+      ctx.box(len * 0.46, 0.45, W, th.body2, fx, 2.7, 0, 0.12, g);                    // top beam
+      const gx = fx - flow * len * 0.23;                                               // feed gates hanging to the table
+      for (let i = 0; i < 5; i++) ctx.pb(0.07, 1.15, W * 0.14, 0x8a93a3, gx, hb + 0.05, -W * 0.36 + i * W * 0.18, g);
+      for (const s of [-1, 1]) ctx.pb(len * 0.34, 0.85, 0.06, 0x8a93a3, gx - flow * len * 0.18, hb + 0.05, s * W * 0.4, g); // side guides
+      ctx.pb(0.1, 0.75, W * 0.55, DARK, -flow * len * 0.43, hb + 0.05, 0, g);          // back stop
+      // vacuum blower on the drive side with its duct into the feed table
+      const bx = -flow * len * 0.12;
+      ctx.pb(0.9, 0.25, 0.9, DARK, bx, 0, sideZ + 0.45, g);
+      ctx.cyl(0.36, 0.55, th.accent, bx, 0.52, sideZ + 0.45, 14, g);
+      ctx.tube([[bx, 0.8, sideZ + 0.45], [bx, 1.1, sideZ + 0.3], [bx, 1.2, sideZ - 0.05]], 0.14, DARK, g);
+      // operator side: screen, buttons, e-stop
+      ctx.screen(fx, 1.75, -sideZ, op, g);
+      ctx.buttons(fx + flow * 0.9, 1.9, -sideZ, op, g);
+      ctx.estop(-flow * len * 0.42, 1.1, -sideZ, op, g);
+      ctx.estop(-flow * len * 0.42, 1.1, sideZ, dr, g);
+      ctx.light(flow * len * 0.32, 3.1, -W / 2 + 0.4, g);
+      if (first) { // board on a pallet waiting to feed, going down then refilled
+        const sx = -flow * (len / 2 + 1.3);
+        ctx.pb(Math.min(2.3, len * 0.85), 0.16, W * 0.84, C.wood, sx, 0, 0, g);
+        for (const s of [-1, 1]) ctx.pb(Math.min(2.3, len * 0.85), 0.06, 0.12, DARK, sx, 0.16, s * W * 0.43, g); // pallet stringers
+        const st = D(ctx.box(Math.min(2.2, len * 0.8), 1, W * 0.8, C.kraft, sx, 0, 0, 0.05, g));
         const ph = Math.random() * 10;
-        ctx.anims.push((tt) => { const k = 1 - ((tt * 0.07 + ph) % 1); st.scale.y = 0.25 + k * 1.15; st.position.y = (0.25 + k * 1.15) / 2; });
+        ctx.anims.push((tt) => { const k = 1 - ((tt * 0.07 + ph) % 1); st.scale.y = 0.25 + k * 1.15; st.position.y = 0.22 + (0.25 + k * 1.15) / 2; });
       }
     } else if (t === 'print' || t === 'slot' || t === 'die') {
-      const h = t === 'print' ? 2.8 : 2.4;
-      ctx.box(len * 0.9, h, W, t === 'die' ? C.body2 : C.body, 0, 0, 0, 0.2, g);
-      ctx.box(len * 0.3, h * 0.7, 0.12, t === 'print' ? C.blue : C.blueSoft, 0, 0.3, sideZ, 0.04, g);
-      ctx.box(len * 0.3, h * 0.7, 0.12, t === 'print' ? C.blue : C.blueSoft, 0, 0.3, -sideZ, 0.04, g);
-      // cylinder across the machine, spinning (with a plate band so the turn shows)
-      const r = t === 'die' ? 0.75 : 0.5;
-      const holder = new THREE.Group(); holder.position.set(0, h + 0.25, 0); holder.rotation.x = Math.PI / 2; g.add(holder);
-      const cy = D(ctx.cyl(r, W * 1.04, t === 'die' ? C.kraft2 : C.frame, 0, 0, 0, 12, holder));
-      const band = ctx.box(0.22, W * 1.06, 0.18, t === 'print' ? C.red : C.blue, 0, -W * 0.53, r - 0.05, 0.03, cy);
-      band.castShadow = false;
-      const sp = (t === 'die' ? 2.2 : 3.2) * flow;
-      ctx.anims.push((tt, dt) => { cy.rotation.y -= dt * sp; });
-      if (t === 'print') { const ink = ctx.cyl(0.32, 0.7, C.blue, len * 0.25, 0.35, W / 2 + 0.6, 12, g); ctx.cyl(0.33, 0.06, C.line, len * 0.25, 0.72, W / 2 + 0.6, 12, g); ink.castShadow = true; }
+      const h = t === 'print' ? 2.8 : t === 'slot' ? 2.5 : 3.2, fl = len * 0.9, hl = h * 0.58;
+      ctx.box(fl, hl, W * 0.94, t === 'die' ? th.body2 : th.body, 0, 0, 0, 0.16, g); // lower body
+      for (const s of [-1, 1]) {
+        ctx.box(fl, h, 0.36, th.body, 0, 0, s * (W / 2 - 0.18), 0.12, g);           // heavy side frames
+        ctx.box(len * 0.3, h * 0.7, 0.12, t === 'print' ? th.accent : th.accent2, 0, 0.3, s * sideZ, 0.04, g);
+        ctx.pb(fl * 0.96, 0.08, 0.1, DARK, 0, h - 0.04, s * (W / 2 - 0.18), g);   // frame cap
+      }
+      for (const s of [-1, 1]) ctx.pb(0.08, 0.08, W - 0.7, C.yellow, s * fl * 0.43, h - 0.3, 0, g); // safety bars across the top
+      // operator side: door with a window, handle, buttons; the drive side: gear box and motor
+      ctx.glass(len * 0.24, h * 0.32, 0.04, -len * 0.2, h * 0.36, -sideZ - 0.03, g);
+      ctx.pb(0.06, 0.5, 0.08, DARK, -len * 0.05, h * 0.4, -sideZ - 0.06, g);
+      ctx.buttons(len * 0.26, h * 0.5, -sideZ - 0.02, op, g);
+      ctx.estop(len * 0.26, h * 0.3, -sideZ - 0.02, op, g);
+      ctx.box(fl * 0.72, h * 0.52, 0.3, th.body2, 0, 0.3, sideZ + 0.15, 0.08, g);      // gear box cover
+      ctx.pb(fl * 0.72, 0.08, 0.32, th.accent, 0, 0.3 + h * 0.52, sideZ + 0.15, g);
+      const mo = new THREE.Group(); mo.position.set(-len * 0.18, 0.75, sideZ + 0.62); mo.rotation.x = Math.PI / 2; g.add(mo);
+      ctx.cyl(0.3, 0.55, th.accent, 0, 0, 0, 14, mo); ctx.cyl(0.33, 0.06, DARK, 0, -0.28, 0, 14, mo);
+      for (let i = 0; i < 4; i++) ctx.pb(0.06, 0.04, 0.5, DARK, -len * 0.18 - 0.2 + i * 0.13, 1.06, sideZ + 0.62, g); // motor fins
+      if (t === 'print') {
+        // plate cylinder with the plate (red band), anilox roll and the doctor blade chamber above it
+        const pr = 0.5, py = hl + 0.42;
+        const cy = roll(pr, W - 0.66, C.frame, 0, py);
+        const band = ctx.box(0.4, W * 0.86, 0.12, C.red, 0, 0, pr - 0.02, 0.03, cy); band.castShadow = false;
+        const an = roll(0.24, W - 0.7, 0, flow * 0.66, py + 0.22, true);
+        const ink = INKS[ctx.ink++ % INKS.length];
+        ctx.box(0.36, 0.3, W - 0.75, ink, flow * 0.92, py + 0.2, 0, 0.06, g);         // doctor chamber (ink colored)
+        const imp = roll(0.36, W - 0.7, 0x5b616c, 0, hl - 0.25);                      // impression roll below the sheet line
+        spin(cy, -3.2 * flow); spin(an, 5.5 * flow); spin(imp, 4.2 * flow);
+        ctx.pail(len * 0.18, sideZ + 0.62, ink, [flow * 0.92, py + 0.35, W / 2 - 0.4], g);
+        ctx.pb(0.5, 0.05, 0.7, 0xb3bccb, len * 0.18, 0, sideZ + 0.62, g);             // drip tray under the pail
+      } else if (t === 'slot') {
+        // slotter: two shafts with knife heads, turning against each other; scrap chute out the drive side
+        const knives = [];
+        for (const [y, dir] of [[hl + 0.55, 1], [hl + 0.05, -1]]) {
+          const sh = roll(0.1, W - 0.6, 0, 0, y, true);
+          for (let i = 0; i < 4; i++) { const k = D(ctx.cyl(0.38, 0.07, STEEL, 0, -W * 0.3 + i * W * 0.2, 0, 16, sh)); k.castShadow = false; ctx.box(0.1, 0.08, 0.16, C.red, 0.3, -W * 0.3 + i * W * 0.2, 0, 0.02, sh).castShadow = false; }
+          knives.push([sh, dir]);
+        }
+        knives.forEach(([sh, dir]) => spin(sh, 6 * dir * flow));
+        const ch = ctx.pb(len * 0.5, 0.08, 1.2, DARK, 0, 0.6, sideZ + 0.7, g); ch.rotation.x = -0.35; // scrap chute
+        ctx.pb(1.1, 0.55, 0.9, th.accent2, 0, 0, sideZ + 1.15, g);                    // scrap bin
+      } else {
+        // rotary die cutter: steel die drum wrapped with the plywood die (rubber strips on it) over a urethane anvil
+        const dr2 = 0.72, dy = h - 0.35;
+        const drum = roll(dr2, W - 0.66, C.frame, 0, dy);
+        const die = new THREE.Mesh(new THREE.CylinderGeometry(dr2 + 0.09, dr2 + 0.09, W - 0.8, 18, 1, true, 0, Math.PI * 1.25), ctx.m(0xc49a62, { side: THREE.DoubleSide }));
+        die.castShadow = true; drum.add(die);
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 1.2 + 0.1; const r = ctx.box(0.14, W * 0.7, 0.1, i % 2 ? 0xe0383a : 0xf08a24, Math.sin(a) * (dr2 + 0.12), 0, Math.cos(a) * (dr2 + 0.12), 0.03, drum); r.rotation.y = a; r.castShadow = false; }
+        const anv = roll(0.5, W - 0.7, 0xe8a33a, 0, dy - dr2 - 0.52);
+        spin(drum, -2.2 * flow); spin(anv, 3.1 * flow);
+        const ch = ctx.pb(len * 0.6, 0.08, 1.3, DARK, 0, 0.55, sideZ + 0.7, g); ch.rotation.x = -0.3; // scrap out the drive side
+        ctx.pb(1.3, 0.6, 1.0, th.accent2, 0, 0, sideZ + 1.25, g);
+      }
     } else if (t === 'folder') {
-      ctx.box(len * 0.98, 1.3, W * 0.86, C.body2, 0, 0, 0, 0.14, g);
+      ctx.box(len * 0.98, 1.3, W * 0.86, th.body2, 0, 0, 0, 0.14, g);
       for (const s of [-1, 1]) { const b = stripPlane(len * 0.96, W * 0.22, belt(), 0.4); b.position.set(0, 1.32, s * W * 0.22); if (flow < 0) b.rotation.y = Math.PI; g.add(b); }
+      // overhead carrier: posts on both sides, rails along the top, cross beams, upper belts and vacuum boxes
+      const n = Math.max(2, Math.round(len / 2.4));
+      for (let i = 0; i <= n; i++) {
+        const x = -len * 0.47 + (i * len * 0.94) / n;
+        for (const s of [-1, 1]) ctx.pb(0.18, 2.5, 0.18, C.frame, x, 0, s * (W / 2 - 0.05), g);
+        ctx.pb(0.16, 0.16, W, th.accent, x, 2.4, 0, g);
+      }
+      for (const s of [-1, 1]) { ctx.pb(len * 0.95, 0.22, 0.24, th.accent, 0, 2.3, s * (W / 2 - 0.05), g); ctx.pb(len * 0.9, 0.18, 0.5, DARK, 0, 1.75, s * W * 0.22, g); }
+      for (let i = 0; i < n; i++) ctx.cyl(0.2, 0.3, 0xe3e7ee, -len * 0.47 + ((i + 0.5) * len * 0.94) / n, 2.75, 0, 12, g);
+      // folding rods: the flaps are folded over as the box runs down the section
+      for (const s of [-1, 1]) { const r = ctx.pb(len * 0.45, 0.06, 0.06, STEEL, flow * len * 0.05, 1.5, s * W * 0.32, g); r.rotation.y = s * flow * 0.06; }
+      // glue station at the start of the section, glue tank on the drive side
+      const gx = -flow * len * 0.4;
+      ctx.box(0.7, 0.6, 0.5, C.yellow, gx, 1.3, W * 0.3, 0.06, g);
+      ctx.cyl(0.32, 0.7, 0xf1f3f7, gx, 0.35, sideZ + 0.45, 12, g); ctx.cyl(0.33, 0.06, C.yellow, gx, 0.72, sideZ + 0.45, 12, g);
+      ctx.tube([[gx, 0.72, sideZ + 0.45], [gx, 1.6, sideZ + 0.2], [gx, 1.62, W * 0.32]], 0.04, DARK, g);
+      // gap rollers near the end (squares the box)
+      for (const s of [-1, 1]) ctx.chrome(0.12, 0.5, flow * len * 0.42, 1.55, s * W * 0.18, g, 10);
+      ctx.screen(0, 1.0, -W * 0.43, op, g, 0.7);
+      ctx.estop(-len * 0.3, 0.9, -W * 0.43, op, g); ctx.estop(len * 0.3, 0.9, -W * 0.43, op, g);
       // folded boxes riding the belts
-      const n = Math.max(2, Math.round(len / 3));
+      const nb = Math.max(2, Math.round(len / 3));
       const items = [];
-      for (let i = 0; i < n; i++) items.push(D(ctx.box(1.1, 0.14, W * 0.62, C.kraft, 0, 1.35, 0, 0.03, g)));
+      for (let i = 0; i < nb; i++) items.push(D(ctx.box(1.1, 0.14, W * 0.62, C.kraft, 0, 1.35, 0, 0.03, g)));
       const ph = Math.random();
-      ctx.anims.push((tt) => items.forEach((it, i) => { const u = ((tt * 0.25 + ph + i / n) % 1); it.position.x = flow * (-len / 2 + 0.6 + u * (len - 1.2)); }));
+      ctx.anims.push((tt) => items.forEach((it, i) => { const u = ((tt * 0.25 + ph + i / nb) % 1); it.position.x = flow * (-len / 2 + 0.6 + u * (len - 1.2)); }));
     } else if (t === 'stack') {
-      ctx.box(len * 0.9, 2.7, W, C.body, 0, 0, 0, 0.22, g);
-      ctx.box(len * 0.92, 0.3, W + 0.06, C.blue, 0, 2.1, 0, 0.1, g);
+      // counter-ejector: tall housing with windows, a hopper on top, the squared bundle comes out the end
+      ctx.box(len * 0.9, 3.0, W, th.body, 0, 0, 0, 0.22, g);
+      ctx.pb(len * 0.92, 0.3, W + 0.06, th.accent, 0, 2.3, 0, g);
+      ctx.box(len * 0.6, 0.6, W * 0.8, th.body2, 0, 3.0, 0, 0.12, g);
+      for (const s of [-1, 1]) ctx.glass(len * 0.5, 1.1, 0.04, 0, 0.9, s * (W / 2 + 0.03), g);
+      for (const s of [-1, 1]) ctx.pb(len * 0.5, 0.06, 0.06, DARK, 0, 2.02, s * (W / 2 + 0.05), g);
+      ctx.screen(-flow * len * 0.25, 1.6, -W / 2 - 0.02, op, g, 0.7);
+      ctx.estop(flow * len * 0.35, 1.2, -W / 2 - 0.02, op, g);
+      ctx.light(flow * len * 0.3, 3.0, W / 2 - 0.4, g);
+      // exit rollers
+      for (let i = 0; i < 4; i++) ctx.chrome(0.09, W * 0.7, flow * (len / 2 + 0.1 + i * 0.4), 0.3, 0, g, 8).rotation.x = Math.PI / 2;
       const b = D(ctx.box(1.5, 1.0, W * 0.6, C.kraft2, flow * (len / 2 + 0.4), 0.1, 0, 0.05, g));
+      const strap = D(ctx.pb(0.08, 1.02, W * 0.61, C.navy, 0, 0, 0, b)); strap.position.y = 0;
       const ph = Math.random() * 3;
       ctx.anims.push((tt) => { const u = (tt * 0.35 + ph) % 1; b.position.x = flow * (len / 2 - 0.4 + u * 1.6); b.scale.y = 0.4 + u * 0.8; b.position.y = 0.1 + (0.4 + u * 0.8) / 2; });
     } else if (t === 'platen') {
-      ctx.box(len * 0.9, 2.2, W, C.body, 0, 0, 0, 0.22, g);
-      ctx.box(len * 0.94, 0.3, W + 0.08, C.blue, 0, 1.9, 0, 0.1, g);
-      const top = D(ctx.box(len * 0.82, 0.9, W * 0.92, C.body2, 0, 2.6, 0, 0.18, g));
-      ctx.box(len * 0.5, 0.25, W * 0.5, C.frame, 0, 0.45, 0, 0.06, top);
+      // flatbed (platen) die cutter: enclosed, heavy crown on four columns, gripper-bar chain along both sides
+      const hb = 1.1;
+      ctx.box(len * 0.92, hb, W, th.body, 0, 0, 0, 0.2, g);
+      for (const sx of [-1, 1]) for (const s of [-1, 1]) ctx.box(0.5, 3.6, 0.5, th.body, sx * len * 0.42, 0, s * (W / 2 - 0.25), 0.1, g);
+      ctx.box(len * 0.92, 0.9, W, th.body2, 0, 3.3, 0, 0.18, g);                      // crown
+      ctx.pb(len * 0.94, 0.28, W + 0.08, th.accent, 0, 3.4, 0, g);
+      for (const s of [-1, 1]) {
+        ctx.glass(len * 0.74, 2.0, 0.04, 0, hb + 0.15, s * (W / 2 - 0.02), g);        // see-through doors
+        ctx.pb(len * 0.92, 0.3, 0.24, DARK, 0, hb - 0.15, s * (W / 2 + 0.1), g);      // chain guard
+        ctx.pb(0.06, 0.6, 0.08, DARK, len * 0.1, hb + 1.0, s * (W / 2 + 0.03), g);    // door handle
+      }
+      ctx.pb(len * 0.8, 0.12, W * 0.86, STEEL, 0, hb + 0.1, 0, g);                    // lower (fixed) platen
+      const top = D(ctx.box(len * 0.78, 0.5, W * 0.84, th.accent2, 0, 2.2, 0, 0.1, g)); // moving platen with the die board
+      ctx.pb(len * 0.7, 0.1, W * 0.75, 0xc49a62, 0, -0.3, 0, top);
       const ph = Math.random() * 3;
-      ctx.anims.push((tt) => { const k = Math.abs(Math.sin(tt * 2.6 + ph)); top.position.y = 2.6 + 0.45 + k * 0.6; });
-      ctx.light(len * 0.35, 2.2, -W / 2 + 0.35, g);
+      ctx.anims.push((tt) => { const k = Math.abs(Math.sin(tt * 2.6 + ph)); top.position.y = 2.2 + 0.25 + k * 0.55; });
+      ctx.screen(-len * 0.25, 1.4, -W / 2 - 0.12, op, g);
+      ctx.buttons(len * 0.25, 1.6, -W / 2 - 0.12, op, g); ctx.estop(len * 0.25, 1.15, -W / 2 - 0.12, op, g);
+      ctx.light(len * 0.35, 4.2, -W / 2 + 0.35, g);
+      // main drive motor + flywheel on the drive side
+      const fw = new THREE.Group(); fw.position.set(-len * 0.2, 1.4, W / 2 + 0.45); fw.rotation.x = Math.PI / 2; g.add(fw);
+      const wheel = D(ctx.cyl(0.75, 0.25, DARK, 0, 0, 0, 18, fw)); ctx.box(0.18, 0.27, 0.6, C.red, 0, 0, 0.35, 0.03, wheel).castShadow = false; spin(wheel, 3);
+      ctx.pb(1.0, 0.7, 0.7, th.accent, len * 0.15, 0, W / 2 + 0.4, g);
+    } else if (t === 'strip') {
+      // stripping section: lifts the scrap out through a grid; scrap falls into the bin on the drive side
+      ctx.box(len * 0.9, 1.1, W, th.body, 0, 0, 0, 0.16, g);
+      ctx.box(len * 0.9, 1.1, W, th.body2, 0, 2.5, 0, 0.16, g);
+      for (const s of [-1, 1]) { ctx.box(len * 0.9, 1.4, 0.2, th.body, 0, 1.1, s * (W / 2 - 0.1), 0.06, g); ctx.glass(len * 0.6, 0.9, 0.04, 0, 1.3, s * (W / 2 + 0.02), g); }
+      for (let i = 0; i < 6; i++) ctx.pb(len * 0.8, 0.05, 0.05, STEEL, 0, 1.6, -W * 0.38 + i * W * 0.15, g); // stripping grid
+      const ch = ctx.pb(len * 0.5, 0.08, 1.0, DARK, 0, 0.55, W / 2 + 0.55, g); ch.rotation.x = -0.35;
+      ctx.pb(1.2, 0.7, 0.9, th.accent2, 0, 0, W / 2 + 1.0, g);
+      ctx.estop(0, 0.8, -W / 2 - 0.02, op, g);
     } else if (t === 'table') {
-      ctx.box(len * 0.96, 1.05, W * 0.9, C.body2, 0, 0, 0, 0.1, g);
+      ctx.box(len * 0.96, 1.05, W * 0.9, th.body2, 0, 0, 0, 0.1, g);
+      const top = stripPlane(len * 0.9, W * 0.7, stripes(), 0.42); top.position.set(0, 1.06, 0); g.add(top);
+      for (const s of [-1, 1]) ctx.pb(len * 0.8, 0.5, 0.06, 0x8a93a3, 0, 1.05, s * W * 0.4, g); // side guides
       const st = D(ctx.box(Math.min(2.2, len * 0.7), 0.6, W * 0.7, C.kraft, 0, 1.05, 0, 0.04, g));
       const ph = Math.random() * 5;
       ctx.anims.push((tt) => { const k = (tt * 0.12 + ph) % 1; const h = 0.15 + (first ? 1 - k : k) * 0.9; st.scale.y = h / 0.6; st.position.y = 1.05 + h / 2; });
+      if (last) { // delivery end: light curtain posts guard the open side
+        for (const s of [-1, 1]) { ctx.pb(0.14, 1.9, 0.14, C.yellow, flow * len * 0.46, 0, s * (W / 2 + 0.15), g); ctx.pb(0.16, 0.14, 0.16, C.red, flow * len * 0.46, 1.9, s * (W / 2 + 0.15), g); }
+      }
+      if (first) ctx.estop(0, 0.75, -W * 0.45 - 0.02, op, g);
     }
   }
 
@@ -846,6 +1083,7 @@ function buildMachines(scene, anims, machines, pickables) {
       const piece = mesh(rbox(len, h, W, 0.06), ctx.m(color), (a.x + b.x) / 2, h / 2, (a.z + b.z) / 2);
       piece.rotation.y = ang; ctx.g.add(piece);
       const top = stripPlane(len, W * 0.86, stripes(), 0.42); top.position.set(0, h / 2 + 0.01, 0); top.receiveShadow = true; piece.add(top);
+      for (const s2 of [-1, 1]) { const rl = mesh(boxG(len, 0.12, 0.08), ctx.m(0xc3c9d3), 0, h / 2 + 0.08, s2 * (W / 2 - 0.02), false); piece.add(rl); } // side rails
     }
     if (!items) return;
     const k = Math.max(1, Math.floor(L / 4.5));
@@ -874,7 +1112,8 @@ function buildMachines(scene, anims, machines, pickables) {
     conveyor(c, [[375, 430], [345, 428], [331, 448], [342, 468], [368, 472]], 15);
   }, [470, 430]);
   machine('138', 'Small Marumatsu FBDC', 'FLATBED', (c) => {
-    lineMachine(c, { x0: 505, x1: 632, yc: 361, wpx: 22, flow: -1, units: [{ t: 'table', len: 2 }, { t: 'platen', len: 3 }, { t: 'table', len: 2 }] });
+    c.th = GREEN;
+    lineMachine(c, { x0: 505, x1: 632, yc: 361, wpx: 22, flow: -1, units: [{ t: 'table', len: 2 }, { t: 'platen', len: 3 }, { t: 'strip', len: 1.4 }, { t: 'table', len: 1.8 }] });
     c.box(1.4, 1.5, 1.0, C.body2, X(560), 0, Z(399), 0.12);
     c.cyl(0.12, 0.12, C.red, X(560), 1.56, Z(399), 10);
   });
@@ -892,7 +1131,8 @@ function buildMachines(scene, anims, machines, pickables) {
     conveyor(c, [[158, 612], [136, 618], [130, 648], [142, 672], [172, 678], [232, 678]], 14);
   }, [260, 621]);
   machine('137', 'Large Marumatsu FBDC', 'FLATBED', (c) => {
-    lineMachine(c, { x0: 878, x1: 990, yc: 580, wpx: 24, flow: -1, units: [{ t: 'table', len: 2 }, { t: 'platen', len: 3.4 }, { t: 'table', len: 2 }] });
+    c.th = GREEN;
+    lineMachine(c, { x0: 878, x1: 990, yc: 580, wpx: 24, flow: -1, units: [{ t: 'table', len: 2 }, { t: 'platen', len: 3.4 }, { t: 'strip', len: 1.4 }, { t: 'table', len: 1.8 }] });
     conveyor(c, [[1027, 580], [992, 580]], 18);
     c.box(3.6, 1.4, 1.6, C.body2, X(953), 0, Z(603), 0.14);
     c.cyl(0.12, 0.12, C.red, X(940), 1.46, Z(603), 10);
@@ -917,6 +1157,13 @@ function buildMachines(scene, anims, machines, pickables) {
     c.anims.push((t) => { const u = (t * 0.35 + ph) % 1; sheet.position.x = X(912) - u * 4.4; }); // right to left: head → table
     conveyor(c, [[944, yc], [917, yc]], 22, { speed: 1.6 });
     c.light(X(903) + 0.9, 2.0, z - 1.4);
+    // clear guard over the knives, scrap trim chute, screen and e-stops
+    c.glass(2.2, 0.9, 3.0, X(903), 2.0, z);
+    const ch = c.pb(1.4, 0.08, 1.0, 0x4a505b, X(903), 0.6, z + 2.0); ch.rotation.x = -0.35;
+    c.pb(1.3, 0.7, 1.0, C.blueSoft, X(903), 0, z + 2.3);
+    c.screen(X(862), 1.4, z - 1.4 - 0.06, -1, c.g, 0.6);
+    c.estop(X(878) - 0.8, 0.8, z - 1.47, -1); c.estop(X(903), 0.9, z - 1.62, -1);
+    c.outline(X(862) - 1.2, X(944), z - 2.2, z + 2.0);
   });
   slitter('110', '142" Slitter', 418);
   slitter('111', '120" Slitter', 458);
@@ -937,16 +1184,35 @@ function buildMachines(scene, anims, machines, pickables) {
     const ram = D(c.box(0.6, 0.7, 0.6, C.frame, X(744), 1.0, Z(679) + 1.2, 0.08));
     c.anims.push((t, dt) => { wheel.rotation.y += dt * 5; ram.position.y = 1.0 + 0.35 + Math.abs(Math.sin(t * 2.5)) * 0.5; });
   });
+  // specialty folder gluer: feeder at one end (local +x), folding section with overhead rails, glue tank, compression section
   const gluer = (id, x0, x1, yc, wpx, along = 'x') => machine(id, `${id} Gluer`, 'Gluer', (c) => {
     const L = (x1 - x0) * SC, W = wpx * SC;
     const grp = new THREE.Group(); grp.position.set(along === 'x' ? X((x0 + x1) / 2) : X(yc), 0, along === 'x' ? Z(yc) : Z((x0 + x1) / 2)); if (along === 'z') grp.rotation.y = -Math.PI / 2; c.g.add(grp);
+    const DK = 0x4a505b;
     c.box(L, 1.2, W, C.body, 0, 0, 0, 0.16, grp);
+    // feeder: hopper with a stack of flat blanks, gates and side guides
     c.box(L * 0.25, 1.4, W * 1.05, C.blue, L * 0.32, 1.2, 0, 0.14, grp);
+    const st = D(c.box(L * 0.12, 0.8, W * 0.6, C.kraft, L * 0.44, 1.2, 0, 0.04, grp));
+    for (const s2 of [-1, 1]) c.pb(L * 0.14, 0.9, 0.05, 0x8a93a3, L * 0.44, 1.2, s2 * W * 0.33, grp);
+    for (let i = 0; i < 3; i++) c.pb(0.06, 0.9, W * 0.16, 0x8a93a3, L * 0.37, 1.2, -W * 0.22 + i * W * 0.22, grp);
+    // folding section: posts and rails over the belts, fold bars, upper carrier
+    const n = Math.max(2, Math.round(L * 0.6 / 2));
+    for (let i = 0; i <= n; i++) { const x = L * 0.18 - (i * L * 0.6) / n; for (const s2 of [-1, 1]) c.pb(0.14, 1.2, 0.14, C.frame, x, 1.2, s2 * (W / 2 - 0.08), grp); c.pb(0.12, 0.12, W, C.blue, x, 2.35, 0, grp); }
+    for (const s2 of [-1, 1]) { c.pb(L * 0.6, 0.16, 0.18, C.blue, L * 0.18 - L * 0.3, 2.3, s2 * (W / 2 - 0.08), grp); const r = c.pb(L * 0.45, 0.05, 0.05, 0xc3c9d3, -L * 0.05, 1.45, s2 * W * 0.3, grp); r.rotation.y = s2 * 0.07; }
+    c.pb(L * 0.55, 0.14, W * 0.4, DK, -L * 0.1, 1.75, 0, grp);
+    // compression section at the out end: upper belt pressing the glued joint
+    c.box(L * 0.18, 0.5, W * 0.7, C.body2, -L * 0.4, 1.6, 0, 0.08, grp);
+    const ub = stripPlane(L * 0.17, W * 0.5, belt(), 0.4); ub.position.set(-L * 0.4, 1.58, 0); ub.rotation.x = Math.PI; grp.add(ub);
     const pot = D(c.cyl(0.3, 0.6, C.yellow, L * 0.05, 1.5, W / 2 + 0.1, 12, grp));
+    c.cyl(0.32, 0.8, 0xf1f3f7, L * 0.05, 0.4, W / 2 + 0.55, 12, grp); c.cyl(0.33, 0.06, C.yellow, L * 0.05, 0.82, W / 2 + 0.55, 12, grp); // glue tank
+    c.tube([[L * 0.05, 0.82, W / 2 + 0.55], [L * 0.05, 1.5, W / 2 + 0.45], [L * 0.05, 1.8, W / 2 + 0.1]], 0.035, DK, grp);
     const b = stripPlane(L * 0.9, W * 0.5, belt(), 0.4); b.position.set(0, 1.22, 0); b.rotation.y = Math.PI; grp.add(b);
     const items = [0, 1, 2].map(() => D(c.box(1.0, 0.12, W * 0.55, C.kraft, 0, 1.25, 0, 0.03, grp)));
+    c.screen(L * 0.25, 0.55, -W / 2 - 0.02, -1, grp, 0.6);
+    c.estop(L * 0.4, 0.75, -W / 2 - 0.02, -1, grp); c.estop(-L * 0.4, 0.75, -W / 2 - 0.02, -1, grp);
+    c.outline(-L / 2 - 0.5, L / 2 + 0.5, -W / 2 - 0.6, W / 2 + 0.6, grp);
     const ph = Math.random();
-    c.anims.push((t) => { items.forEach((it, i) => { const u = (t * 0.3 + ph + i / 3) % 1; it.position.x = L / 2 - 0.5 - u * (L - 1); }); pot.scale.y = 1 + 0.05 * Math.sin(t * 6); });
+    c.anims.push((t) => { items.forEach((it, i) => { const u = (t * 0.3 + ph + i / 3) % 1; it.position.x = L / 2 - 0.5 - u * (L - 1); }); pot.scale.y = 1 + 0.05 * Math.sin(t * 6); const k = 1 - ((t * 0.05 + ph) % 1); st.scale.y = 0.2 + k; st.position.y = 1.2 + (0.8 * st.scale.y) / 2; });
     c.light(-L * 0.38, 1.2, -W / 2 + 0.25, grp);
   });
   gluer('150', 350, 405, 567, 28);
@@ -957,6 +1223,16 @@ function buildMachines(scene, anims, machines, pickables) {
     c.box(0.9, 1.7, 1.0, C.blue, X(62), 1.1, Z(506), 0.12);
     const head = D(c.box(0.5, 0.5, 0.5, C.frame, X(62), 2.8, Z(506) + 0.55, 0.06));
     c.anims.push((t) => { head.position.y = 2.8 + 0.25 - Math.abs(Math.sin(t * 6)) * 0.55; });
+    // arm over the work, wire spool on top, feed table, foot pedal
+    c.box(0.5, 0.4, 1.3, C.blue, X(62), 2.7, Z(506) + 0.2, 0.08);
+    const sp = new THREE.Group(); sp.position.set(X(62), 3.5, Z(506) - 0.2); sp.rotation.z = Math.PI / 2; c.g.add(sp);
+    const spool = D(c.cyl(0.35, 0.3, 0xb87333, 0, 0, 0, 14, sp)); c.cyl(0.4, 0.04, 0x4a505b, 0, 0.16, 0, 14, sp); c.cyl(0.4, 0.04, 0x4a505b, 0, -0.16, 0, 14, sp);
+    c.tube([[X(62), 3.4, Z(506) - 0.2], [X(62), 3.3, Z(506) + 0.3], [X(62), 3.05, Z(506) + 0.55]], 0.02, 0xb87333);
+    for (const dx of [-1.6, 1.6]) c.pb(1.3, 0.06, 1.5, 0xc3c9d3, X(62) + dx, 1.1, Z(506));
+    c.pb(0.4, 0.1, 0.3, 0x4a505b, X(62), 0, Z(506) + 1.15);
+    c.estop(X(62) - 1.6, 0.6, Z(506) + 0.82, 1);
+    c.anims.push((t, dt) => { spool.rotation.y += dt * 1.5; });
+    c.outline(X(62) - 2.6, X(62) + 2.6, Z(506) - 1.3, Z(506) + 1.6);
   });
   machine('Strapper', 'Strapper', 'Strapper', (c) => {
     conveyor(c, [[452, 491], [261, 491], [261, 238]], 20, { r: 2 });
@@ -968,6 +1244,13 @@ function buildMachines(scene, anims, machines, pickables) {
     const head = D(c.box(1.2, 0.4, 0.6, C.frame, ax, 2.8, az, 0.08));
     c.anims.push((t) => { head.position.y = 2.6 + 0.2 + Math.abs(Math.sin(t * 1.8)) * 0.7; });
     c.light(ax + 1.5, 3.6, az + 0.4);
+    // strap coil dispenser and control box beside the arch
+    c.box(0.9, 1.0, 0.9, C.body2, ax + 2.4, 0, az + 0.6, 0.1);
+    const ch = new THREE.Group(); ch.position.set(ax + 2.4, 1.55, az + 0.6); ch.rotation.z = Math.PI / 2; c.g.add(ch);
+    const coil = D(c.cyl(0.5, 0.22, 0x2b45d6, 0, 0, 0, 16, ch)); c.cyl(0.18, 0.24, 0xe3e7ee, 0, 0, 0, 12, ch);
+    c.anims.push((t, dt) => { coil.rotation.y += dt * 2; });
+    c.box(0.7, 1.4, 0.4, C.body, ax - 2.3, 0, az - 0.5, 0.08); c.buttons(ax - 2.3, 1.0, az - 0.72, -1); c.estop(ax - 2.3, 0.6, az - 0.72, -1);
+    c.outline(ax - 2.9, ax + 3.0, az - 1.1, az + 1.3);
   }, [261, 361]);
   // baler: outside against the north wall, fed through a chute in the wall; bales come out the east end
   machine('Baler', 'Baler', 'Baler', (c) => {
@@ -1037,6 +1320,22 @@ function buildPeople(scene, anims) {
     { pts: [[898, 140], [922, 140], [922, 186], [898, 186]], speed: 1.1 },
     { pts: [[1009, 200], [1013, 200], [1013, 300], [1009, 300]], speed: 0.9 },
   ];
+  // painted walkways (green with yellow edges) under the long walking loops
+  { const wg = new THREE.Group(); scene.add(wg);
+    loops.forEach((lp) => {
+      const xs = lp.pts.map((p) => p[0]), ys = lp.pts.map((p) => p[1]);
+      const a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys);
+      if (Math.min(b - a, d - c) > 15) return; // an area, not a lane
+      const x0 = X(a) - 0.9, x1 = X(b) + 0.9, z0 = Z(c) - 0.9, z1 = Z(d) + 0.9;
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), smat(0xd8e9da)); p.rotation.x = -Math.PI / 2; p.position.set((x0 + x1) / 2, 0.008, (z0 + z1) / 2); p.receiveShadow = true; wg.add(p);
+      const ln = (w, dd, x, z) => { const o = new THREE.Mesh(boxG(w, 0.012, dd), smat(C.yellow)); o.position.set(x, 0.012, z); o.receiveShadow = true; wg.add(o); };
+      if (b - a >= d - c) { ln(x1 - x0, 0.12, (x0 + x1) / 2, z0); ln(x1 - x0, 0.12, (x0 + x1) / 2, z1); }
+      else { ln(0.12, z1 - z0, x0, (z0 + z1) / 2); ln(0.12, z1 - z0, x1, (z0 + z1) / 2); }
+      // walking-man arrows painted along the lane
+      const long = Math.max(x1 - x0, z1 - z0), n = Math.floor(long / 9);
+      for (let k = 1; k <= n; k++) { const u = k / (n + 1); const o = new THREE.Mesh(new THREE.CircleGeometry(0.35, 16), smat(0xffffff)); o.rotation.x = -Math.PI / 2; o.position.set(b - a >= d - c ? x0 + u * (x1 - x0) : (x0 + x1) / 2, 0.014, b - a >= d - c ? (z0 + z1) / 2 : z0 + u * (z1 - z0)); wg.add(o); }
+    });
+    bake(wg); }
   loops.forEach((lp, i) => {
     const path = roundedPath(lp.pts, 0.6, true), L = path.getLength();
     for (let k = 0; k < (i < 4 ? 2 : 1); k++) {
