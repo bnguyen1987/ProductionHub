@@ -3113,12 +3113,12 @@ function spot(cx, cy, face) {
   return { p: [cx, cy], face, at: [cx - dx * REACH, cy - dy * REACH], approach: [cx - dx * BACK, cy - dy * BACK] };
 }
 let palletN = 0;
-function palletObj(parent, h = 1.1) {
+function palletObj(parent, h = 1.1, sheets = false) { // sheets: a WIP stack of flat corrugated sheets (never finished bundles)
   const g = new THREE.Group(); parent.add(g);
   pallet(g, 0, 0, 0, (parent.children.length) % 3);
   // load: a stack of flat sheets (the side shows each sheet), two straps and corner boards; scales with the load
   const strap = smat(0x2b3f73, { roughness: 0.5 }), cb = smat(0xcfb58a, { roughness: 0.9 });
-  const n = palletN++, bundled = n % 3 !== 0;
+  const n = palletN++, bundled = !sheets && n % 3 !== 0;
   let load;
   if (!bundled) { load = new THREE.Mesh(stackBox(1.4, h, 1.3), stackMats()); load.castShadow = true; load.receiveShadow = true; }
   else { // finished goods: layers of tied bundles of folded boxes, each layer turned the other way, slightly uneven
@@ -3146,7 +3146,7 @@ function buildForklifts(scene, anims) {
   // ---- staging areas ----
   const decor = new THREE.Group(); scene.add(decor);
   const empties = (px, py, n = 6) => { for (let i = 0; i < n; i++) pallet(decor, X(px) + ((i * 7) % 3 - 1) * 0.03, i * 0.205, Z(py), i); };
-  const full = (px, py, two = false) => { const a = palletObj(decor); a.position.set(X(px), 0, Z(py)); if (two) { const b = palletObj(decor); b.position.set(X(px), 1.32, Z(py)); } };
+  const full = (px, py, two = false, sheets = false) => { const a = palletObj(decor, 1.1, sheets); a.position.set(X(px), 0, Z(py)); if (two) { const b = palletObj(decor, 1.1, sheets); b.position.set(X(px), 1.32, Z(py)); } };
   const AREAS = {
     A: [290, 350, 380, 410, 440].map((y) => spot(128, y, 'w')),     // west wall
     B: [735, 760, 785, 810, 835].map((x) => spot(x, 205, 'n')),     // by maintenance
@@ -3154,11 +3154,15 @@ function buildForklifts(scene, anims) {
   };
   [290, 350, 380, 410, 440].forEach((y, i) => full(100, y, i % 2 === 0));
   empties(72, 300); empties(72, 360, 5); empties(72, 420, 7);
-  [735, 760, 810, 835].forEach((x, i) => full(x, 184, i % 2 === 1));
+  [735, 760, 810, 835].forEach((x, i) => full(x, 184, i % 2 === 1, true));
+  // WIP: flat sheets from the corrugator waiting for their machine, stacked on pallets in the open floor east of the presses
+  // (two blocks with a walkway between, clear of the forklift aisles at x 708 and 760)
+  for (const [x0, x1, y0, y1] of [[722, 748, 232, 318], [774, 822, 232, 318], [726, 748, 498, 556], [774, 798, 498, 556]])
+    for (let px = x0; px <= x1; px += 17) for (let py = y0; py <= y1; py += 17) full(px, py, ((px + py) / 17 | 0) % 3 !== 0, true);
   empties(852, 230, 5); empties(805, 448, 6); empties(830, 448, 4);
   bake(decor);
   for (const slots of Object.values(AREAS)) for (const sl of slots) {
-    sl.obj = palletObj(scene); sl.obj.position.set(X(sl.p[0]), 0, Z(sl.p[1]));
+    sl.obj = palletObj(scene, 1.1, slots !== AREAS.A); sl.obj.position.set(X(sl.p[0]), 0, Z(sl.p[1])); // B and C hold WIP sheets; A (west wall) finished goods
     sl.full = true; sl.reserved = false; sl.restockAt = 0;
   }
   // ---- where the pallets go ----
@@ -3257,7 +3261,7 @@ function buildForklifts(scene, anims) {
             f.load.visible = false;
             if (!st.dest.truck) { // set it on the machine's infeed; it gets used up
               f.load.getWorldPosition(wp);
-              const o = palletObj(scene); o.position.set(wp.x, 0.05, wp.z); o.rotation.y = yaw;
+              const o = palletObj(scene, 1.1, true); o.position.set(wp.x, 0.05, wp.z); o.rotation.y = yaw; // WIP sheets at the machine infeed
               dropped.push({ obj: o, life: 16, total: 16 });
             }
           }
