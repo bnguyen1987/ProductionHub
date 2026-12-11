@@ -436,7 +436,7 @@ function build(wrap, focusId) {
   const machines = new Map(); // id -> record
   const pickables = [];
 
-  PEOPLE.length = 0; EMERG.mode = null;
+  PEOPLE.length = 0; DOOR_SEGS.length = 0; NAV.grid = null; EMERG.mode = null;
   buildPlant(scene, anims);
   buildMachines(scene, anims, machines, pickables);
   const crew = buildPeople(scene, anims, machines);
@@ -461,7 +461,7 @@ function build(wrap, focusId) {
   $('#flFire').onclick = () => setDrill('fire'); $('#flLock').onclick = () => setDrill('lock'); $('#flEnd').onclick = () => setDrill(null);
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
-  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; } // for testing only
+  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; } // for testing only
   // name tags keep about the same size on screen at any zoom
   const tags = [];
   scene.traverse((o) => { if (o.isSprite) { o.userData.base = o.scale.clone(); tags.push(o); } });
@@ -669,8 +669,7 @@ function build(wrap, focusId) {
     const dt = Math.min(clock.getDelta(), 0.05);
     t += dt;
     for (const f of anims) f(t, dt);
-    stripes().offset.x -= dt * 1.6;
-    belt().offset.x -= dt * 2.2;
+    if (!EMERG.mode) { stripes().offset.x -= dt * 1.6; belt().offset.x -= dt * 2.2; } // conveyors stop during a drill
     // hover tint + pulsing glow on the selected machine
     for (const m of machines.values()) {
       const target = m === selected ? glowCol : m === hovered ? hoverCol : none;
@@ -714,6 +713,7 @@ function buildPlant(scene, anims) {
   const WALLS = []; // drawing px segments, for hanging extinguishers
   // a closed door filling the opening between two drawing points (double door if it's wide), with a header above
   const doorIn = (ax, ay, bx, by, h = 2.4, t = 0.3) => {
+    DOOR_SEGS.push([X(ax), Z(ay), X(bx), Z(by)]);
     const a = V(ax, ay), b = V(bx, by), len = a.distanceTo(b), ang = -Math.atan2(b.z - a.z, b.x - a.x);
     const grp = new THREE.Group(); grp.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2); grp.rotation.y = ang; g.add(grp);
     const leaves = len > 1.7 ? 2 : 1, lw = len / leaves - 0.04;
@@ -826,9 +826,9 @@ function buildPlant(scene, anims) {
   // maintenance shop: workbench with vise, pegboard of tools, rolling tool chests, parts shelving with bins, drill press, welder
   F.workbench(X(780), Z(140), 0);
   F.pegboard(X(780), Z(147.5), Math.PI);
-  F.toolChest(X(830), Z(140), Math.PI / 2); F.toolChest(X(822), Z(122), 0, 0x1f4f9c);
+  F.toolChest(X(822), Z(100), 0); F.toolChest(X(768), Z(104), 0, 0x1f4f9c);
   F.partsShelf(X(800), Z(97), 0); F.partsShelf(X(765), Z(97), 0);
-  F.drillPress(X(757), Z(122)); F.welder(X(842), Z(108));
+  F.drillPress(X(752), Z(118)); F.welder(X(838), Z(96));
   // break area by maintenance: tables with chairs, vending machines, microwave counter, water cooler
   for (const py of [100, 118, 136]) F.lunchTable(X(726), Z(py), 2.4, 1.1, 2);
   F.vending(X(704), Z(95), Math.PI / 2, 0); F.vending(X(704), Z(104), Math.PI / 2, 1);
@@ -1083,7 +1083,7 @@ function buildPlant(scene, anims) {
     const lbl = canvasTex('inkroom', 128, (x, S) => { x.fillStyle = '#fff'; x.fillRect(0, 0, S, S); x.fillStyle = '#c8302e'; x.fillRect(0, 0, S, 36); x.fillStyle = '#fff'; x.font = 'bold 22px Arial'; x.textAlign = 'center'; x.fillText('INK', S / 2, 26); x.fillStyle = '#111'; x.font = 'bold 15px Arial'; ['STORAGE', 'NO SMOKING', 'SDS ON FILE'].forEach((t, i) => x.fillText(t, S / 2, 62 + i * 24)); });
     const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshStandardMaterial({ map: lbl })); sg.position.set(ix - 1.2, 2.7, iz - 0.5); sg.rotation.y = Math.PI; g.add(sg); }
   // gas unit heaters hung high on the walls (louvered fronts, gas pipe and flue)
-  for (const [a, b] of [[48, 330], [48, 560], [200, 690], [450, 690], [700, 690], [160, 85], [880, 690]]) {
+  for (const [a, b] of [[48, 330], [48, 560], [200, 690], [450, 690], [700, 690], [160, 85], [1000, 690]]) {
     const e = mountOn(a, b, false);
     e.add(mesh(boxG(1.0, 0.7, 0.7), smat(0xb9bec6, { metalness: 0.4, roughness: 0.4 }), 0, 1.65, 0.45));          // on brackets just under the top of the wall
     for (let k = 0; k < 5; k++) e.add(mesh(boxG(0.9, 0.03, 0.06), smat(0x5d636b), 0, 1.42 + k * 0.11, 0.81, false));
@@ -1109,12 +1109,13 @@ function buildPlant(scene, anims) {
     for (const sz of [-0.25, 0.25]) g.add(mesh(boxG(1.6, 0.6, 0.05), smat(0x5d636b, { metalness: 0.5 }), cx, 0.7, cz + sz));
     g.add(mesh(boxG(1.5, 1.2, 0.06), smat(0xffffff, { map: dieTex(1), roughness: 0.8 }), cx, 1.0, cz)); }
   // employee lockers by the break area (two banks, vents, handles, a few name tags)
-  for (let k = 0; k < 12; k++) { const x = X(640) + k * 0.62, z = Z(86) + 0.4, col = k < 6 ? 0x5d7ea8 : 0x8a97a8;
+  // (along the south wall, out of the way of the drive-in door)
+  for (let k = 0; k < 12; k++) { const x = X(862) + k * 0.62, z = Z(698) - 0.6, col = k < 6 ? 0x5d7ea8 : 0x8a97a8;
     g.add(mesh(boxG(0.6, 2.1, 0.6), smat(col, { metalness: 0.4, roughness: 0.45 }), x, 1.05, z));
-    for (const y of [1.9, 1.75]) g.add(mesh(boxG(0.3, 0.03, 0.01), smat(0x2a2d31), x, y, z + 0.305, false));
-    g.add(mesh(boxG(0.04, 0.14, 0.04), smat(0xd6dbe1, { metalness: 0.8 }), x + 0.2, 1.1, z + 0.32, false));
-    if (k % 3 !== 1) g.add(mesh(boxG(0.18, 0.06, 0.005), smat(0xffffff), x, 1.45, z + 0.305, false)); }
-  g.add(mesh(boxG(4.5, 0.12, 0.35), smat(0x8a6845), X(640) + 3.4, 0.45, Z(86) + 1.3)); for (const dx of [0.5, 3.4, 6.3]) g.add(mesh(boxG(0.08, 0.45, 0.3), smat(0x5d636b), X(640) + dx, 0.22, Z(86) + 1.3)); // locker-room bench
+    for (const y of [1.9, 1.75]) g.add(mesh(boxG(0.3, 0.03, 0.01), smat(0x2a2d31), x, y, z - 0.305, false));
+    g.add(mesh(boxG(0.04, 0.14, 0.04), smat(0xd6dbe1, { metalness: 0.8 }), x + 0.2, 1.1, z - 0.32, false));
+    if (k % 3 !== 1) g.add(mesh(boxG(0.18, 0.06, 0.005), smat(0xffffff), x, 1.45, z - 0.305, false)); }
+  g.add(mesh(boxG(4.5, 0.12, 0.35), smat(0x8a6845), X(862) + 3.4, 0.45, Z(698) - 1.5)); for (const dx of [1.3, 3.4, 5.5]) g.add(mesh(boxG(0.08, 0.45, 0.3), smat(0x5d636b), X(862) + dx, 0.22, Z(698) - 1.5)); // locker-room bench
   // fire sprinkler risers (red pipe, control valve, gauges, alarm bell) and an AED cabinet in the hall
   for (const [a, b] of [[48, 220], [840, 690], [300, 86]]) { const e = mountOn(a, b, false);
     e.add(mesh(cylG(0.16, 3.6, 14), smat(0xc8302e, { roughness: 0.4, metalness: 0.3 }), 0, 1.8, 0.35));
@@ -1169,14 +1170,15 @@ function buildPlant(scene, anims) {
   // finished goods staged for shipping: painted lanes, stretch-wrapped pallets of bundled boxes, lane signs
   { const wrapM = smat(0xdfe9f0, { transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.3, depthWrite: false });
     const bund = smat(C.kraft, { map: stackTex(), roughness: 0.9 }), cap = smat(0xd9c39a, { roughness: 0.9 });
-    [600, 655, 685].forEach((lx, li) => {
-      const x = X(lx);
-      for (const sx of [-1, 1]) g.add(mesh(boxG(0.1, 0.012, 6.6), smat(0xffffff), x + sx * 1.15, 0.008, Z(142), false)); // lane lines
+    // three lanes running east–west south of the dock, kept clear of the drive-in door's path (flatbeds come in there)
+    [232, 256, 280].forEach((ly, li) => {
+      const zL = Z(ly);
+      for (const sz of [-1, 1]) g.add(mesh(boxG(6.6, 0.012, 0.1), smat(0xffffff), X(598), 0.008, zL + sz * 1.15, false)); // lane lines
       const lbl = canvasTex('lane' + li, 128, (c, S) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, S, S); c.fillStyle = '#1d2a4f'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.fillText('LANE', S / 2, 50); c.font = 'bold 54px Arial'; c.fillText(String(li + 1), S / 2, 108); });
-      const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), smat(0xffffff, { map: lbl })); sg.rotation.x = -Math.PI / 2; sg.position.set(x, 0.012, Z(142) + 3.7); g.add(sg);
-      [124, 142, 160].forEach((py, k) => {
+      const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), smat(0xffffff, { map: lbl })); sg.rotation.x = -Math.PI / 2; sg.rotation.z = -Math.PI / 2; sg.position.set(X(598) - 3.7, 0.012, zL); g.add(sg);
+      [578, 598, 618].forEach((px, k) => {
         if ((li + k) % 4 === 3) return; // an empty spot in the lane
-        const z = Z(py), tiers = (li + k) % 2 ? 2 : 1;
+        const x = X(px), z = zL, tiers = (li + k) % 2 ? 2 : 1;
         for (let tier = 0; tier < tiers; tier++) {
           const y0 = tier * 1.55;
           pallet(g, x, y0, z, k + li);
@@ -1435,8 +1437,9 @@ function buildMachines(scene, anims, machines, pickables) {
     const group = new THREE.Group(); scene.add(group);
     const mats = [];
     const mm = new Map();
+    const mAnims = { push: (f) => anims.push((t, dt) => { if (!EMERG.mode) f(t, dt); }) }; // machines stop during a drill
     const ctx = {
-      g: group, anims, id, name, th: THEME, ink: 0,
+      g: group, anims: mAnims, id, name, th: THEME, ink: 0,
       brand: (name.match(/EMBA|McKinley|Marumatsu|Isowa|Shanghai|Jumbo/i) || [''])[0],
       m(color, extra) { const k = color + JSON.stringify(extra || {}); if (!mm.has(k)) { const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.08, ...(KRAFT.has(color) ? { map: boardTex(), roughness: 0.9 } : {}), ...(extra || {}) }); mm.set(k, m); mats.push(m); } return mm.get(k); },
       box(w, h, d, color, x, y, z, r = 0.14, parent = group) { const o = mesh(rbox(w, h, d, r), this.m(color), x, y + h / 2, z); parent.add(o); return o; },
@@ -1507,7 +1510,7 @@ function buildMachines(scene, anims, machines, pickables) {
         const b = mesh(cylG(0.16, 0.28, 10), new THREE.MeshStandardMaterial({ color: C.amber, emissive: C.amber, emissiveIntensity: 0.15 }), x, y + 1.5, z, false); parent.add(b);
         const r = mesh(cylG(0.16, 0.28, 10), this.m(0x8c2a2b), x, y + 0.92, z, false); parent.add(r);
         const ph = Math.random() * 6;
-        anims.push((t) => { lm.emissiveIntensity = 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); });
+        anims.push((t) => { lm.emissiveIntensity = EMERG.mode ? 0.05 : 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); }); // dark when stopped for a drill
       },
     };
     fn(ctx);
@@ -1999,6 +2002,87 @@ function buildMachines(scene, anims, machines, pickables) {
 // ---------- drills: fire evacuation and lockdown ----------
 const EMERG = { mode: null };   // null | 'fire' | 'lock'
 const PEOPLE = [];               // every worker made by person()
+const DOOR_SEGS = [];            // door openings (world x/z of both ends): people can walk through these
+// ---- walkable map for drills: a 0.5-unit grid of the whole site, built from the real geometry ----
+// A cell is blocked if any surface sits between knee and head height there (walls, machines, racks, desks, cars...).
+const NAV = { x0: X(-130), z0: Z(-270), cs: 0.5, nx: 0, nz: 0, grid: null };
+function buildNav(scene) {
+  NAV.nx = Math.ceil((ROAD_X + 10 - NAV.x0) / NAV.cs); NAV.nz = Math.ceil((Z(780) - NAV.z0) / NAV.cs);
+  const grid = new Uint8Array(NAV.nx * NAV.nz), skip = new Set();
+  for (const p of PEOPLE) p.g.traverse((o) => skip.add(o));
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const lo = 0.35, hi = 2.1;
+  const mark = (x0, x1, z0, z1) => {
+    const i0 = Math.max(0, Math.floor((x0 - NAV.x0) / NAV.cs)), i1 = Math.min(NAV.nx - 1, Math.floor((x1 - NAV.x0) / NAV.cs));
+    const j0 = Math.max(0, Math.floor((z0 - NAV.z0) / NAV.cs)), j1 = Math.min(NAV.nz - 1, Math.floor((z1 - NAV.z0) / NAV.cs));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) grid[j * NAV.nx + i] = 1;
+  };
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!o.isMesh || skip.has(o) || !o.visible || (o.material && o.material.blending === THREE.AdditiveBlending)) return;
+    let vis = true; for (let p = o.parent; p; p = p.parent) if (!p.visible) vis = false; if (!vis) return;
+    const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count, m = o.matrixWorld;
+    // ground under this object: the yard is 0.27 lower than the plant floor (and the truck well a metre lower again)
+    for (let k = 0; k < n; k += 3) {
+      const ia = idx ? idx.getX(k) : k, ib = idx ? idx.getX(k + 1) : k + 1, ic = idx ? idx.getX(k + 2) : k + 2;
+      a.fromBufferAttribute(pos, ia).applyMatrix4(m); b.fromBufferAttribute(pos, ib).applyMatrix4(m); c.fromBufferAttribute(pos, ic).applyMatrix4(m);
+      const gr = (v) => v.y - (inPlant(v.x, v.z) ? 0 : -0.27 + wellY(v.x, v.z)); // height above the ground right under each corner
+      if (Math.max(a.y, b.y, c.y) - Math.min(a.y, b.y, c.y) < 0.02 && Math.max(a.y, b.y, c.y) < 0.3) continue; // flat ground / floor surfaces
+      const ra = gr(a), rb = gr(b), rc = gr(c), ymin = Math.min(ra, rb, rc), ymax = Math.max(ra, rb, rc);
+      if (ymax < lo || ymin > hi) continue;
+      mark(Math.min(a.x, b.x, c.x) - 0.05, Math.max(a.x, b.x, c.x) + 0.05, Math.min(a.z, b.z, c.z) - 0.05, Math.max(a.z, b.z, c.z) + 0.05);
+    }
+  });
+  // the truck well is a drop: keep out
+  mark(WELL.x0, WELL.x1, YARD.wall - WELL.flat - WELL.ramp, YARD.wall);
+  // doorways are open (the door leaves swing)
+  for (const [ax, az, bx, bz] of DOOR_SEGS) {
+    const L = Math.hypot(bx - ax, bz - az), steps = Math.ceil(L / 0.25);
+    for (let k = 1; k < steps; k++) { const x = ax + (bx - ax) * k / steps, z = az + (bz - az) * k / steps;
+      for (let d = -0.9; d <= 0.9; d += 0.25) { const nx2 = -(bz - az) / L, nz2 = (bx - ax) / L, i = Math.floor((x + nx2 * d - NAV.x0) / NAV.cs), j = Math.floor((z + nz2 * d - NAV.z0) / NAV.cs); if (i >= 0 && j >= 0 && i < NAV.nx && j < NAV.nz) grid[j * NAV.nx + i] = 0; } }
+  }
+  NAV.grid = grid;
+}
+const inPlant = (x, z) => x > X(35) && x < X(1078) && z > Z(78) && z < Z(698);
+const cellOf = (x, z) => [Math.floor((x - NAV.x0) / NAV.cs), Math.floor((z - NAV.z0) / NAV.cs)];
+const free = (i, j) => i >= 0 && j >= 0 && i < NAV.nx && j < NAV.nz && !NAV.grid[j * NAV.nx + i];
+function nearestFree(i, j) {
+  if (free(i, j)) return [i, j];
+  for (let r = 1; r < 40; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if ((Math.abs(di) === r || Math.abs(dj) === r) && free(i + di, j + dj)) return [i + di, j + dj];
+  return [i, j];
+}
+// A* on the grid (8 directions, no corner cutting), then straightened with line-of-sight checks
+function navPath(x0, z0, x1, z1) {
+  const [si, sj] = cellOf(x0, z0), [gi, gj] = nearestFree(...cellOf(x1, z1));
+  const N = NAV.nx, start = sj * N + si, goal = gj * N + gi;
+  const gS = new Float32Array(N * NAV.nz).fill(Infinity), came = new Int32Array(N * NAV.nz).fill(-1), closed = new Uint8Array(N * NAV.nz);
+  const heap = [], push = (k, f) => { heap.push([f, k]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  const h = (k) => { const dx = Math.abs((k % N) - gi), dz = Math.abs(Math.floor(k / N) - gj); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+  gS[start] = 0; push(start, h(start));
+  let guard = 0;
+  while (heap.length && guard++ < 400000) {
+    const [, k] = pop(); if (closed[k]) continue; closed[k] = 1; if (k === goal) break;
+    const i = k % N, j = Math.floor(k / N);
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue; const ni = i + di, nj = j + dj;
+      const near = Math.abs(ni - si) <= 7 && Math.abs(nj - sj) <= 7 && ni >= 0 && nj >= 0 && ni < N && nj < NAV.nz; // getting up from a desk / out of a chair
+      if (!free(ni, nj) && !near) continue;
+      if (di && dj && !near && (!free(i + di, j) || !free(i, j + dj))) continue;
+      const nk = nj * N + ni, ng = gS[k] + (di && dj ? 1.414 : 1) * (free(ni, nj) ? 1 : 4);
+      if (ng < gS[nk]) { gS[nk] = ng; came[nk] = k; push(nk, ng + h(nk)); }
+    }
+  }
+  if (came[goal] < 0 && goal !== start) return null;
+  const cells = []; for (let k = goal; k >= 0; k = came[k]) { cells.unshift(k); if (k === start) break; }
+  const clear = (k0, k1) => { const i0 = k0 % N, j0 = Math.floor(k0 / N), i1 = k1 % N, j1 = Math.floor(k1 / N), n = Math.max(Math.abs(i1 - i0), Math.abs(j1 - j0)) * 2;
+    for (let s = 0; s <= n; s++) { const fi = i0 + (i1 - i0) * s / n, fj = j0 + (j1 - j0) * s / n; for (const [oi, oj] of [[0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]]) if (!free(Math.floor(fi + 0.5 + oi), Math.floor(fj + 0.5 + oj))) return false; } return true; };
+  const pts = [cells[0]]; let anchor = 0;
+  for (let k = 2; k < cells.length; k++) if (!clear(cells[anchor], cells[k])) { pts.push(cells[k - 1]); anchor = k - 1; }
+  pts.push(cells[cells.length - 1]);
+  return pts.map((k) => { const x = NAV.x0 + ((k % N) + 0.5) * NAV.cs, z = NAV.z0 + (Math.floor(k / N) + 0.5) * NAV.cs; return [x, groundY(x, z), z]; });
+}
+const groundY = (x, z) => inPlant(x, z) || (x > X(931) && x < X(967) && z > Z(78) - 0.5) ? 0 : (Math.abs(x - X(RAMP.x)) < RAMP.half * SC && z > Z(78) - RAMP.len ? -0.27 * (Z(78) - z) / RAMP.len : -0.27);
 const ASM = () => ({ x: X(772) + 5 * 2.9, z: YARD.far + 2 }); // assembly point (the X in the front lot)
 const pxOf = (x, z) => [x / SC + OX, z / SC + OY];
 // open aisles on the plant floor (drawing px): people walk these instead of through machines
@@ -2020,7 +2104,7 @@ function drillController(anims, scene) {
   const restore = (p, sn) => { p.g.position.copy(sn.pos); p.g.rotation.y = sn.rot; p.g.visible = sn.vis; [p.legL, p.legR, p.knL, p.knR, p.armL, p.armR, p.elL, p.elR, p.up].forEach((o, i) => o.rotation.set(...sn.r[i])); };
   ctl.start = (mode) => {
     if (EMERG.mode) ctl.stop();
-    EMERG.mode = mode; ctl.list = [];
+    EMERG.mode = mode; ctl.list = []; NAV.grid = null;
     const asm = ASM(), used = {};
     let n = 0;
     for (const p of PEOPLE) {
@@ -2029,9 +2113,12 @@ function drillController(anims, scene) {
       const outside = py < 80 || px > 1078;
       const office = !outside && px >= 845, brk = !outside && px >= 698 && px <= 748 && py <= 152;
       let route = [];                                              // [px, py, y]
+      if (!NAV.grid) buildNav(scene);
       if (mode === 'fire') {
         const k = n++, col = k % 10, row = Math.floor(k / 10);             // lined up in rows on the X, facing the building (for the head count)
         const goal = [asm.x + (col - 4.5) * 0.85 + (row % 2) * 0.3, asm.z + 2.0 - row * 0.95];
+        const nav = navPath(p.g.position.x, p.g.position.z, goal[0], goal[1]);
+        if (nav) { ctl.list.push({ p, sn, pts: [[p.g.position.x, p.g.position.y, p.g.position.z], ...nav, [goal[0], -0.27, goal[1]]], i: 0, done: false, speed: 2.4 + (k % 4) * 0.25, face: [asm.x, asm.z] }); p.g.visible = true; p.up.rotation.set(0, 0, 0); continue; }
         const toRamp = [[680, 110, 0], [680, 79, 0], [680, -12, -0.27], [745, -110, -0.27]];
         if (outside) route = [];
         else if (office) route = [[950, 140, 0], [950, 120, 0], [945, 82, 0], [945, 70, -0.27], [945, 20, -0.27]];
@@ -2045,6 +2132,8 @@ function drillController(anims, scene) {
         if (outside) best = [1048, 168];
         const key = best.join(','), c = used[key] = (used[key] || 0) + 1;
         const goal = [X(best[0]) + ((c % 3) - 1) * 0.9, Z(best[1]) - 1.2 + Math.floor(c / 3) * 0.8];
+        { const nav = navPath(p.g.position.x, p.g.position.z, goal[0], goal[1]);
+          if (nav) { const last = nav[nav.length - 1]; ctl.list.push({ p, sn, pts: [[p.g.position.x, p.g.position.y, p.g.position.z], ...nav], i: 0, done: false, speed: 3.6, face: null, hide: last }); p.g.visible = true; p.up.rotation.set(0, 0, 0); continue; } }
         if (outside) route = [[945, 20, -0.27], [945, 70, -0.27], [945, 82, 0], [950, 120, 0], [950, 140, 0]];
         else if (!office && !brk) route = [...aislePath(px, py, 'D').map(([a, b]) => [a, b, 0])];
         if (!office && !brk && best[0] > 845 && !outside) route.push([850, 200, 0]);
@@ -2167,19 +2256,6 @@ function buildPeople(scene, anims) {
     { pts: [[898, 140], [922, 140], [922, 186], [898, 186]], speed: 1.1 },
     { pts: [[1009, 200], [1013, 200], [1013, 300], [1009, 300]], speed: 0.9 },
   ];
-  // painted walkways (green with yellow edges) under the long walking loops
-  { const wg = new THREE.Group(); scene.add(wg);
-    loops.forEach((lp) => {
-      const xs = lp.pts.map((p) => p[0]), ys = lp.pts.map((p) => p[1]);
-      const a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys);
-      if (Math.min(b - a, d - c) > 15) return; // an area, not a lane
-      const x0 = X(a) - 0.9, x1 = X(b) + 0.9, z0 = Z(c) - 0.9, z1 = Z(d) + 0.9;
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), smat(0xd8e9da)); p.rotation.x = -Math.PI / 2; p.position.set((x0 + x1) / 2, 0.008, (z0 + z1) / 2); p.receiveShadow = true; wg.add(p);
-      const ln = (w, dd, x, z) => { const o = new THREE.Mesh(boxG(w, 0.012, dd), smat(C.yellow)); o.position.set(x, 0.012, z); o.receiveShadow = true; wg.add(o); };
-      if (b - a >= d - c) { ln(x1 - x0, 0.12, (x0 + x1) / 2, z0); ln(x1 - x0, 0.12, (x0 + x1) / 2, z1); }
-      else { ln(0.12, z1 - z0, x0, (z0 + z1) / 2); ln(0.12, z1 - z0, x1, (z0 + z1) / 2); }
-    });
-    bake(wg); }
   loops.forEach((lp, i) => {
     const path = roundedPath(lp.pts, 0.6, true), L = path.getLength();
     for (let k = 0; k < (i < 4 ? 2 : 1); k++) {
@@ -2262,7 +2338,7 @@ function buildPeople(scene, anims) {
       pile.position.set(x + dir * 1.7, 0.02, z);
     }); }
   // pairs of workers stopped to talk: gesturing, nodding, shifting weight
-  for (const [px, py] of [[600, 262], [690, 560]]) {
+  for (const [px, py] of [[712, 252], [690, 560]]) {
     [0, 1].forEach((k) => {
       const p = person(scene, { skin: SKINS[(px + k) % SKINS.length], hat: k ? 0xffffff : C.blue, vest: k ? 0xc6e03a : C.amber }); crew.push(p.g);
       p.g.position.set(X(px) + (k ? 0.65 : -0.65), 0, Z(py)); p.g.rotation.y = k ? Math.PI : 0;
@@ -2276,31 +2352,6 @@ function buildPeople(scene, anims) {
       });
     });
   }
-  // ride-on floor scrubber going up and down the main aisle, leaving a wet shine behind it
-  { const sc = new THREE.Group(); scene.add(sc);
-    sc.add(mesh(rbox(1.6, 0.9, 1.0, 0.12, true), smat(0x1f4fbf, { roughness: 0.4, metalness: 0.2 }), 0, 0.55, 0));
-    sc.add(mesh(rbox(0.6, 0.5, 0.9, 0.1, true), smat(0x1c1e21), -0.6, 1.2, 0));
-    sc.add(mesh(boxG(0.3, 0.12, 1.2), smat(0x2a2d31), 0.75, 0.08, 0)); sc.add(mesh(cylG(0.18, 0.15, 12), smat(0x1c1e21), 0.5, 0.18, 0.5).rotateX(Math.PI / 2)); sc.add(mesh(cylG(0.18, 0.15, 12), smat(0x1c1e21), 0.5, 0.18, -0.5).rotateX(Math.PI / 2));
-    sc.add(mesh(boxG(0.1, 0.1, 1.3), smat(C.amber), -0.85, 0.1, 0)); // squeegee
-    const sw = mesh(new THREE.TorusGeometry(0.17, 0.03, 6, 14), smat(0x1c1e21), 0.35, 1.45, 0); sw.rotation.y = Math.PI / 2; sw.rotation.x = 0.6; sc.add(sw);
-    const bc = new THREE.MeshStandardMaterial({ color: C.amber, emissive: 0xff8a00, emissiveIntensity: 1 }); sc.add(mesh(cylG(0.08, 0.15, 10), bc, -0.6, 1.55, 0.3, false));
-    const d = person(scene); sc.add(d.g); d.g.position.set(-0.3, 0.5, 0); d.legL.rotation.z = d.legR.rotation.z = 1.4; d.knL.rotation.z = d.knR.rotation.z = -1.4; d.armL.rotation.z = d.armR.rotation.z = 1.0; d.elL.rotation.z = d.elR.rotation.z = 0.5;
-    const wet = []; const wetM = smat(0x9fb0c0, { transparent: true, opacity: 0.25, roughness: 0.02, metalness: 0.6, depthWrite: false });
-    for (let i = 0; i < 14; i++) { const w = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), wetM); w.rotation.x = -Math.PI / 2; w.position.y = 0.013; w.visible = false; scene.add(w); wet.push({ w, life: 0 }); }
-    let z = Z(230), dir = 1, wi = 0, lastDrop = 0;
-    anims.push((t, dt) => { if (EMERG.mode) return;
-      z += dir * dt * 1.1; if (z > Z(640)) dir = -1; if (z < Z(230)) dir = 1;
-      sc.position.set(X(752), 0, z); sc.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2;
-      bc.emissiveIntensity = 0.3 + 1.1 * Math.max(0, Math.sin(t * 7));
-      if (t - lastDrop > 0.7) { lastDrop = t; const it = wet[wi++ % wet.length]; it.w.position.set(X(752), 0.013, z - dir * 1.1); it.w.visible = true; it.life = 9; }
-      for (const it of wet) if (it.life > 0) { it.life -= dt; it.w.scale.setScalar(Math.max(0.2, it.life / 9)); if (it.life <= 0) it.w.visible = false; }
-    }); }
-  // maintenance tech kneeling at the Isowa, working with a wrench (and a lockout padlock on the panel)
-  { const p = person(scene, { skin: SKINS[2], hat: 0xffffff, vest: 0xf26a1b }); crew.push(p.g);
-    p.g.position.set(X(998), 0, Z(640)); p.g.rotation.y = -Math.PI / 2;
-    p.legL.rotation.z = 1.5; p.knL.rotation.z = -1.6; p.legR.rotation.z = 0.2; p.knR.rotation.z = -2.2; p.g.position.y = -0.38;
-    const wr = mesh(boxG(0.04, 0.35, 0.06), smat(0xc3c9d3, { metalness: 0.8 }), 0, -0.45, 0); p.elR.add(wr);
-    anims.push((t) => { if (EMERG.mode) return; p.up.rotation.z = -0.35; p.armR.rotation.z = 1.1 + Math.sin(t * 3) * 0.25; p.elR.rotation.z = 0.6 + Math.sin(t * 3) * 0.3; p.armL.rotation.z = 1.2; p.elL.rotation.z = 0.4; p.up.rotation.y = Math.sin(t * 0.3) * 0.15; }); }
   // a few birds wheeling high over the lot
   { const birdM = smat(0x2a2d31);
     for (let i = 0; i < 6; i++) { const b = new THREE.Group(); scene.add(b);
