@@ -2504,7 +2504,7 @@ function buildMachines(scene, anims, machines, pickables) {
   }, [261, 361]);
   // baler: outside against the north wall, fed through a chute in the wall; bales come out the east end
   machine('Baler', 'Baler', 'Baler', (c) => {
-    const x0 = X(359), x1 = X(449), xc = (x0 + x1) / 2, L = x1 - x0, zc = Z(78) - 2.0, y0 = -1.27; // in the truck well
+    const x0 = X(359), x1 = X(449), xc = (x0 + x1) / 2, L = x1 - x0, zc = Z(78) - 2.0, y0 = -0.27 - WELL.depth; // in the yard by the dock wall
     c.box(L, 2.6, 3.0, C.body, xc, y0, zc, 0.25);
     c.box(L + 0.05, 0.35, 3.05, C.blue, xc, y0 + 2.1, zc, 0.1);
     c.box(2.6, 1.6, 2.2, C.body2, xc - L * 0.25, y0 + 2.6, zc, 0.2);          // hopper on top
@@ -3100,7 +3100,7 @@ const WALLS_EXTRA = []; // partitions (drawing px segments)
 const DOORS = [[1078, 530, 1], [845, 133, 1], [922, 127, 1], [909, 205, -1], [909, 238, -1], [1018, 302, -1], [980, 412, -1]];
 const OPEN_DOORS = [12, 11, 2];
 // truck well: the strip in front of dock doors 12–1 is sunk 1.0 below grade so trailer floors meet the dock; a ramp leads down
-const WELL = { x0: X(160), x1: X(645), flat: 15, ramp: 8, depth: 1.0 };
+const WELL = { x0: X(160), x1: X(645), flat: 15, ramp: 8, depth: 0 }; // the yard in front of the docks is flat (no sunken truck well)
 function wellY(x, z) {
   if (x < WELL.x0 || x > WELL.x1) return 0;
   const w = YARD.wall, d = w - z; if (d < 0 || d > WELL.flat + WELL.ramp) return 0;
@@ -3278,7 +3278,7 @@ function buildForklifts(scene, anims) {
         if (st.time >= st.dur) { fh = 0.5; steps.shift(); }
       }
       if (steps.length && steps[0].kind === 'act' && !steps[0].log) { steps[0].log = true; f.log = (f.log || []).slice(-30).concat(`${t.toFixed(0)}s ${steps[0].what} ${steps[0].what === 'pick' ? crew.area : Object.keys(DEST).find((k) => DEST[k] === steps[0].dest)}`); }
-      f.g.position.set(pos.x, 0, pos.z);
+      f.g.position.set(pos.x, Math.max(0, Math.min(1, (YARD.wall - pos.z) / 1.4)) * (1 - WELL.depth), pos.z); // up the dock plate into a trailer
       f.g.rotation.y = yaw;
       f.car.position.y = 0.2 + fh;
       f.beaconM.emissiveIntensity = moving ? 0.3 + 1.2 * Math.max(0, Math.sin(t * 8 + ci)) : 0.25;
@@ -3722,7 +3722,7 @@ function buildTrucks(scene, anims) {
     const rl = Math.hypot(WELL.ramp, D2), rp = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(WELL.x1 - WELL.x0, rl), 10), am);
     rp.rotation.x = -Math.PI / 2 - Math.atan2(D2, WELL.ramp); rp.position.set((WELL.x0 + WELL.x1) / 2, -0.28 - D2 / 2, (wf + wr) / 2); rp.receiveShadow = true; yard.add(rp); // ramp down
     // retaining walls on both ends of the well, with yellow safety tops and a guard rail
-    for (const xw of [WELL.x0 - 0.25, WELL.x1 + 0.25]) {
+    if (D2 > 0.05) for (const xw of [WELL.x0 - 0.25, WELL.x1 + 0.25]) {
       yard.add(mesh(boxG(0.5, D2 + 0.15, WELL.flat), conc, xw, -0.28 - D2 / 2 + 0.075, wz - WELL.flat / 2));
       const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(WELL.ramp, 0); sh.lineTo(0, D2 + 0.15); sh.lineTo(0, 0);
       const wg = new THREE.ExtrudeGeometry(sh, { depth: 0.5, bevelEnabled: false }); wg.rotateY(Math.PI / 2);
@@ -3732,7 +3732,7 @@ function buildTrucks(scene, anims) {
       yard.add(mesh(boxG(0.08, 0.08, WELL.flat - 1), smat(C.yellow), xw, 0.85, wz - WELL.flat / 2 - 0.5));
     }
     // trench drain along the bottom of the well
-    yard.add(mesh(boxG(WELL.x1 - WELL.x0, 0.02, 0.4), smat(0x2a2d31, { metalness: 0.6 }), (WELL.x0 + WELL.x1) / 2, -0.27 - D2, wf + 1.0)); }
+    if (D2 > 0.05) yard.add(mesh(boxG(WELL.x1 - WELL.x0, 0.02, 0.4), smat(0x2a2d31, { metalness: 0.6 }), (WELL.x0 + WELL.x1) / 2, -0.27 - D2, wf + 1.0)); }
   // dead end on the left: curb and bollards
   // asphalt continues down the west side of the building
   { const wx0 = X(-110), wx1 = X(35) - 0.3, wz0 = YARD.wall - 0.01, wz1 = Z(707);
@@ -3765,7 +3765,7 @@ function buildTrucks(scene, anims) {
     yard.add(mesh(rbox(cx1 - cx0 + 0.3, 0.16, cz1 - cz0 + 0.3, 0.06), smat(0xc9ced8), (cx0 + cx1) / 2, -0.22, (cz0 + cz1) / 2)); // curb
     yard.add(mesh(rbox(cx1 - cx0, 0.18, cz1 - cz0, 0.06), smat(0xffffff, { roughness: 1, map: grassTex() }), (cx0 + cx1) / 2, -0.19, (cz0 + cz1) / 2));
     ISLAND.push(cx0, cx1, cz0, cz1); }
-  for (let k = 1; k <= 13; k++) { const px = 186 + ((12 - k) * (620 - 186)) / 11 + (620 - 186) / 22; const st = mesh(rbox(0.16, 0.02, TRAILER - 1, 0.01), smat(0xffffff), X(px), -1.26, YARD.wall - (TRAILER - 1) / 2, false); yard.add(st); }
+  for (let k = 1; k <= 13; k++) { const px = 186 + ((12 - k) * (620 - 186)) / 11 + (620 - 186) / 22; const st = mesh(rbox(0.16, 0.02, TRAILER - 1, 0.01), smat(0xffffff), X(px), -0.26 - WELL.depth, YARD.wall - (TRAILER - 1) / 2, false); yard.add(st); }
   bake(yard);
   // parked cars (one spot in row A is left open for the car that comes and goes)
   const CAR_COLORS = [0xf2f2f0, 0x1a1c20, 0xa9aeb5, 0x5d636b, 0x1f3354, 0x8e1c1f, 0xe8e6e0, 0x2c3a2e, 0x6e2230, 0xc7c9cc, 0x0f1012, 0x34507a];
@@ -3834,7 +3834,7 @@ function buildTrucks(scene, anims) {
   // trailers already at the docks (no tractor)
   for (const k of [12, 11, 2]) {
     const t = truck(scene, C.red, false);
-    t.g.position.set(doorX(k), -1.27, YARD.wall - 0.35 - TRAILER / 2);
+    t.g.position.set(doorX(k), -0.27 - WELL.depth, YARD.wall - 0.35 - TRAILER / 2);
     t.g.rotation.y = Math.PI / 2;
   }
   // two trucks taking turns at the free doors
