@@ -344,18 +344,38 @@ export function render(view, sub) {
   view.innerHTML = `
     <div class="page-head"><h1>Plant Floor</h1><p>The Ontario plant floor in 3D. Tap a machine to see its specs.</p></div>
     <div class="floor-wrap" id="flWrap">
-      <div class="floor-tools">
-        <span class="floor-hint">Drag to turn · scroll or pinch to zoom · tap a machine</span>
-        <button class="btn small drill-fire" type="button" id="flFire" title="Fire drill: everyone leaves the building and goes to the assembly point in the front lot">🔥 Fire</button>
-        <button class="btn small drill-lock" type="button" id="flLock" title="Lockdown (active shooter): doors lock, everyone hides in the nearest room">🔫 Lockdown</button>
-        <button class="btn small" type="button" id="flReset">Reset view</button>
-        <button class="btn small" type="button" id="flQuality" title="High: soft shadows and more detail (needs a good computer). Fast: smoother on phones.">Quality</button>
+      <div class="fl-title">
+        <div class="fl-brand">GoldenWest Packaging Group</div>
+        <div class="fl-sub">Ontario Plant · Live floor view</div>
+        <div class="fl-clock" id="flClock"></div>
       </div>
+      <div class="floor-tools">
+        <div class="fl-group">
+          <button class="fl-btn" type="button" id="flLabels" aria-pressed="true" title="Show / hide machine status labels">Labels</button>
+          <button class="fl-btn" type="button" id="flQuality" title="High: soft shadows and more detail (needs a good computer). Fast: smoother on phones.">Quality</button>
+        </div>
+        <div class="fl-group fl-drills">
+          <span class="fl-group-l">Drills</span>
+          <button class="fl-btn drill-fire" type="button" id="flFire" title="Fire drill: everyone leaves the building and goes to the assembly point in the front lot">Fire</button>
+          <button class="fl-btn drill-lock" type="button" id="flLock" title="Lockdown (active shooter): doors lock, everyone hides in the nearest room">Lockdown</button>
+        </div>
+      </div>
+      <div class="fl-kpis" id="flKpis"></div>
+      <div class="fl-chips" id="flChips"></div>
+      <div class="fl-views" id="flViews" role="toolbar" aria-label="Camera views">
+        <button class="fl-view on" type="button" data-view="overview">Overview</button>
+        <button class="fl-view" type="button" data-view="production">Production</button>
+        <button class="fl-view" type="button" data-view="shipping">Shipping & docks</button>
+        <button class="fl-view" type="button" data-view="offices">Offices</button>
+        <button class="fl-view" type="button" data-view="yard">Yard & lot</button>
+        <button class="fl-view" type="button" id="flReset" title="Reset view">⟲</button>
+      </div>
+      <div class="fl-legend"><span><i class="st-run"></i>Running</span><span><i class="st-maint"></i>Maintenance</span><span><i class="st-stop"></i>Stopped</span><em>Drag to orbit · scroll to zoom · tap a machine</em></div>
       <div class="floor-card hidden" id="flCard" role="dialog" aria-live="polite"></div>
       <div class="floor-banner hidden" id="flBanner" role="status" aria-live="assertive"><span id="flBannerText"></span><button class="btn small" type="button" id="flEnd">End drill</button></div>
       <div class="floor-loading" id="flLoad"><span class="spinner"></span> Building the floor…</div>
     </div>
-    <p class="note" style="margin:12px 0 0">Laid out from the Plant Floor Layout drawing. Positions are close, not surveyed. Walking and forklift routes are for show only.</p>`;
+    <p class="note" style="margin:12px 0 0">Laid out from the Plant Floor Layout drawing. Positions are close, not surveyed. People, vehicles and machine status are a simulation for presentation, not live data.</p>`;
   $('#flQuality').addEventListener('click', () => {
     try { localStorage.setItem(HQ_KEY, highQuality() ? '0' : '1'); } catch {}
     $('#flCard')?.classList.add('hidden');
@@ -407,8 +427,12 @@ function build(wrap, focusId) {
   const scene = new THREE.Scene();
   { const c = document.createElement('canvas'); c.width = 2; c.height = 256; const x = c.getContext('2d'); const gr = x.createLinearGradient(0, 0, 0, 256);
     gr.addColorStop(0, '#7fa7d9'); gr.addColorStop(0.55, '#bcd3ec'); gr.addColorStop(1, '#dfe6ee'); x.fillStyle = gr; x.fillRect(0, 0, 2, 256);
-    const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace; scene.background = sky; } // sky: deep blue overhead fading to haze
-  scene.fog = new THREE.Fog(0xdfe6ee, 300, 700); // distances set again when the camera is fitted
+    const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace; scene.background = sky; }
+  { // studio backdrop for the model: soft light-grey gradient (replaces the sky)
+    const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'); const gr = x.createRadialGradient(256, 200, 40, 256, 256, 420);
+    gr.addColorStop(0, '#f7f8fa'); gr.addColorStop(0.6, '#e6e9ee'); gr.addColorStop(1, '#c9ced6'); x.fillStyle = gr; x.fillRect(0, 0, 512, 512);
+    const bg = new THREE.CanvasTexture(c); bg.colorSpace = THREE.SRGBColorSpace; scene.background = bg; }
+  scene.fog = new THREE.Fog(0xe6e9ee, 600, 1400); // distances set again when the camera is fitted
 
   // soft light: a studio-room reflection map (gives metal and glass something to reflect), sky fill + one sun with soft shadows
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -459,6 +483,70 @@ function build(wrap, focusId) {
     btext.textContent = mode === 'fire' ? 'FIRE DRILL — everyone out to the assembly point in the front lot (X).' : 'LOCKDOWN — doors locked, everyone hiding in the nearest room.';
   };
   $('#flFire').onclick = () => setDrill('fire'); $('#flLock').onclick = () => setDrill('lock'); $('#flEnd').onclick = () => setDrill(null);
+  // ---- presentation overlay: machine status labels, live counts, clock ----
+  const STATUS = (m) => (EMERG.mode ? 'stop' : m.id === '130' ? 'maint' : 'run'); // simulated: the Isowa is locked out for maintenance
+  const SLBL = { run: 'Running', maint: 'Maintenance', stop: 'Stopped' };
+  const chipsEl = $('#flChips'), chips = [];
+  for (const m of machines.values()) {
+    if (['Compressor', 'Baler'].includes(m.id)) continue;
+    const el = document.createElement('div'); el.className = 'fl-chip';
+    const nm = m.name.replace(/"/g, '″');
+    el.innerHTML = `<i></i><b>${esc(/^\d/.test(m.id) ? '#' + m.id : nm)}</b><em class="nm">${esc(/^\d/.test(m.id) ? nm : '')}</em><span></span>`;
+    el.onclick = () => select(m); chipsEl.appendChild(el);
+    const at = LABEL_AT[m.id], pos = at ? new THREE.Vector3(X(at[0]), m.anchor.y, Z(at[1])) : m.anchor.clone();
+    chips.push({ m, el, st: '', pos });
+  }
+  let labelsOn = true;
+  $('#flLabels').onclick = (e) => { labelsOn = !labelsOn; e.currentTarget.setAttribute('aria-pressed', String(labelsOn)); chipsEl.style.display = labelsOn ? '' : 'none'; };
+  const kpiEl = $('#flKpis'), clockEl = $('#flClock'), vtmp = new THREE.Vector3();
+  let hudT = 0;
+  three.hud = (tt) => {
+    const W = wrap.clientWidth, H = wrap.clientHeight;
+    if (labelsOn) {
+      const compact = zoomNow() < 1.7, placed = [];
+      chipsEl.classList.toggle('compact', compact);
+      // nearest labels first; a label that would overlap one already placed waits until you zoom in
+      const list = chips.map((c) => { vtmp.copy(c.pos); vtmp.y += 0.6; vtmp.project(camera); return { c, x: (vtmp.x * 0.5 + 0.5) * W, y: (-vtmp.y * 0.5 + 0.5) * H, z: vtmp.z }; }).sort((a, b) => a.z - b.z);
+      for (const { c, x, y, z } of list) {
+        const w = compact ? 64 : 200, h = 24;
+        let vis = z < 1 && x > -40 && x < W + 40 && y > 30 && y < H + 20;
+        if (vis) for (const r of placed) if (Math.abs(r.x - x) < (r.w + w) / 2 && Math.abs(r.y - y) < h) { vis = false; break; }
+        c.el.style.display = vis ? '' : 'none';
+        if (vis) { placed.push({ x, y, w }); c.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`; }
+      }
+    }
+    if (labelsOn) for (const c of chips) {
+      const st = STATUS(c.m); if (st !== c.st) { c.st = st; c.el.dataset.st = st; c.el.querySelector('span').textContent = SLBL[st]; }
+    }
+    if (tt - hudT < 0.5) return; hudT = tt;
+    const ms = [...machines.values()].filter((m) => !['Compressor', 'Baler', 'Wrapper'].includes(m.id));
+    const running = ms.filter((m) => STATUS(m) === 'run').length, onSite = PEOPLE.filter((p) => p.g.visible).length;
+    const docked = [...DOCKS.values()].filter((d) => d.open > 0.5).length;
+    kpiEl.innerHTML = [['Machines running', `${running}<small>/${ms.length}</small>`, running === ms.length ? 'ok' : running ? 'warn' : 'bad'],
+      ['People on site', String(onSite), ''], ['Forklifts active', EMERG.mode ? '0<small>/3</small>' : '3<small>/3</small>', ''], ['Trailers at doors', `${docked}<small>/12</small>`, '']]
+      .map(([k, v, c]) => `<div class="fl-kpi ${c}"><span>${k}</span><b>${v}</b></div>`).join('');
+    clockEl.textContent = new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (EMERG.mode ? ' · DRILL IN PROGRESS' : ' · All systems normal');
+    clockEl.classList.toggle('alert', !!EMERG.mode);
+  };
+  // ---- camera views: smooth moves to set viewpoints ----
+  let tw = null;
+  const flyTo = (tx, tz, distK, azDeg, polDeg, dur = 1.6) => {
+    const tgt = new THREE.Vector3(tx, 0, tz), A = THREE.MathUtils.degToRad(azDeg), P = THREE.MathUtils.degToRad(polDeg), d = fitDist * distK;
+    tw = { t0: performance.now(), d: dur * 1000, p0: camera.position.clone(), c0: controls.target.clone(), c1: tgt, p1: new THREE.Vector3(Math.sin(P) * Math.sin(A) * d, Math.cos(P) * d, Math.sin(P) * Math.cos(A) * d).add(tgt) };
+  };
+  const VIEWS = {
+    overview: () => { const p0 = camera.position.clone(), c0 = controls.target.clone(); fit(); const p1 = camera.position.clone(), c1 = controls.target.clone(); camera.position.copy(p0); controls.target.copy(c0); tw = { t0: performance.now(), d: 1600, p0, c0, p1, c1 }; },
+    production: () => flyTo(X(480), Z(470), 0.42, 20, 48),
+    shipping: () => flyTo(X(420), Z(70), 0.42, 195, 52),
+    offices: () => flyTo(X(985), Z(240), 0.26, 340, 42),
+    yard: () => flyTo(X(700), Z(-140), 0.55, 15, 52),
+  };
+  $$('#flViews [data-view]').forEach((b) => (b.onclick = () => { $$('#flViews .fl-view').forEach((x) => x.classList.toggle('on', x === b)); VIEWS[b.dataset.view](); }));
+  three.tween = () => { if (!tw) return; const k0 = Math.min(1, (performance.now() - tw.t0) / tw.d), k = k0 < 0.5 ? 4 * k0 * k0 * k0 : 1 - Math.pow(-2 * k0 + 2, 3) / 2;
+    camera.position.lerpVectors(tw.p0, tw.p1, k); controls.target.lerpVectors(tw.c0, tw.c1, k); if (k0 >= 1) tw = null; };
+  controls.addEventListener('start', () => { tw = null; });
+  three.setTw = (v) => { tw = v; };
+  three.intro = !focusId;
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
   if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; } // for testing only
@@ -523,7 +611,7 @@ function build(wrap, focusId) {
     camera.position.copy(dir).multiplyScalar(dist).add(controls.target); camera.lookAt(controls.target);
     fitDist = dist;
     controls.minDistance = dist * 0.12; controls.maxDistance = dist * 2.2;
-    scene.fog.near = dist * 1.3; scene.fog.far = dist * 4.5;
+    scene.fog.near = dist * 3; scene.fog.far = dist * 8;
     size();
     controls.update();
   }
@@ -535,11 +623,13 @@ function build(wrap, focusId) {
     camera.updateProjectionMatrix();
   }
   fit();
+  // opening shot: start high and wide, then settle into the overview
+  if (three.intro && three.setTw) { const p1 = camera.position.clone(), c1 = controls.target.clone(); camera.position.copy(c1).add(p1.clone().sub(c1).multiplyScalar(1.9)).add(new THREE.Vector3(0, fitDist * 0.4, 0)); three.setTw({ t0: performance.now() + 250, d: 2600, p0: camera.position.clone(), c0: c1.clone(), p1, c1 }); }
   let lastW = wrap.clientWidth;
   const ro = new ResizeObserver(() => { if (Math.abs(wrap.clientWidth - lastW) > 40) { lastW = wrap.clientWidth; fit(); } else size(); });
   // (a big width change, like turning a phone, re-frames the whole plant)
   ro.observe(wrap); three.ro = ro;
-  $('#flReset').addEventListener('click', () => { fit(); });
+  $('#flReset').addEventListener('click', () => { fit(); $$('#flViews .fl-view').forEach((x) => x.classList.toggle('on', x.dataset.view === 'overview')); });
 
   // ---------- picking ----------
   const ray = new THREE.Raycaster();
@@ -678,10 +768,12 @@ function build(wrap, focusId) {
       m.halo.visible = m === selected || m === hovered;
       m.halo.material.opacity = m === selected ? 0.55 + 0.25 * Math.sin(t * 4) : 0.28;
     }
+    if (three.tween) three.tween();
     controls.update();
     sizeTags();
     if (composer) composer.render(); else renderer.render(scene, camera);
     placeCard();
+    if (three.hud) three.hud(t);
   }
 
 
@@ -697,7 +789,12 @@ function buildPlant(scene, anims) {
   anims.push((t) => { const m = EMERG.mode; strobeM.emissive.setHex(m === 'lock' ? 0x3a63ff : 0xffffff); strobeM.emissiveIntensity = m ? ((t * 1.6) % 1 < 0.12 ? 3 : 0) : 0; });
   const g = new THREE.Group(); scene.add(g);
   // ground and floor slab
-  const gs = new THREE.Shape([new THREE.Vector2(-300, -300), new THREE.Vector2(300, -300), new THREE.Vector2(300, 300), new THREE.Vector2(-300, 300)]);
+  // the site is presented as a model on a plinth: ground only within the property, dark base edges below it
+  const B0x = X(-135), B1x = ROAD_X + 53, B0z = YARD.far - 24, B1z = Z(785);
+  const gs = new THREE.Shape([new THREE.Vector2(B0x, -B1z), new THREE.Vector2(B1x, -B1z), new THREE.Vector2(B1x, -B0z), new THREE.Vector2(B0x, -B0z)]);
+  { const base = smat(0x2b3038, { roughness: 0.55, metalness: 0.2 }), lip = smat(0xd9dde3, { roughness: 0.5 }), Hb = 2.6;
+    g.add(mesh(boxG(B1x - B0x + 0.6, Hb, B1z - B0z + 0.6), base, (B0x + B1x) / 2, -0.32 - Hb / 2, (B0z + B1z) / 2, false));
+    for (const [w, d, x, z] of [[B1x - B0x + 0.7, 0.12, (B0x + B1x) / 2, B0z - 0.3], [B1x - B0x + 0.7, 0.12, (B0x + B1x) / 2, B1z + 0.3], [0.12, B1z - B0z + 0.7, B0x - 0.3, (B0z + B1z) / 2], [0.12, B1z - B0z + 0.7, B1x + 0.3, (B0z + B1z) / 2]]) g.add(mesh(boxG(w, 0.1, d), lip, x, -0.33, z, false)); }
   gs.holes.push(new THREE.Path([new THREE.Vector2(WELL.x0, -YARD.wall), new THREE.Vector2(WELL.x0, -(YARD.wall - WELL.flat - WELL.ramp)), new THREE.Vector2(WELL.x1, -(YARD.wall - WELL.flat - WELL.ramp)), new THREE.Vector2(WELL.x1, -YARD.wall)])); // the truck well
   const gg = new THREE.ShapeGeometry(gs); { const uv = gg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 16, uv.getY(i) / 16); }
   const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: 0xe4e1da, map: concreteTex(), roughness: 1 }));
@@ -2059,6 +2156,9 @@ function buildMachines(scene, anims, machines, pickables) {
 // ---------- drills: fire evacuation and lockdown ----------
 const EMERG = { mode: null };   // null | 'fire' | 'lock'
 const PEOPLE = [];               // every worker made by person()
+// where each machine's status label sits (drawing px: the middle of the machine itself, not its conveyors)
+const LABEL_AT = { 147: [450, 291], 144: [470, 430], 138: [568, 361], 126: [560, 520], 132: [575, 650], 149: [260, 621], 137: [934, 580], 130: [998, 662],
+  110: [903, 418], 111: [903, 458], 112: [803, 588], 113: [744, 679], 150: [377, 567], 151: [241, 572], 152: [100, 512], 155: [62, 506], Strapper: [261, 361], Wrapper: [705, 305] };
 const DOOR_SEGS = [];            // door openings (world x/z of both ends): people can walk through these
 // ---- walkable map for drills: a 0.5-unit grid of the whole site, built from the real geometry ----
 // A cell is blocked if any surface sits between knee and head height there (walls, machines, racks, desks, cars...).
@@ -2257,9 +2357,9 @@ function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = f
   const shirt = smat(SHIRTS[n % SHIRTS.length], { roughness: 0.9 }), boot = smat(0x3b2a1e, { roughness: 0.8 }), refl = smat(0xdfe4ea, { roughness: 0.25, metalness: 0.6 });
   const glove = smat(n % 2 ? 0x8a6a3a : 0x3a3f46, { roughness: 0.9 });
   const leg = (s) => { const p = D(new THREE.Group()); p.position.set(0, 1.0, s * 0.13); g.add(p);
-    p.add(mesh(rbox(0.23, 0.5, 0.22, 0.08, true), pants, 0, -0.25, 0));                    // thigh
+    p.add(mesh(rbox(0.2, 0.5, 0.19, 0.07, true), pants, 0, -0.25, 0));                    // thigh
     const kn = D(new THREE.Group()); kn.position.set(0, -0.48, 0); p.add(kn);
-    kn.add(mesh(rbox(0.2, 0.46, 0.19, 0.07, true), pants, 0, -0.23, 0));                  // shin
+    kn.add(mesh(rbox(0.17, 0.46, 0.16, 0.06, true), pants, 0, -0.23, 0));                  // shin
     kn.add(mesh(rbox(0.32, 0.14, 0.22, 0.05, true), boot, 0.05, -0.45, 0));               // boot
     kn.add(mesh(boxG(0.33, 0.03, 0.23), smat(0x161210), 0.05, -0.52, 0, false));           // sole
     bake(kn); bake(p); p.userData.knee = kn; return p; };
@@ -2273,21 +2373,20 @@ function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = f
   up.add(mesh(rbox(0.31, 0.1, 0.47, 0.04, true), smat(0x2a2420), 0, 0.03, 0));            // belt
   up.add(mesh(boxG(0.03, 0.12, 0.12), smat(0xb0b6bd, { metalness: 0.7, roughness: 0.3 }), 0.17, 0.62, 0.12, false)); // badge clip
   up.add(mesh(cylG(0.08, 0.14, 10), skinM, 0, 0.94, 0));                                   // neck
-  up.add(mesh(new THREE.SphereGeometry(0.19, 18, 14), skinM, 0, 1.13, 0));                 // head
-  up.add(mesh(new THREE.SphereGeometry(0.045, 8, 6), skinM, 0.18, 1.11, 0, false));        // nose
-  for (const z of [-0.19, 0.19]) up.add(mesh(new THREE.SphereGeometry(0.045, 8, 6), skinM, 0, 1.12, z, false)); // ears
-  for (const z of [-0.07, 0.07]) up.add(mesh(new THREE.SphereGeometry(0.025, 6, 5), smat(0x1a1a1a), 0.17, 1.16, z, false)); // eyes
-  up.add(mesh(boxG(0.04, 0.05, 0.3), smat(0x2a3138, { roughness: 0.2, metalness: 0.4 }), 0.18, 1.17, 0, false)); // safety glasses
+  up.add(mesh(new THREE.SphereGeometry(0.155, 18, 14), skinM, 0, 1.1, 0)); up.children[up.children.length - 1].scale.set(1, 1.15, 0.92); // head
+  up.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), skinM, 0.15, 1.09, 0, false));        // nose
+  for (const z of [-0.145, 0.145]) up.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), skinM, 0, 1.1, z, false)); // ears
+  for (const z of [-0.055, 0.055]) up.add(mesh(new THREE.SphereGeometry(0.018, 6, 5), smat(0x1a1a1a), 0.14, 1.13, z, false)); // eyes
+  up.add(mesh(boxG(0.03, 0.045, 0.24), smat(0x2a3138, { roughness: 0.2, metalness: 0.4 }), 0.15, 1.135, 0, false)); // safety glasses
   if (!bald) {
-    up.add(mesh(new THREE.SphereGeometry(0.22, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), hatM, 0, 1.2, 0)); // hard hat shell
-    up.add(mesh(cylG(0.25, 0.03, 18), hatM, 0.02, 1.2, 0, false));                         // brim
-    up.add(mesh(rbox(0.14, 0.03, 0.26, 0.01, true), hatM, 0.24, 1.21, 0, false));          // peak
-    up.add(mesh(rbox(0.3, 0.04, 0.05, 0.01, true), hatM, 0, 1.39, 0, false));              // ridge
-  } else up.add(mesh(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), smat(0x2a211b, { roughness: 1 }), -0.02, 1.15, 0)); // hair
+    up.add(mesh(new THREE.SphereGeometry(0.185, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), hatM, 0, 1.19, 0)); // hard hat shell
+    up.add(mesh(cylG(0.2, 0.025, 18), hatM, 0.02, 1.19, 0, false));                        // brim
+    up.add(mesh(rbox(0.1, 0.025, 0.2, 0.01, true), hatM, 0.2, 1.2, 0, false));             // peak
+  } else up.add(mesh(new THREE.SphereGeometry(0.165, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), smat(0x2a211b, { roughness: 1 }), -0.015, 1.13, 0)); // hair
   const arm = (s) => { const p = D(new THREE.Group()); p.position.set(0, 0.85, s * 0.33); up.add(p);
-    p.add(mesh(rbox(0.16, 0.45, 0.16, 0.06, true), shirt, 0, -0.22, 0));                    // upper arm (sleeve)
+    p.add(mesh(rbox(0.13, 0.45, 0.13, 0.05, true), shirt, 0, -0.22, 0));                    // upper arm (sleeve)
     const el = D(new THREE.Group()); el.position.set(0, -0.44, 0); p.add(el);
-    el.add(mesh(rbox(0.13, 0.38, 0.13, 0.05, true), skinM, 0, -0.19, 0));                 // forearm
+    el.add(mesh(rbox(0.11, 0.38, 0.11, 0.04, true), skinM, 0, -0.19, 0));                 // forearm
     el.add(mesh(rbox(0.12, 0.16, 0.1, 0.04, true), glove, 0, -0.44, 0));                  // gloved hand
     bake(el); bake(p); p.userData.elbow = el; return p; };
   const armL = arm(1), armR = arm(-1);
@@ -2418,14 +2517,6 @@ function buildPeople(scene, anims) {
       p.up.rotation.z = -0.25 - (u < 0.5 ? 0.1 : 0);
       if (u < 0.5) { p.armL.rotation.z = p.armR.rotation.z = 0.95 + Math.sin(t * 1.5) * 0.15; p.elL.rotation.z = p.elR.rotation.z = 0.7 + Math.sin(t * 2 + 1) * 0.2; p.up.rotation.y = Math.sin(t * 0.8) * 0.2; }
       else { p.armR.rotation.z = 0.8; p.elR.rotation.z = 1.0 + Math.sin(t * 9) * 0.06; p.armL.rotation.z = 0.6; p.elL.rotation.z = 0.9; p.up.rotation.y = 0.25; } }); }
-  // a few birds wheeling high over the lot
-  { const birdM = smat(0x2a2d31);
-    for (let i = 0; i < 6; i++) { const b = new THREE.Group(); scene.add(b);
-      const wl = mesh(boxG(0.5, 0.02, 0.18), birdM, 0, 0, 0.25, false), wr = mesh(boxG(0.5, 0.02, 0.18), birdM, 0, 0, -0.25, false); b.add(wl, wr); b.add(mesh(boxG(0.4, 0.1, 0.1), birdM, 0, 0, 0, false));
-      const wlg = new THREE.Group(); const wrg = new THREE.Group(); b.remove(wl, wr); wl.position.set(0, 0, 0.25); wr.position.set(0, 0, -0.25); wlg.add(wl); wrg.add(wr); b.add(wlg, wrg);
-      const r = 25 + i * 4, cx = X(600) + (i % 2) * 20, cz = Z(-120), h = 22 + i * 2, sp = 0.12 + i * 0.015, ph = i * 1.1;
-      anims.push((t) => { const a = t * sp + ph; b.position.set(cx + Math.cos(a) * r, h + Math.sin(t * 0.5 + i) * 1.5, cz + Math.sin(a) * r); b.rotation.y = -a - Math.PI;
-        const f = Math.sin(t * 9 + i) * 0.6; wlg.rotation.x = -f; wrg.rotation.x = f; }); } }
   // break room: a few people eating at the tables (fork to mouth, chatting, looking around)
   [[726, 100, 1], [726, 118, -1], [722, 136, 1], [732, 136, -1]].forEach(([a, b, side], i) => {
     const p = person(scene, { skin: SKINS[(i + 2) % SKINS.length], hat: C.blue, vest: i % 2 ? 0xc6e03a : C.amber, bald: i === 2 });
