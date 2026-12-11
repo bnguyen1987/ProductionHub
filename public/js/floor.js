@@ -708,7 +708,7 @@ function build(wrap, focusId) {
   const el = renderer.domElement;
   // ---------- mouse-wheel zoom: each notch moves a fixed share of the way, toward the point under the cursor ----------
   // (the built-in zoom jumped on mice that send large wheel steps and could fly the view away from the plant)
-  const BOUNDS = { x0: X(35) - 40, x1: ROAD_X + 20, z0: Z(-252) - 25, z1: Z(698) + 30 };
+  const BOUNDS = { x0: X(35) - 40, x1: ROAD_X + 20, z0: Z(-252) - 45, z1: Z(698) + 30 };
   let zoomGoal = 0, zoomAt = null;
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), zRay = new THREE.Raycaster(), zP = new THREE.Vector2();
   const onWheel = (e) => {
@@ -925,7 +925,7 @@ function buildPlant(scene, anims) {
   const g = new THREE.Group(); scene.add(g);
   // ground and floor slab
   // the site is presented as a model on a plinth: ground only within the property, dark base edges below it
-  const B0x = X(-135), B1x = ROAD_X + 53, B0z = YARD.far - 24, B1z = Z(785);
+  const B0x = X(-135), B1x = ROAD_X + 53, B0z = YARD.far - 46, B1z = Z(785); // north edge takes in a slice of the neighbour's building across the lot
   const gs = new THREE.Shape([new THREE.Vector2(B0x, -B1z), new THREE.Vector2(B1x, -B1z), new THREE.Vector2(B1x, -B0z), new THREE.Vector2(B0x, -B0z)]);
   { const base = smat(0xf08a24, { roughness: 0.45, metalness: 0.05 }), base2 = smat(0xe2761a, { roughness: 0.5 }), lip = smat(0xd9dde3, { roughness: 0.5 }), Hb = 2.6;
     { // top layer is cut open where the truck well sinks into it
@@ -3993,6 +3993,22 @@ function buildTrucks(scene, anims) {
       ext.add(mesh(boxG(bx1 - bx0 + 0.3, 0.4, bz1 - bz0 + 0.3), smat(0x9aa1aa), (bx0 + bx1) / 2, -0.27 + h + 0.1, zc));
       for (let z = bz0 + 3; z < bz1 - 3; z += 4.2) { ext.add(mesh(boxG(0.1, 3.0, 2.8), smat(0xc9d0da, { metalness: 0.3 }), bx0 - 0.05, -0.27 + 1.5, z)); }
       for (let k = 0; k < 4; k++) ext.add(mesh(boxG(2.0, 1.0, 1.6), smat(0xb9bec6, { metalness: 0.4 }), bx0 + 6 + k * 9, -0.27 + h + 0.8, zc + (k % 2 ? 4 : -4))); // rooftop AC units
+    }
+    // next-door building across the lot (as on the aerial map): a big tilt-up warehouse whose long wall faces our lot just past
+    // the fence; it is cut off at the edge of the model like the rest of the diorama. White roof with skylights and roof units.
+    { const nz0 = Z(-250) - 2.6, nz1 = YARD.far - 46 + 0.4, nx0 = X(-118), nx1 = ROAD_X - 7, h = 6.2, zc = (nz0 + nz1) / 2, xc = (nx0 + nx1) / 2;
+      const wallM = smat(0xe2ddd2, { map: concreteTex(), roughness: 0.85 }), roofM = smat(0xf1f1ee, { roughness: 0.7 });
+      ext.add(mesh(boxG(nx1 - nx0, h, nz0 - nz1), wallM, xc, -0.27 + h / 2, zc));
+      ext.add(mesh(boxG(nx1 - nx0 + 0.25, 0.08, nz0 - nz1 + 0.1), roofM, xc, -0.27 + h + 0.04, zc, false));                       // roof membrane
+      ext.add(mesh(boxG(nx1 - nx0 + 0.3, 0.5, 0.3), smat(0xd3cec3, { map: concreteTex() }), xc, -0.27 + h + 0.2, nz0 - 0.1, false)); // parapet on the facing wall
+      for (let x = nx0 + 4; x < nx1 - 3; x += 4.8) ext.add(mesh(boxG(0.05, h - 0.4, 0.03), smat(0xc9c3b6), x, -0.27 + (h - 0.4) / 2, nz0 + 0.02, false)); // panel joints
+      ext.add(mesh(boxG(nx1 - nx0, 0.25, 0.03), smat(0x6b7a8f), xc, -0.27 + h - 1.0, nz0 + 0.03, false));                         // accent band
+      for (const x of [nx0 + 12, nx0 + 45, nx1 - 30]) { ext.add(mesh(boxG(1.1, 2.2, 0.05), smat(0x5d636b, { metalness: 0.4 }), x, -0.27 + 1.1, nz0 + 0.03, false)); // man doors
+        ext.add(mesh(boxG(1.6, 0.08, 0.6), smat(0x9aa1aa), x, -0.27 + 2.5, nz0 + 0.3, false)); }
+      for (let x = nx0 + 20; x < nx0 + 40; x += 3.2) ext.add(mesh(boxG(2.2, 1.0, 0.04), smat(0x2a3540, { roughness: 0.1, metalness: 0.4 }), x, -0.27 + 2.6, nz0 + 0.03, false)); // office windows
+      for (let x = nx0 + 6; x < nx1 - 4; x += 9) for (let z = nz1 + 4; z < nz0 - 2; z += 7) ext.add(mesh(boxG(1.6, 0.25, 1.0), smat(0xdfe8f0, { roughness: 0.2, metalness: 0.2 }), x, -0.27 + h + 0.2, z, false)); // skylights
+      for (let k = 0; k < 6; k++) { const x = nx0 + 14 + k * 18, z = zc + (k % 2 ? 3 : -3); ext.add(mesh(boxG(2.4, 1.2, 1.8), smat(0xb9bec6, { metalness: 0.4, roughness: 0.5 }), x, -0.27 + h + 0.7, z)); ext.add(mesh(cylG(0.45, 0.1, 14), smat(0x5d636b), x + 0.5, -0.27 + h + 1.35, z, false)); } // roof units with fans
+      for (let x = nx0 + 3; x < nx1 - 2; x += 2.9) { ext.add(mesh(boxG(0.12, 0.02, 4.0), smat(0xf4f4f0), x, -0.255, nz0 + 2.0 + 0.3, false)); } // their parking stalls along the wall
     }
     // oil stains and asphalt patches in the parking spots and the yard
     { const st = canvasTex('oil', 128, (x, S) => { x.clearRect(0, 0, S, S); const gr = x.createRadialGradient(S / 2, S / 2, 4, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(20,20,22,0.55)'); gr.addColorStop(0.6, 'rgba(20,20,22,0.25)'); gr.addColorStop(1, 'rgba(20,20,22,0)'); x.fillStyle = gr; x.beginPath(); x.ellipse(S / 2, S / 2, S / 2, S / 2.6, 0.4, 0, Math.PI * 2); x.fill(); });
