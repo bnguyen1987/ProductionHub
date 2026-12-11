@@ -4177,11 +4177,7 @@ function buildTrucks(scene, anims) {
       for (let x = nx0 + 6; x < nx1 - 4; x += 9) for (let z = nz1 + 4; z < nz0 - 2; z += 7) ext.add(mesh(boxG(1.6, 0.25, 1.0), smat(0xdfe8f0, { roughness: 0.2, metalness: 0.2 }), x, -0.27 + h + 0.2, z, false)); // skylights
       for (let k = 0; k < 6; k++) { const x = nx0 + 14 + k * 18, z = zc + (k % 2 ? 3 : -3); ext.add(mesh(boxG(2.4, 1.2, 1.8), smat(0xb9bec6, { metalness: 0.4, roughness: 0.5 }), x, -0.27 + h + 0.7, z)); ext.add(mesh(cylG(0.45, 0.1, 14), smat(0x5d636b), x + 0.5, -0.27 + h + 1.35, z, false)); } // roof units with fans
     }
-    // oil stains and asphalt patches in the parking spots and the yard
-    { const st = canvasTex('oil', 128, (x, S) => { x.clearRect(0, 0, S, S); const gr = x.createRadialGradient(S / 2, S / 2, 4, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(20,20,22,0.55)'); gr.addColorStop(0.6, 'rgba(20,20,22,0.25)'); gr.addColorStop(1, 'rgba(20,20,22,0)'); x.fillStyle = gr; x.beginPath(); x.ellipse(S / 2, S / 2, S / 2, S / 2.6, 0.4, 0, Math.PI * 2); x.fill(); });
-      const om = new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false });
-      for (let i = 0; i < 26; i++) { const o = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), om); o.rotation.x = -Math.PI / 2; o.rotation.z = i; o.position.set(i < 18 ? PX0 + ((i * 7) % NS + 0.5) * SPOT : X(200 + i * 30), -0.262, i < 18 ? (i % 2 ? rowA : rowB) + 0.4 : YARD.far - 1); ext.add(o); }
-      /* (asphalt patches removed: they read as black squares from above) */ }
+    /* (oil stains removed: they read as dark blotches in the wrong places) */
     // California landscaping: Mexican fan palms along the street, agaves and boulders in gravel beds
     { const trunk = smat(0x8a7356, { roughness: 1 }), frond = smat(0x4f7a3a, { roughness: 0.8, side: THREE.DoubleSide });
       const palm = (x, z, h) => { ext.add(mesh(cylG(0.22, h, 10), trunk, x, -0.27 + h / 2, z)); ext.add(mesh(cylG(0.35, 0.6, 10), smat(0x6b5a44), x, -0.27 + h - 0.2, z));
