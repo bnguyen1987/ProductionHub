@@ -469,7 +469,7 @@ function build(wrap, focusId) {
   const machines = new Map(); // id -> record
   const pickables = [];
 
-  PEOPLE.length = 0; DOOR_SEGS.length = 0; NAV.grid = null; EMERG.mode = null;
+  PEOPLE.length = 0; VEHICLES.clear(); DOOR_SEGS.length = 0; NAV.grid = null; EMERG.mode = null;
   buildPlant(scene, anims);
   buildMachines(scene, anims, machines, pickables);
   const crew = buildPeople(scene, anims, machines);
@@ -618,7 +618,7 @@ function build(wrap, focusId) {
   three.intro = !focusId;
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
-  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.SHIFT = SHIFT; three.OFFICE = OFFICE; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
+  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.SHIFT = SHIFT; three.OFFICE = OFFICE; three.VEHICLES = VEHICLES; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
   // name tags keep about the same size on screen at any zoom
   const tags = [];
   scene.traverse((o) => { if (o.isSprite) { o.userData.base = o.scale.clone(); tags.push(o); } });
@@ -2549,6 +2549,7 @@ function buildMachines(scene, anims, machines, pickables) {
 // ---------- drills: fire evacuation and lockdown ----------
 const EMERG = { mode: null };   // null | 'fire' | 'lock'
 // between shifts (12:00–2:30 pm, plant clock): the warehouse crew walks out to their cars in the north row and drives home; machines and forklifts stop
+const VEHICLES = new Set(); // trucks and cars that drive through the yard (the gate opens for them)
 const SHIFT = { off: false, mode: null, spots: [], t0: 0, start: 720, win: (m) => m >= 720 && m < 870 };    // warehouse crew: 1st shift ends 12:00, 2nd starts 2:30 pm. mode: null | 'leave' (walking out now) | 'gone' (already left)
 const OFFICE = { off: false, mode: null, spots: [], start: 1020, win: (m) => m < 480 || m >= 1020 };       // office staff work 8 am – 5 pm
 const shiftMin = () => { const q = /[?&]shift=(\d+)/.exec(location.search); if (q) return +q[1] + (performance.now() - SHIFT.t0) / 60000; // ?shift=<minutes since midnight> to test
@@ -3871,13 +3872,13 @@ function buildTrucks(scene, anims) {
     const inLot = (o) => o.state === 'drive' && o.si < o.segs.length - 2;
     const fleetFor = (G, baked, route) => {
       let cars = null, clock = 0;
-      const clear = () => { if (cars) for (const sc of cars) { baked.parent.remove(sc.c.g); all.splice(all.indexOf(sc), 1); } cars = null; if (yardLock.owner === 'crew' && !all.some(inLot)) yardLock.owner = null; };
+      const clear = () => { if (cars) for (const sc of cars) { baked.parent.remove(sc.c.g); VEHICLES.delete(sc.c.g); all.splice(all.indexOf(sc), 1); } cars = null; if (yardLock.owner === 'crew' && !all.some(inLot)) yardLock.owner = null; };
       anims.push((t, dt) => {
         if (!G.off) { if (cars) clear(); baked.visible = true; return; }
         if (G.mode === 'gone' && !cars) { baked.visible = false; return; }
         if (!cars) { baked.visible = false; clock = 0;                                     // swap the baked cars for ones that can move
           cars = G.spots.map((sp) => { const c = car(baked.parent, sp.col); c.g.position.set(sp.x, -0.27, sp.z); c.g.rotation.y = sp.rot;
-            const segs = route(sp); segs.forEach((x) => (x.len = x.c.getLength())); const sc = { c, sp, segs, state: 'parked', si: 0, s: 0 }; all.push(sc); return sc; }); }
+            const segs = route(sp); segs.forEach((x) => (x.len = x.c.getLength())); const sc = { c, sp, segs, state: 'parked', si: 0, s: 0 }; all.push(sc); VEHICLES.add(c.g); return sc; }); }
         if (EMERG.mode) return;
         clock += dt;
         for (const sc of cars) {
@@ -3960,7 +3961,7 @@ function buildTrucks(scene, anims) {
   ];
   // yard traffic control: only one truck moves in the yard / at the road junction at a time
   agents.forEach((a) => {
-    const tk = truck(scene, a.color, true, false, !!a.flat);
+    const tk = truck(scene, a.color, true, false, !!a.flat); VEHICLES.add(tk.g);
     const drv = person(tk.g, { skin: SKINS[a.color % SKINS.length], hat: 0x2a2d31, vest: 0xc6e03a }); drv.g.position.set(TRAILER / 2 + 1.0, 0, 1.9); drv.g.rotation.y = Math.PI; drv.g.visible = false; // the driver waits beside the cab while loading
     const clip = mesh(boxG(0.03, 0.4, 0.3), smat(0x6b4f2a), 0.33, 0.25, -0.33); clip.rotation.z = 0.5; drv.up.add(clip);
     tk.g.visible = false; TRK.push(tk.g);
@@ -4065,21 +4066,30 @@ function buildTrucks(scene, anims) {
     { const ft = canvasTex('fence', 64, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#a7adb5'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, 0); x.lineTo(S, S); x.moveTo(S, 0); x.lineTo(0, S); x.stroke(); }, true);
       const fm = new THREE.MeshStandardMaterial({ map: ft, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 });
       const fx0 = X(-110), fx1 = ROAD_X - 5.5, fz = Z(-250) + 0.6, fh = 2.6;
-      const gx0 = 26.5, GW = 6; // rolling gate opening next to the neighbour's wall
-      for (const [a, b] of [[fx0, gx0], [gx0 + GW, fx1]]) { const fg = worldUV(new THREE.PlaneGeometry(b - a, fh), 0.5); const fence = new THREE.Mesh(fg, fm); fence.position.set((a + b) / 2, -0.27 + fh / 2, fz); ext.add(fence);
-        ext.add(mesh(boxG(b - a, 0.06, 0.06), pole, (a + b) / 2, -0.27 + fh, fz)); }
-      for (let x = fx0; x <= fx1; x += 3) if (x < gx0 - 0.5 || x > gx0 + GW + 0.5) ext.add(mesh(cylG(0.05, fh + 0.1, 8), pole, x, -0.27 + fh / 2, fz));
-      for (const x of [gx0, gx0 + GW]) ext.add(mesh(cylG(0.09, fh + 0.3, 10), pole, x, -0.27 + (fh + 0.3) / 2, fz)); // heavy gate posts
-      // the gate: a framed chain-link panel on wheels that rolls west behind the fence and back, on a loop
-      { const gate = new THREE.Group(); gate.position.set(gx0 + GW / 2, -0.27, fz - 0.25); ext.add(gate);
-        const frm = smat(0x9aa1aa, { metalness: 0.7, roughness: 0.35 });
-        const gm = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(GW, fh - 0.2), 0.5), fm); gm.position.y = fh / 2; gate.add(gm);
-        for (const y of [0.15, fh - 0.05, fh / 2]) gate.add(mesh(boxG(GW, 0.07, 0.07), frm, 0, y, 0, false));
-        for (const x of [-GW / 2, 0, GW / 2]) gate.add(mesh(boxG(0.07, fh - 0.1, 0.07), frm, x, fh / 2 + 0.05, 0, false));
-        for (const x of [-GW / 2 + 0.3, GW / 2 - 0.3]) { const w = mesh(cylG(0.13, 0.08, 14), smat(0x2a2d31), x, 0.13, 0, false); w.rotation.x = Math.PI / 2; gate.add(w); }
-        gate.add(mesh(boxG(0.25, 0.35, 0.2), smat(0x4a505b, { metalness: 0.4 }), -GW / 2 - 0.4, 0.45, 0.35)); // gate operator box
-        anims.push((t) => { const c = t % 40, k = c < 15 ? 0 : c < 21 ? (c - 15) / 6 : c < 34 ? 1 : 1 - (c - 34) / 6; // shut, opening, open, closing
-          gate.position.x = gx0 + GW / 2 - (0.5 - 0.5 * Math.cos(Math.PI * k)) * (GW - 0.3); }); } }
+      { const fg = worldUV(new THREE.PlaneGeometry(fx1 - fx0, fh), 0.5); const fence = new THREE.Mesh(fg, fm); fence.position.set((fx0 + fx1) / 2, -0.27 + fh / 2, fz); ext.add(fence); }
+      for (let x = fx0; x <= fx1; x += 3) ext.add(mesh(cylG(0.05, fh + 0.1, 8), pole, x, -0.27 + fh / 2, fz));
+      ext.add(mesh(boxG(fx1 - fx0, 0.06, 0.06), pole, (fx0 + fx1) / 2, -0.27 + fh, fz));
+      // chain-link fence and rolling gate carrying on from the end of the dock-yard wall to the north fence (truck yard | parking lot).
+      // The gate rolls back along the wall to open whenever a truck or car comes up to it, then rolls shut.
+      const wx = X(737), zw = Z(-100), zg = nRow + 2.4, GL = zw - zg, frm = smat(0x9aa1aa, { metalness: 0.7, roughness: 0.35 });
+      { const fg = worldUV(new THREE.PlaneGeometry(zg - fz, fh), 0.5); const f2 = new THREE.Mesh(fg, fm); f2.rotation.y = Math.PI / 2; f2.position.set(wx, -0.27 + fh / 2, (zg + fz) / 2); ext.add(f2);
+        ext.add(mesh(boxG(0.06, 0.06, zg - fz), pole, wx, -0.27 + fh, (zg + fz) / 2)); }
+      for (const z of [zg, zw]) ext.add(mesh(cylG(0.1, fh + 0.3, 10), pole, wx, -0.27 + (fh + 0.3) / 2, z));       // heavy gate posts
+      ext.add(mesh(boxG(0.3, 0.45, 0.25), smat(0x4a505b, { metalness: 0.4 }), wx + 0.55, -0.27 + 0.5, zw + 0.6));     // gate operator on a pad by the wall
+      const gate = D(new THREE.Group()); gate.name = "yardGate"; gate.position.set(wx + 0.4, -0.27, (zw + zg) / 2); ext.add(gate);
+      { const gm = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(GL, fh - 0.2), 0.5), fm); gm.rotation.y = Math.PI / 2; gm.position.y = fh / 2; gate.add(gm);
+        for (const y of [0.15, fh / 2, fh - 0.05]) gate.add(mesh(boxG(0.07, 0.07, GL), frm, 0, y, 0, false));
+        for (let i = 0; i <= 4; i++) gate.add(mesh(boxG(0.07, fh - 0.1, 0.07), frm, 0, fh / 2 + 0.05, -GL / 2 + (i * GL) / 4, false));
+        for (let i = 0; i < 3; i++) { const d = mesh(boxG(0.04, 0.04, Math.hypot(GL / 4, fh - 0.3)), frm, 0, fh / 2, -GL / 2 + GL / 8 + (i * GL) / 4 + GL / 8, false); d.rotation.x = Math.atan2(fh - 0.3, GL / 4); gate.add(d); } // cross braces
+        for (const z of [-GL / 2 + 0.4, GL / 2 - 0.4]) { const w = mesh(cylG(0.14, 0.08, 14), smat(0x2a2d31), 0, 0.14, z, false); w.rotation.z = Math.PI / 2; gate.add(w); } }
+      let k = 0, hold = 0;
+      anims.push((t, dt) => {
+        let near = EMERG.mode === 'fire';                                                     // fire drill: the gate stays open
+        for (const v of VEHICLES) if (v.visible && v.parent && Math.abs(v.position.x - wx) < 32 && v.position.z < zw + 6 && v.position.z > fz - 2) { near = true; break; }
+        hold = near ? 4 : Math.max(0, hold - dt);                                             // stays open a few seconds after the last vehicle is through
+        k = Math.max(0, Math.min(1, k + (hold > 0 ? 1 : -1) * dt * 0.6));
+        gate.position.z = (zw + zg) / 2 + (0.5 - 0.5 * Math.cos(Math.PI * k)) * (GL + 0.3);  // rolls south, alongside the wall
+      }); }
     // emergency assembly point: a big painted X in the front lot and a green sign
     { const { x: ax, z: az } = ASM(), paintG = smat(0x2fae6a, { roughness: 0.8 });
       for (const r of [Math.PI / 4, -Math.PI / 4]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 0.7), paintG); st.rotation.x = -Math.PI / 2; st.rotation.z = r; st.position.set(ax, -0.255, az); ext.add(st); }
