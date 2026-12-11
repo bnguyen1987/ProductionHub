@@ -603,7 +603,7 @@ function build(wrap, focusId) {
   three.intro = !focusId;
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
-  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
+  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
   // name tags keep about the same size on screen at any zoom
   const tags = [];
   scene.traverse((o) => { if (o.isSprite) { o.userData.base = o.scale.clone(); tags.push(o); } });
@@ -1299,8 +1299,9 @@ function buildPlant(scene, anims) {
   // through the wall to a cyclone over the baler (how box plants move trim to the baler)
   { const spiral = canvasTex('spiral', 64, (x, S) => { x.fillStyle = '#c9ced4'; x.fillRect(0, 0, S, S); for (let i = 0; i < S; i += 8) { x.fillStyle = 'rgba(90,96,104,0.55)'; x.fillRect(0, i, S, 2); x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(0, i + 3, S, 1); } });
     spiral.repeat.set(1, 6);
-    const dm = smat(0xffffff, { map: spiral, metalness: 0.75, roughness: 0.35, userData: { keep: true } }), hy = 5.6, hz = Z(92);
-    const seg = (a, b, r) => { const v = new THREE.Vector3().subVectors(b, a), L = v.length(); const m = mesh(cylG(r, L, 16), dm, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, false); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); g.add(m); g.add(mesh(new THREE.SphereGeometry(r * 1.05, 12, 8), dm, b.x, b.y, b.z, false)); };
+    void spiral; const dm = smat(0xc4c9cf, { map: enamelTex(), metalness: 0.7, roughness: 0.38, userData: { keep: true } }), ringM = smat(0x9ea4ab, { metalness: 0.75, roughness: 0.3 }), hy = 5.6, hz = Z(92);
+    const seg = (a, b, r) => { const v = new THREE.Vector3().subVectors(b, a), L = v.length(); const m = mesh(cylG(r, L, 16), dm, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, false); const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.clone().normalize()); m.quaternion.copy(q); g.add(m);
+      for (let t = 1.5; t < L; t += 1.5) { const rg = mesh(cylG(r * 1.04, 0.06, 16), ringM, a.x + (v.x * t) / L, a.y + (v.y * t) / L, a.z + (v.z * t) / L, false); rg.quaternion.copy(q); g.add(rg); } /* spiral-lock seams */ g.add(mesh(new THREE.SphereGeometry(r * 1.05, 12, 8), dm, b.x, b.y, b.z, false)); };
     const P = (x, y, z) => new THREE.Vector3(x, y, z);
     seg(P(X(170), hy, hz), P(X(820), hy, hz), 0.42);                                                  // main header along the dock wall
     seg(P(X(404), hy, hz), P(X(404), hy, Z(78) - 3.2), 0.55);                                         // through the wall to the cyclone
@@ -1650,6 +1651,47 @@ function furnishKit(g, anims, scene) {
 // =====================================================================
 // Machines
 // =====================================================================
+// satin enamel paint on steel: faint orange-peel, light scuffs and a little grime toward the bottom
+const enamelTex = () => canvasTex('enamel', 256, (x, S, r) => {
+  grain(x, S, r, [246, 246, 244], 5, true);
+  for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(90,85,80,${0.02 + r() * 0.04})`; x.beginPath(); x.ellipse(r() * S, r() * S, 4 + r() * 18, 2 + r() * 6, r() * 3, 0, 7); x.fill(); }
+  for (let i = 0; i < 25; i++) { x.strokeStyle = `rgba(120,115,110,${0.05 + r() * 0.08})`; x.lineWidth = 0.6; x.beginPath(); const a = r() * S, b = r() * S; x.moveTo(a, b); x.lineTo(a + (r() - 0.5) * 30, b + (r() - 0.5) * 8); x.stroke(); }
+});
+const enamelRough = () => canvasTex('enamelR', 128, (x, S, r) => { grain(x, S, r, [120, 120, 120], 40, true); }, false);
+// generic machine detailing: panel seams, louvred vents, bolt heads, warning and lock-out labels on big cabinets
+const warnTex = () => canvasTex('warnlbl', 128, (x, S) => {
+  x.fillStyle = '#f7f7f2'; x.fillRect(0, 0, S, S); x.fillStyle = '#f2c200'; x.fillRect(0, 0, S, S * 0.42);
+  x.fillStyle = '#111'; x.beginPath(); x.moveTo(S / 2, 6); x.lineTo(S / 2 + 24, 48); x.lineTo(S / 2 - 24, 48); x.closePath(); x.fill();
+  x.fillStyle = '#f2c200'; x.beginPath(); x.moveTo(S / 2, 16); x.lineTo(S / 2 + 15, 42); x.lineTo(S / 2 - 15, 42); x.closePath(); x.fill();
+  x.fillStyle = '#111'; x.fillRect(S / 2 - 2, 22, 4, 12); x.fillRect(S / 2 - 2, 37, 4, 4);
+  x.font = 'bold 15px Arial'; x.textAlign = 'center'; x.fillText('WARNING', S / 2, 70); x.font = '10px Arial'; x.fillText('Moving parts can', S / 2, 88); x.fillText('crush and cut.', S / 2, 101); x.fillText('Lock out before service', S / 2, 116);
+});
+function detailBoxes(ctx, list) {
+  const seam = smat(0x3a3e45, { roughness: 0.7 }), ventM = smat(0x2b2f35, { roughness: 0.6 }), bolt = smat(0x9aa1aa, { metalness: 0.8, roughness: 0.35 });
+  const lbl = new THREE.MeshStandardMaterial({ map: warnTex(), roughness: 0.5 });
+  list.forEach(({ o, w, h, d, parent }, i) => {
+    if (o.rotation.x || o.rotation.y || o.rotation.z || o.parent !== parent) return;
+    const { x, y, z } = o.position, y0 = y - h / 2;
+    for (const sd of [-1, 1]) {
+      // long faces (±z when the box is long in x, else ±x)
+      const alongX = w >= d, L = alongX ? w : d, T = alongX ? d : w, n = Math.max(1, Math.round(L / 1.15));
+      const put = (u, yy, sx, sy, sz, mat) => { const m = alongX ? mesh(boxG(sx, sy, sz), mat, x + u, yy, z + sd * (T / 2 + sz / 2 - 0.004), false) : mesh(boxG(sz, sy, sx), mat, x + sd * (T / 2 + sz / 2 - 0.004), yy, z + u, false); parent.add(m); return m; };
+      for (let k = 1; k < n; k++) put(-L / 2 + (k * L) / n, y, 0.018, h * 0.84, 0.012, seam);                                  // panel seams
+      for (let k = 0; k <= n; k++) for (const yy of [y0 + 0.12, y0 + h - 0.12]) put(-L / 2 + 0.1 + (k * (L - 0.2)) / n, yy, 0.035, 0.035, 0.02, bolt); // bolts at the panel corners
+      if ((i + (sd > 0 ? 0 : 1)) % 2 === 0 && h > 1.1) {                                                                       // louvred cooling vent
+        const vw = Math.min(0.7, L / n * 0.6), u = -L / 2 + (L / n) * 0.5;
+        put(u, y0 + 0.45, vw + 0.06, 0.42, 0.012, seam);
+        for (let k = 0; k < 6; k++) put(u, y0 + 0.28 + k * 0.065, vw, 0.025, 0.03, ventM);
+      }
+      if (sd > 0 && h > 1.2 && i % 2 === 0) {                                                                                     // warning label
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.28), lbl), u = L / 2 - Math.min(0.5, L * 0.2);
+        if (alongX) { p.position.set(x + u, y0 + h * 0.72, z + T / 2 + 0.012); } else { p.position.set(x + T / 2 + 0.012, y0 + h * 0.72, z + u); p.rotation.y = Math.PI / 2; }
+        parent.add(p);
+      }
+    }
+    for (const yy of [y0 + 0.02]) { const kick = mesh(boxG(w + 0.02, 0.06, d + 0.02), smat(0x2e3238, { roughness: 0.8 }), x, yy + 0.03, z, false); parent.add(kick); } // dark base / kick plate
+  });
+}
 function buildMachines(scene, anims, machines, pickables) {
   // haloTex: soft blue glow under a selected machine
   const hc = document.createElement('canvas'); hc.width = hc.height = 128;
@@ -1674,8 +1716,8 @@ function buildMachines(scene, anims, machines, pickables) {
     const ctx = {
       g: group, anims: mAnims, id, name, th: THEME, ink: 0,
       brand: (name.match(/EMBA|McKinley|Marumatsu|Isowa|Shanghai|Jumbo/i) || [''])[0],
-      m(color, extra) { const k = color + JSON.stringify(extra || {}); if (!mm.has(k)) { const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.08, ...(KRAFT.has(color) ? { map: boardTex(), roughness: 0.9 } : {}), ...(extra || {}) }); mm.set(k, m); mats.push(m); } return mm.get(k); },
-      box(w, h, d, color, x, y, z, r = 0.14, parent = group) { const o = mesh(rbox(w, h, d, r), this.m(color), x, y + h / 2, z); parent.add(o); return o; },
+      m(color, extra) { const k = color + JSON.stringify(extra || {}); if (!mm.has(k)) { const m = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.12, map: enamelTex(), roughnessMap: enamelRough(), ...(KRAFT.has(color) ? { map: boardTex(), roughness: 0.9, roughnessMap: null } : {}), ...(extra || {}) }); mm.set(k, m); mats.push(m); } return mm.get(k); },
+      box(w, h, d, color, x, y, z, r = 0.14, parent = group) { const o = KRAFT.has(color) ? mesh(boxG(w, h, d), stackMats(), x, y + h / 2, z) : mesh(rbox(w, h, d, r), this.m(color), x, y + h / 2, z); parent.add(o); if (h >= 0.9 && Math.max(w, d) >= 1.0 && !KRAFT.has(color)) bigBoxes.push({ o, w, h, d, parent, color }); return o; },
       cyl(rad, h, color, x, y, z, seg = 14, parent = group) { const o = mesh(cylG(rad, h, seg), this.m(color), x, y, z); parent.add(o); return o; },
       // plain box (bottom at y): small parts
       pb(w, h, d, color, x, y, z, parent = group) { const o = mesh(boxG(w, h, d), this.m(color), x, y + h / 2, z); o.castShadow = h > 0.35 || w > 0.8 || d > 0.8; parent.add(o); return o; },
@@ -1746,7 +1788,9 @@ function buildMachines(scene, anims, machines, pickables) {
         anims.push((t) => { lm.emissiveIntensity = EMERG.mode ? 0.05 : 0.5 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 + ph)); }); // dark when stopped for a drill
       },
     };
+    const bigBoxes = [];
     fn(ctx);
+    detailBoxes(ctx, bigBoxes);
     bake(group, mats);
     // pick targets, bounds, halo
     const bb = new THREE.Box3().setFromObject(group);
@@ -2457,44 +2501,66 @@ const SHIRTS = [0x8a929c, 0xe9e9e6, 0x3c4656, 0x6b4f3a, 0x2f3f5c];
 let personN = 0;
 // a worker: legs with knees, an upper body that can lean and twist (arms with elbows, head on top).
 // Facing +x. Positive rotation.z swings a limb forward.
+const capG = (r, len, seg = 10) => { const k = `cap${r}|${len}|${seg}`; if (!gcache.has(k)) gcache.set(k, new THREE.CapsuleGeometry(r, len, 4, seg)); return gcache.get(k); };
+// torso built along x then stood up: depth (front-back) and half width change from hips to shoulders
+function torsoG(key, h, depthF, widthF) {
+  const k = 'torso' + key; if (gcache.has(k)) return gcache.get(k);
+  const g = loft(k + 'raw', 0, h, 14, (x) => { const t = x / h, f = endF(x, 0, h, Math.min(0.03, h * 0.1), Math.min(0.1, h * 0.1), 2.2); const d = depthF(t), w = widthF(t) * (0.55 + 0.45 * f); return { yb: -d / 2 * (0.6 + 0.4 * f), yt: d / 2 * (0.6 + 0.4 * f), wb: w, wt: w, p: 2.6 }; }, 18).clone();
+  g.rotateZ(Math.PI / 2); gcache.set(k, g); return g;
+}
+function hatG() {
+  if (gcache.has('hardhat')) return gcache.get('hardhat');
+  const pts = [[0, 0.2], [0.06, 0.197], [0.12, 0.18], [0.16, 0.14], [0.18, 0.08], [0.185, 0.03], [0.2, 0.012], [0.235, 0.0], [0.235, -0.012], [0.18, -0.005], [0.17, 0.0]];
+  const g = new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), 22); gcache.set('hardhat', g); return g;
+}
 function person(scene, { vest = C.amber, hat = C.blue, skin = 0xe0b48a, bald = false, office = false } = {}) {
   const g = new THREE.Group(); scene.add(g);
   const n = personN++;
-  const pants = smat(n % 3 ? 0x27324a : 0x3d4350, { roughness: 0.95 }), vestM = smat(vest, { roughness: 0.7 }), skinM = smat(skin, { roughness: 0.65 }), hatM = smat(hat, { roughness: 0.35 });
-  const shirt = smat(SHIRTS[n % SHIRTS.length], { roughness: 0.9 }), boot = smat(0x3b2a1e, { roughness: 0.8 }), refl = smat(0xdfe4ea, { roughness: 0.25, metalness: 0.6 });
-  const glove = smat(n % 2 ? 0x8a6a3a : 0x3a3f46, { roughness: 0.9 });
-  const leg = (s) => { const p = D(new THREE.Group()); p.position.set(0, 1.0, s * 0.13); g.add(p);
-    p.add(mesh(rbox(0.2, 0.5, 0.19, 0.07, true), pants, 0, -0.25, 0));                    // thigh
+  const pants = smat(n % 3 ? 0x27324a : 0x3d4350, { roughness: 0.95 }), vestM = smat(vest, { roughness: 0.7 }), skinM = smat(skin, { roughness: 0.6 }), hatM = smat(hat, { roughness: 0.3, metalness: 0.05 });
+  const shirt = smat(SHIRTS[n % SHIRTS.length], { roughness: 0.9 }), boot = smat(0x3b2a1e, { roughness: 0.75 }), refl = smat(0xdfe4ea, { roughness: 0.2, metalness: 0.6, emissive: 0x303030 });
+  const glove = smat(n % 2 ? 0x8a6a3a : 0x3a3f46, { roughness: 0.9 }), hair = smat([0x1d1712, 0x3b2a1e, 0x5a4632, 0x121212][n % 4], { roughness: 1 });
+  const leg = (s) => { const p = D(new THREE.Group()); p.position.set(0, 1.0, s * 0.11); g.add(p);
+    p.add(mesh(capG(0.09, 0.3), pants, 0, -0.24, 0));                                         // thigh
     const kn = D(new THREE.Group()); kn.position.set(0, -0.48, 0); p.add(kn);
-    kn.add(mesh(rbox(0.17, 0.46, 0.16, 0.06, true), pants, 0, -0.23, 0));                  // shin
-    kn.add(mesh(rbox(0.32, 0.14, 0.22, 0.05, true), boot, 0.05, -0.45, 0));               // boot
-    kn.add(mesh(boxG(0.33, 0.03, 0.23), smat(0x161210), 0.05, -0.52, 0, false));           // sole
+    kn.add(mesh(capG(0.07, 0.32), pants, 0, -0.22, 0));                                      // shin
+    kn.add(mesh(rbox(0.3, 0.12, 0.15, 0.05, true), boot, 0.05, -0.44, 0));                   // boot
+    kn.add(mesh(new THREE.SphereGeometry(0.075, 10, 8), boot, 0.17, -0.45, 0, false)); kn.children[kn.children.length - 1].scale.set(1, 0.75, 1); // steel toe cap
+    kn.add(mesh(rbox(0.33, 0.035, 0.17, 0.015, true), smat(0x161210), 0.05, -0.505, 0, false)); // sole
+    kn.add(mesh(cylG(0.085, 0.06, 12), boot, 0, -0.36, 0, false));                            // boot collar
     bake(kn); bake(p); p.userData.knee = kn; return p; };
   const legL = leg(1), legR = leg(-1);
   const up = D(new THREE.Group()); up.position.set(0, 1.0, 0); g.add(up);                // hips: lean / twist from here
-  up.add(mesh(rbox(0.34, 0.85, 0.52, 0.12, true), shirt, 0, 0.45, 0));                    // torso
+  const depth = (t) => 0.22 + 0.06 * Math.sin(Math.PI * Math.min(1, t * 1.2)), width = (t) => t < 0.35 ? 0.18 - 0.02 * (t / 0.35) : 0.16 + 0.1 * Math.min(1, (t - 0.35) / 0.5);
+  up.add(mesh(torsoG('b', 0.9, depth, width), shirt, 0, 0, 0));                           // torso: hips → waist → chest → shoulders
   if (!office) {
-    up.add(mesh(rbox(0.38, 0.62, 0.56, 0.1, true), vestM, 0, 0.5, 0));                    // safety vest
-    for (const y of [0.36, 0.56]) up.add(mesh(rbox(0.39, 0.05, 0.57, 0.02, true), refl, 0, y, 0, false)); // reflective stripes
-  } else { up.add(mesh(rbox(0.36, 0.8, 0.54, 0.1, true), vestM, 0, 0.45, 0)); up.add(mesh(boxG(0.02, 0.5, 0.04), smat(0xffffff), 0.185, 0.55, 0, false)); } // shirt / blouse, placket
-  up.add(mesh(rbox(0.31, 0.1, 0.47, 0.04, true), smat(0x2a2420), 0, 0.03, 0));            // belt
-  up.add(mesh(boxG(0.03, 0.12, 0.12), smat(0xb0b6bd, { metalness: 0.7, roughness: 0.3 }), 0.17, 0.62, 0.12, false)); // badge clip
-  up.add(mesh(cylG(0.08, 0.14, 10), skinM, 0, 0.94, 0));                                   // neck
-  up.add(mesh(new THREE.SphereGeometry(0.155, 18, 14), skinM, 0, 1.1, 0)); up.children[up.children.length - 1].scale.set(1, 1.15, 0.92); // head
-  up.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), skinM, 0.15, 1.09, 0, false));        // nose
-  for (const z of [-0.145, 0.145]) up.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), skinM, 0, 1.1, z, false)); // ears
-  for (const z of [-0.055, 0.055]) up.add(mesh(new THREE.SphereGeometry(0.018, 6, 5), smat(0x1a1a1a), 0.14, 1.13, z, false)); // eyes
-  up.add(mesh(boxG(0.03, 0.045, 0.24), smat(0x2a3138, { roughness: 0.2, metalness: 0.4 }), 0.15, 1.135, 0, false)); // safety glasses
+    up.add(mesh(torsoG('v', 0.62, (t) => depth((0.2 + 0.62 * t) / 0.9) + 0.035, (t) => width((0.2 + 0.62 * t) / 0.9) + 0.02), vestM, 0, 0.2, 0)); // safety vest
+    for (const y of [0.38, 0.56]) up.add(mesh(torsoG('s' + y, 0.05, () => depth((y + 0.025) / 0.9) + 0.05, () => width((y + 0.025) / 0.9) + 0.03), refl, 0, y, 0, false)); // reflective bands
+    up.add(mesh(boxG(0.01, 0.6, 0.03), smat(0x2a2d31), 0.16, 0.5, 0, false));               // vest zipper
+  } else { up.add(mesh(boxG(0.02, 0.55, 0.04), smat(0xffffff), 0.15, 0.55, 0, false)); for (let i = 0; i < 4; i++) up.add(mesh(cylG(0.012, 0.01, 6), smat(0xffffff), 0.16, 0.38 + i * 0.12, 0.03, false).rotateZ(Math.PI / 2)); } // placket + buttons
+  up.add(mesh(torsoG('belt', 0.07, () => depth(0.03) + 0.015, () => width(0.03) + 0.01), smat(0x2a2420), 0, 0.0, 0));     // belt
+  up.add(mesh(rbox(0.03, 0.06, 0.08, 0.01, true), smat(0xb0b6bd, { metalness: 0.8, roughness: 0.3 }), depth(0.03) / 2 + 0.01, 0.035, 0, false)); // buckle
+  up.add(mesh(rbox(0.02, 0.1, 0.07, 0.01, true), smat(0xf4f6f8), 0.17, 0.66, 0.1, false));  // ID badge
+  up.add(mesh(cylG(0.065, 0.14, 12), skinM, 0, 0.93, 0));                                   // neck
+  const hd = mesh(new THREE.SphereGeometry(0.15, 22, 16), skinM, 0.005, 1.1, 0); hd.scale.set(1.05, 1.18, 0.92); up.add(hd); // head
+  up.add(mesh(new THREE.SphereGeometry(0.1, 14, 10), skinM, 0.045, 1.02, 0, false)); up.children[up.children.length - 1].scale.set(0.85, 0.65, 1.1); // jaw
+  const ns = mesh(new THREE.ConeGeometry(0.03, 0.07, 8), skinM, 0.16, 1.09, 0, false); ns.rotation.z = -Math.PI / 2 - 0.3; up.add(ns); // nose
+  for (const z of [-0.135, 0.135]) { const e = mesh(new THREE.SphereGeometry(0.035, 8, 6), skinM, -0.005, 1.1, z, false); e.scale.set(0.7, 1.2, 0.5); up.add(e); } // ears
+  for (const z of [-0.055, 0.055]) { up.add(mesh(new THREE.SphereGeometry(0.022, 8, 6), smat(0xf6f6f2), 0.148, 1.13, z, false)); up.add(mesh(new THREE.SphereGeometry(0.012, 6, 5), smat(0x1a1a1a), 0.166, 1.13, z, false)); up.add(mesh(boxG(0.02, 0.012, 0.05), hair, 0.155, 1.168, z, false)); } // eyes, brows
+  up.add(mesh(boxG(0.01, 0.012, 0.07), smat(0x9a5a50), 0.15, 1.035, 0, false));             // mouth
+  if (!office) up.add(mesh(rbox(0.03, 0.045, 0.26, 0.015, true), smat(0xc9dce8, { roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.6 }), 0.178, 1.13, 0, false)); // safety glasses
   if (!bald) {
-    up.add(mesh(new THREE.SphereGeometry(0.185, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), hatM, 0, 1.19, 0)); // hard hat shell
-    up.add(mesh(cylG(0.2, 0.025, 18), hatM, 0.02, 1.19, 0, false));                        // brim
-    up.add(mesh(rbox(0.1, 0.025, 0.2, 0.01, true), hatM, 0.2, 1.2, 0, false));             // peak
-  } else up.add(mesh(new THREE.SphereGeometry(0.165, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), smat(0x2a211b, { roughness: 1 }), -0.015, 1.13, 0)); // hair
-  const arm = (s) => { const p = D(new THREE.Group()); p.position.set(0, 0.85, s * 0.33); up.add(p);
-    p.add(mesh(rbox(0.13, 0.45, 0.13, 0.05, true), shirt, 0, -0.22, 0));                    // upper arm (sleeve)
+    up.add(mesh(new THREE.SphereGeometry(0.16, 16, 10, -Math.PI * 0.6, Math.PI * 1.2, 0, Math.PI * 0.62), hair, -0.012, 1.1, 0, false)); // hair at the back and sides, below the hat
+    up.add(mesh(hatG(), hatM, 0.01, 1.19, 0));                                                // hard hat shell + brim
+    up.add(mesh(rbox(0.13, 0.02, 0.2, 0.01, true), hatM, 0.21, 1.195, 0, false));          // front peak
+    up.add(mesh(boxG(0.005, 0.05, 0.07), smat(0xffffff), 0.185, 1.27, 0, false));            // hat sticker
+  } else { up.add(mesh(new THREE.SphereGeometry(0.16, 16, 10, -Math.PI * 0.62, Math.PI * 1.24, 0, Math.PI * 0.62), hair, -0.012, 1.1, 0)); up.add(mesh(new THREE.SphereGeometry(0.158, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.3), hair, -0.01, 1.11, 0, false)); up.children[up.children.length - 1].scale.set(1.04, 1.15, 0.95); } // hair
+  const arm = (s) => { const p = D(new THREE.Group()); p.position.set(0, 0.84, s * 0.29); up.add(p);
+    p.add(mesh(new THREE.SphereGeometry(0.075, 12, 8), shirt, 0, -0.02, 0, false)); // shoulder
+    p.add(mesh(capG(0.068, 0.3), shirt, 0, -0.21, 0));                                       // upper arm (sleeve)
     const el = D(new THREE.Group()); el.position.set(0, -0.44, 0); p.add(el);
-    el.add(mesh(rbox(0.11, 0.38, 0.11, 0.04, true), skinM, 0, -0.19, 0));                 // forearm
-    el.add(mesh(rbox(0.12, 0.16, 0.1, 0.04, true), glove, 0, -0.44, 0));                  // gloved hand
+    el.add(mesh(capG(0.055, 0.25), office ? shirt : skinM, 0, -0.17, 0));                   // forearm
+    el.add(mesh(capG(0.05, 0.08), glove, 0, -0.39, 0));                                      // hand
+    el.add(mesh(capG(0.02, 0.06), glove, 0.04, -0.37, s * -0.03, false));                    // thumb
     bake(el); bake(p); p.userData.elbow = el; return p; };
   const armL = arm(1), armR = arm(-1);
   bake(up);
@@ -2803,12 +2869,29 @@ function spot(cx, cy, face) {
   const [dx, dy] = FACE[face];
   return { p: [cx, cy], face, at: [cx - dx * REACH, cy - dy * REACH], approach: [cx - dx * BACK, cy - dy * BACK] };
 }
+let palletN = 0;
 function palletObj(parent, h = 1.1) {
   const g = new THREE.Group(); parent.add(g);
   pallet(g, 0, 0, 0, (parent.children.length) % 3);
   // load: a stack of flat sheets (the side shows each sheet), two straps and corner boards; scales with the load
-  const load = new THREE.Mesh(boxG(1.4, h, 1.3), stackMats()); load.position.set(0, 0.2 + h / 2, 0); load.castShadow = true; load.receiveShadow = true; g.add(load);
   const strap = smat(0x2b3f73, { roughness: 0.5 }), cb = smat(0xcfb58a, { roughness: 0.9 });
+  const n = palletN++, bundled = n % 3 !== 0;
+  let load;
+  if (!bundled) { load = new THREE.Mesh(boxG(1.4, h, 1.3), stackMats()); load.castShadow = true; load.receiveShadow = true; }
+  else { // finished goods: layers of tied bundles of folded boxes, each layer turned the other way, slightly uneven
+    load = new THREE.Group(); const r = rng(n * 977 + 13), mats = stackMats(), tie = smat(0xf2f2ee, { roughness: 0.6 });
+    const nl = Math.max(2, Math.round(h / 0.2)), lh = h / nl;
+    for (let l = 0; l < nl; l++) {
+      const turn = l % 2, cols = turn ? 3 : 2, rows = turn ? 2 : 3, bw = 1.4 / cols, bd = 1.3 / rows;
+      for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+        const bx = -0.7 + bw * (i + 0.5) + (r() - 0.5) * 0.04, bz = -0.65 + bd * (j + 0.5) + (r() - 0.5) * 0.04, by = -h / 2 + lh * (l + 0.5);
+        const bm = new THREE.Mesh(boxG(bw - 0.02, lh - 0.012, bd - 0.02), mats); bm.position.set(bx, by, bz); bm.rotation.y = (r() - 0.5) * 0.03; bm.castShadow = l === nl - 1; bm.receiveShadow = true; load.add(bm);
+        for (const t of [-0.25, 0.25]) load.add(mesh(boxG(turn ? 0.025 : bw - 0.0, lh - 0.006, turn ? bd - 0.0 : 0.025), tie, bx + (turn ? t * bw : 0), by, bz + (turn ? 0 : t * bd), false)); // poly ties
+      }
+    }
+    if (n % 2) load.add(mesh(boxG(1.44, h * 0.7, 1.34), smat(0xe8f0f4, { transparent: true, opacity: 0.16, roughness: 0.05, depthWrite: false, userData: { keep: true } }), 0, h * 0.12, 0, false)); // stretch wrap
+  }
+  load.position.set(0, 0.2 + h / 2, 0); g.add(load);
   for (const xx of [-0.4, 0.4]) { load.add(mesh(boxG(0.05, 1.01, 1.31), strap, xx, 0, 0, false)); load.add(mesh(boxG(0.05, 0.01, 1.31), strap, xx, 0.505, 0, false)); }
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) load.add(mesh(boxG(0.1, 1.0, 0.1), cb, sx * 0.68, 0, sz * 0.63, false)); // corner boards
   const tag = new THREE.Mesh(boxG(0.3, 0.2, 0.01), smat(0xffffff)); tag.position.set(0.2, 0.1, 0.656); load.add(tag);  // load tag
