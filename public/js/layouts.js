@@ -154,7 +154,9 @@ const hidSide = (p, k) => String(p.hideSides || '').split(',').includes(k);
 const SIZE_PX = { XS: 6, S: 8, M: 11, L: 15 };
 const clampFs = (v) => Math.max(4, Math.min(40, Math.round(+v * 2) / 2));
 // font size of a text item: typed size wins, else the old Small/Medium/Large preset
-const textFs = (p) => (+p.fsz > 0 ? clampFs(p.fsz) : SIZE_PX[p.size] || 11);
+const TEXT_SIZES = [['0.5', '1/2"'], ['1', '1"'], ['1.5', '1 1/2"'], ['2', '2"']]; // band type letter heights
+const textIn = (p) => (['0.5', '1', '1.5', '2'].includes(String(p.tin)) ? +p.tin : TEXT_IN);
+const textFs = (p) => (+p.fsz > 0 ? clampFs(p.fsz) : clampFs((SIZE_PX[p.size] || 11) * Math.sqrt(textIn(p) / TEXT_IN))); // taller letters draw bigger
 const autoFs = {}; // last auto-fit size of each plate, so A+/A- can start from it
 // Which way the copy runs: 0 upright, 90 sideways reading top to bottom, 180 upside down, 270 sideways reading bottom to top.
 // Older saves only have "flip" (= upside down).
@@ -202,7 +204,7 @@ function spacesRaw(p, idx = sel, hsOver) {
     if (k >= 0 && g.scores.length > 1) { out.k = k; out.left = sp[0] - g.scores[k]; out.right = g.scores[k + 1] - sp[1]; out.w = sp[1] - sp[0]; }
   }
   // a BMC is a true 2" circle; text is about 1/2" tall; a plate / hand hole with a Length typed uses that Length
-  const plIn = pin(p.plen), hs = rowIn > 0 && p.kind === 'bmc' ? BMC_IN / rowIn : rowIn > 0 && p.kind === 'text' ? Math.min(TEXT_IN / rowIn, 0.98) : rowIn > 0 && hasW(p) && plIn > 0 ? Math.min(plIn / rowIn, 0.98) : hsOver !== undefined ? hsOver : itemHs[idx];
+  const plIn = pin(p.plen), hs = rowIn > 0 && p.kind === 'bmc' ? BMC_IN / rowIn : rowIn > 0 && p.kind === 'text' ? Math.min(textIn(p) / rowIn, 0.98) : rowIn > 0 && hasW(p) && plIn > 0 ? Math.min(plIn / rowIn, 0.98) : hsOver !== undefined ? hsOver : itemHs[idx];
   if (rowIn > 0 && hs >= 0) { const dy = Math.max(-0.5, Math.min(0.5, +p.dy || 0)); out.rowIn = rowIn; out.hs = hs; out.top = (0.5 + dy - hs / 2) * rowIn; out.bottom = (0.5 - dy - hs / 2) * rowIn; }
   return out;
 }
@@ -829,6 +831,7 @@ function paintSelBar() {
         <button type="button" class="btn small" id="lFsDn" aria-label="Smaller text"${dis(isB)}>A−</button><span class="fs-val">${isB ? '–' : isT ? textFs(p) : +p.fsz > 0 ? p.fsz : 'Auto'}</span><button type="button" class="btn small" id="lFsUp" aria-label="Bigger text"${dis(isB)}>A+</button><button type="button" class="btn small ghost" id="lFsAuto"${dis(!(isP && +p.fsz > 0))}>Auto</button>
         <span class="sb-gap"></span>${['left', 'center', 'right'].map((a) => `<button type="button" class="btn small" data-ta="${a}" aria-pressed="${!isB && ta === a}"${dis(isB)}>${a === 'left' ? 'Left' : a === 'center' ? 'Center' : 'Right'}</button>`).join('')}
         <span class="sb-gap"></span><button type="button" class="btn small" id="lEditSel"${dis(isB)}>Edit text</button></div>
+      ${isT ? `<div class="sb-row"><span class="sb-lab">Height</span>${TEXT_SIZES.map(([v, n]) => `<button type="button" class="btn small" data-tin="${v}" aria-pressed="${String(textIn(p)) === v}">${n}</button>`).join('')}<span class="hint" style="margin-left:6px">band type letter height</span></div>` : ''}
       <div class="sb-row"><span class="sb-lab">Turn</span>
         <button type="button" class="btn small sb-turn" id="lTurn"${dis(isH)} title="Turn the copy a quarter turn (upright → sideways ↓ → upside down → sideways ↑)">Turn 90° <span class="hint">(${TURNS.find(([a]) => a === angleOf(p))[1]})</span></button>
         <button type="button" class="btn small" id="lFlip" aria-pressed="${angleOf(p) === 180}"${dis(isH && !isHinge(p))}>${isH ? 'Hinge on bottom' : 'Upside down'}</button></div>
@@ -864,6 +867,7 @@ function paintSelBar() {
     $('#lMvS').onchange = (e) => { const v = pin(e.target.value); if (isFinite(v)) { p.start = e.target.value.trim(); nudge(0); } };
     $('#lSize').onclick = () => { p.nosize = !p.nosize; paintPlates(); update(); };
     if ($('#lDims')) $('#lDims').onclick = () => { p.nodim = !p.nodim; paintPlates(); update(); };
+    $$('[data-tin]').forEach((b) => (b.onclick = () => { p.tin = b.dataset.tin; paintPlates(); update(); }));
     if ($('#lEditSel')) $('#lEditSel').onclick = () => { const g = $(`#lSheet [data-pi="${sel}"]`); openEditor('item:' + sel, g || $('#lSheet')); };
     // fill the space boxes after the sheet is drawn (heights come from the drawing)
     $$('[data-hideside]', bar).forEach((b) => b.onclick = () => { const k = b.dataset.hideside, set = new Set(String(p.hideSides || '').split(',').filter(Boolean));
@@ -1148,7 +1152,8 @@ function paintPlates() {
       body = isHinge(p) ? `<div class="field" style="max-width:220px"><label>Hinge (fold line) on</label><select data-p="hingeSide">${opt('top', angleOf(p) === 180 ? 'bottom' : 'top', 'Top edge')}${opt('bottom', angleOf(p) === 180 ? 'bottom' : 'top', 'Bottom edge')}</select></div>` : '';
     } else if (kind === 'text') {
       top = `<div class="field"><label>Font size</label><input type="number" min="4" max="40" step="0.5" data-p="fsz" value="${textFs(p)}"></div><div class="field"><label>Text align</label><select data-p="ta">${opt('left', p.ta || 'left', 'Left')}${opt('center', p.ta || 'left', 'Center')}${opt('right', p.ta || 'left', 'Right')}</select></div>`;
-      body = `<div class="field"><label>Text</label><textarea data-p="text" rows="2" placeholder="Type anything (Enter = new line)">${esc(p.text)}</textarea></div>`;
+      body = `<div class="field"><label>Text</label><textarea data-p="text" rows="2" placeholder="Type anything (Enter = new line)">${esc(p.text)}</textarea></div>
+        <div class="field" style="max-width:180px"><label>Letter height (band type)</label><select data-p="tin">${TEXT_SIZES.map(([v, n]) => `<option value="${v}" ${String(textIn(p)) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
     } else {
       top = `<div class="field"><label>Width (in)</label><input type="text" inputmode="decimal" data-p="width" value="${esc(p.width)}"></div><div class="field"><label>Length (in)</label><input type="text" inputmode="decimal" data-p="plen" value="${esc(p.plen || '')}" placeholder="Auto" title="Plate size top to bottom (across the panel). Blank = fit the copy."></div><div class="field"><label>Font size</label><input type="number" min="4" max="40" step="0.5" data-p="fsz" value="${+p.fsz > 0 ? p.fsz : ''}" placeholder="Auto"></div><div class="field"><label>Text align</label><select data-p="ta">${opt('left', p.ta || 'center', 'Left')}${opt('center', p.ta || 'center', 'Center')}${opt('right', p.ta || 'center', 'Right')}</select></div>`;
       body = `<div class="field"><label>Copy on the plate</label><textarea data-p="text" rows="2">${esc(p.text)}</textarea></div>
@@ -1815,7 +1820,7 @@ function box3dSvg(d, print) {
       const sp = span(p, g); if (!sp) return;
       const mid = (sp[0] + sp[1]) / 2; if (mid < a || mid >= a + len) return;
       const w = sp[1] - sp[0], ang = angleOf(p), side = ang === 90 || ang === 270, ir = p.img ? ratioOf(p.img) : 0;
-      const h = p.kind === 'bmc' ? BMC_IN : pin(p.plen) > 0 ? pin(p.plen) : p.img && ir ? (side ? w / ir : w * ir) : p.kind === 'text' ? Math.min(rh * 0.5, TEXT_IN) : Math.min(rh * 0.6, 3);
+      const h = p.kind === 'bmc' ? BMC_IN : pin(p.plen) > 0 ? pin(p.plen) : p.img && ir ? (side ? w / ir : w * ir) : p.kind === 'text' ? Math.min(rh * 0.5, textIn(p)) : Math.min(rh * 0.6, 3);
       const cx = mid - a, cy = rh * (0.5 + Math.max(-0.5, Math.min(0.5, +p.dy || 0))), vw = side ? h : w, vh = side ? w : h;
       let inner = '';
       if (p.kind === 'bmc') inner = `<circle r=".5" fill="none" stroke="#111" stroke-width=".06"/><text y=".1" font-size=".28" text-anchor="middle" font-weight="700" fill="#111">BMC</text>`;
@@ -2263,14 +2268,14 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       let B = null;
       for (const C of its) if (C !== A && C.by0 >= A.by1 - 0.5 && Math.min(A.bx1, C.bx1) - Math.max(A.bx0, C.bx0) > 2 && (!B || C.by0 < B.by0)) B = C;
       if (!B || (A.nodim && B.nodim) || hidSide(A, 'bottom') || hidSide(B, 'top')) return;
-      for (const [P, side] of [[A, 'bottom'], [B, 'top']]) { const k = o.indexOf(`<!--e${P.i}${side}-->`); if (k >= 0) for (let j = k; j < o.length; j++) { const end = o[j] === '<!--/e-->'; o[j] = ''; if (end) break; } } // measured to each other instead of to the scores
       // worked out in inches from each item's position and real size (BMC 2", text 1/2" a line, a plate's typed size); the drawing only if unknown
       const hIn = (P) => { const side = [90, 270].includes(angleOf(P)), pl = pin(P.plen), pw = pin(P.width);
         if (P.kind === 'bmc') return BMC_IN;
-        if (P.kind === 'text') return side ? NaN : Math.max(1, String(P.text || '').split('\n').filter((x) => x.trim()).length) * TEXT_IN;
+        if (P.kind === 'text') return side ? NaN : Math.max(1, String(P.text || '').split('\n').filter((x) => x.trim()).length) * textIn(P);
         const v = side ? pw : pl; return v > 0 ? v : NaN; };
       const ext = (P) => { const c = (0.5 + Math.max(-0.5, Math.min(0.5, +P.dy || 0))) * rowIn, h = hIn(P); return isFinite(h) ? [c - h / 2, c + h / 2] : [((P.by0 - r.y) * rowIn) / r.h, ((P.by1 - r.y) * rowIn) / r.h]; };
       const gIn = ext(B)[0] - ext(A)[1]; if (!(gIn > 1 / 32) || B.by0 - A.by1 < 6) return;
+      for (const [P, side] of [[A, 'bottom'], [B, 'top']]) { const k = o.indexOf(`<!--e${P.i}${side}-->`); if (k >= 0) for (let j = k; j < o.length; j++) { const end = o[j] === '<!--/e-->'; o[j] = ''; if (end) break; } } // measured to each other instead of to the scores
       const xm = (Math.max(A.bx0, B.bx0) + Math.min(A.bx1, B.bx1)) / 2, ya = A.by1, yb2 = B.by0;
       o.push(`<line x1="${xm.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${xm.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${BLUE}" stroke-width="1" marker-start="url(#${uid}lab)" marker-end="url(#${uid}lab)"/>`);
       const lab = q(gIn), lw = lab.length * 5.4 + 8, ly = (ya + yb2) / 2;
