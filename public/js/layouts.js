@@ -1945,9 +1945,9 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   const pp = new Set(d.printPanels || []);
   const o = [];
   if (d.bgImg) o.push(`<image class="ls-bg" href="${d.bgImg}" x="${x0}" y="${y0}" width="${(x1 - x0).toFixed(1)}" height="${H.toFixed(1)}" preserveAspectRatio="none" opacity=".9" style="mix-blend-mode:multiply"/>`);
-  const RED = '#c0392b', BLUE = '#1565c0', GREEN = '#1e8e3e', INK = '#222', DASH = 'stroke-dasharray="6 4"';
+  const RED = '#c0392b', BLUE = '#1565c0', GREEN = '#1e8e3e', PURPLE = '#7b2cbf', INK = '#222', DASH = 'stroke-dasharray="6 4"';
   const t = (x, y, s, a = {}) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${a.size || 10}" fill="${a.fill || INK}" text-anchor="${a.anchor || 'middle'}"${a.weight ? ` font-weight="${a.weight}"` : ''}${a.tr ? ` transform="${a.tr}"` : ''}>${esc(s)}</text>`;
-  const arrow = (xa, xb, y, c) => `<line x1="${xa.toFixed(1)}" y1="${y.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="1" marker-start="url(#${uid}la${c === RED ? 'r' : c === GREEN ? 'g' : 'k'})" marker-end="url(#${uid}la${c === RED ? 'r' : c === GREEN ? 'g' : 'k'})"/>`;
+  const arrow = (xa, xb, y, c) => `<line x1="${xa.toFixed(1)}" y1="${y.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="1" marker-start="url(#${uid}la${c === RED ? 'r' : c === GREEN ? 'g' : c === PURPLE ? 'p' : 'k'})" marker-end="url(#${uid}la${c === RED ? 'r' : c === GREEN ? 'g' : c === PURPLE ? 'p' : 'k'})"/>`;
 
   // printed rows, outline, scores
   // RSC-type blank: the 1st length panel is a glue tab (no flaps above/below it, tapered ends) and the flap rows are slotted at each score.
@@ -2268,7 +2268,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     }
     p.xa = xa; p.xb = xb + (p.dimR || 0); p.e = p.s + w; p.fitted = fitK < 1; p.yt = y; p.yb = y + h; // a shrunk logo's distances would not be real: none drawn
   });
-  // blue distances between items stacked in the same panel (logo above text above BMC…): from one item's bottom to the
+  // purple distances between items stacked in the same panel (logo above text above BMC…): from one item's bottom to the
   // top of the nearest item below it that lines up with it. Hide one with the item's Space top / bottom buttons.
   for (let i = 1; i <= R.length; i++) {
     const r = R[i - 1], rowIn = rows[i - 1]; if (!(rowIn > 0)) continue;
@@ -2286,10 +2286,10 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       const gIn = ext(B)[0] - ext(A)[1]; if (!(gIn > 1 / 32) || B.by0 - A.by1 < 6) return;
       for (const [P, side] of [[A, 'bottom'], [B, 'top']]) { const k = o.indexOf(`<!--e${P.i}${side}-->`); if (k >= 0) for (let j = k; j < o.length; j++) { const end = o[j] === '<!--/e-->'; o[j] = ''; if (end) break; } } // measured to each other instead of to the scores
       const xm = (Math.max(A.bx0, B.bx0) + Math.min(A.bx1, B.bx1)) / 2, ya = A.by1, yb2 = B.by0;
-      o.push(`<line x1="${xm.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${xm.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${BLUE}" stroke-width="1" marker-start="url(#${uid}lab)" marker-end="url(#${uid}lab)"/>`);
+      o.push(`<line x1="${xm.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${xm.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${PURPLE}" stroke-width="1" marker-start="url(#${uid}lap)" marker-end="url(#${uid}lap)"/>`);
       const lab = q(gIn), lw = lab.length * 5.4 + 8, ly = (ya + yb2) / 2;
       (blueLabs[i] = blueLabs[i] || []).push({ x1: xm + 3, x2: xm + 3 + lw, y: ly + 3.4 });
-      o.push(`<rect x="${(xm + 3).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".9"/>` + t(xm + 3 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: BLUE, weight: 700 }));
+      o.push(`<rect x="${(xm + 3).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".9"/>` + t(xm + 3 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: PURPLE, weight: 700 }));
     });
   }
   // gaps: from the nearest score (or plate) on the left of each plate, and from the last plate to the next score
@@ -2323,7 +2323,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       }
       // start past the previous plate's Length dimension when there is room, else at the plate edge itself
       const xs = X(a) + (fromPlate && p.xa - (X(a) + prevDim) >= 8 ? prevDim : 0);
-      if (gap > 0.01 && !hidSide(p, 'left')) gapMark(o, xs, p.xa, y, (isEst(p) ? '≈' : '') + q(gap), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, p.vdim ? p.xa - 12 : null, placed, botY);
+      if (gap > 0.01 && !hidSide(p, 'left')) gapMark(o, xs, p.xa, y, (isEst(p) ? '≈' : '') + q(gap), p.kind === 'hole' ? GREEN : fromPlate ? PURPLE : RED, t, arrow, topY, p.vdim ? p.xa - 12 : null, placed, botY);
       prevEnd = Math.max(prevEnd ?? -Infinity, p.e); prevDim = p.dimR || 0; prev = p;
       // gap to the next score, when that score comes before the next plate
       const next = row.slice(k + 1).find((n) => n.s >= p.e - 1e-6), scR = scores.find((s) => s >= p.e - 1e-6) ?? totL;
@@ -2332,7 +2332,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   }
 
   const mk = (id, c) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="${c}"/></marker>`;
-  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + (d.estNote ? 44 : 36)}"${d.solo || (DC && d.dieHideBox === 'yes') ? ` width="${vbW}" height="${yb + (d.estNote ? 44 : 36)}"` : ''} xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}</defs>${o.join('')}</svg>`;
+  return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + (d.estNote ? 44 : 36)}"${d.solo || (DC && d.dieHideBox === 'yes') ? ` width="${vbW}" height="${yb + (d.estNote ? 44 : 36)}"` : ''} xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}${mk(uid + 'lap', PURPLE)}</defs>${o.join('')}</svg>`;
 }
 
 // maxRight: the label must end left of this x (keeps it off the blue top/bottom number beside the plate)
