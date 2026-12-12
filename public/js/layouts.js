@@ -2094,7 +2094,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     const r = R[p.panel - 1];
     const m = r.m + Math.max(-0.5, Math.min(0.5, +p.dy || 0)) * r.h; // up/down inside the panel
     p.cy = m;
-    const selBox = (x, y, w, h) => { itemHs[p.i] = h / r.h; if (p.i === selIdx) o.push(`<rect x="${(x - 4).toFixed(1)}" y="${(y - 4).toFixed(1)}" width="${(w + 8).toFixed(1)}" height="${(h + 8).toFixed(1)}" rx="3" fill="none" stroke="#1a73e8" stroke-width="2.5" stroke-dasharray="5 3" pointer-events="none"/>`); };
+    const selBox = (x, y, w, h) => { itemHs[p.i] = h / r.h; p.bx0 = x; p.bx1 = x + w; p.by0 = y; p.by1 = y + h; if (p.i === selIdx) o.push(`<rect x="${(x - 4).toFixed(1)}" y="${(y - 4).toFixed(1)}" width="${(w + 8).toFixed(1)}" height="${(h + 8).toFixed(1)}" rx="3" fill="none" stroke="#1a73e8" stroke-width="2.5" stroke-dasharray="5 3" pointer-events="none"/>`); };
     const ang = angleOf(p), side = ang % 180 === 90;
     const rot = (cx, cy = m) => (ang ? ` transform="rotate(${ang} ${cx.toFixed(1)} ${cy.toFixed(1)})"` : '');
     if (p.kind === 'text') {
@@ -2124,10 +2124,11 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
         const dy = Math.max(-0.5, Math.min(0.5, +p.dy || 0));
         [[r.y, m - ry, (0.5 + dy) * rowIn - D / 2, 'top'], [m + ry, r.y + r.h, (0.5 - dy) * rowIn - D / 2, 'bottom']].forEach(([ya, yb2, gIn, side]) => {
           if (!(gIn > 1 / 32) || yb2 - ya < 6 || hidSide(p, side)) return;
+          o.push(`<!--e${p.i}${side}-->`);
           o.push(`<line x1="${cx.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${BLUE}" stroke-width="1" marker-start="url(#${uid}lab)" marker-end="url(#${uid}lab)"/>`);
           const lab = q(gIn), lw = lab.length * 5.4 + 8, ly = (ya + yb2) / 2;
           (blueLabs[p.panel] = blueLabs[p.panel] || []).push({ x1: cx + 3, x2: cx + 3 + lw, y: ly + 3.4 });
-          o.push(`<rect x="${(cx + 3).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".9"/>` + t(cx + 3 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: BLUE, weight: 700 }));
+          o.push(`<rect x="${(cx + 3).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".9"/>` + t(cx + 3 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: BLUE, weight: 700 }), '<!--/e-->');
         });
       }
       return;
@@ -2231,19 +2232,20 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       (isHole ? [[r.y, y, gTop, 'top']] : [[r.y, y, gTop, 'top'], [y + h, r.y + r.h, gBot, 'bottom']]).forEach(([ya, yb2, gExact, side]) => {
         const gIn = plIn < rowIn ? gExact : (yb2 - ya) / pxPerIn;
         if (gIn < 1 / 32 || yb2 - ya < 0.5 || hidSide(p, side)) return;
+        o.push(`<!--e${p.i}${side}-->`);
         if (yb2 - ya < 10) {
           // too tight for an arrow (e.g. 1/8" off a score): a short bar across the gap, the number just outside it with a leader
           const top = ya <= r.y + 0.5, lab = q(gIn), lw = lab.length * 5.4 + 8, ly = top ? ya - 9 : yb2 + 9;
           o.push(`<line x1="${(xv - 4).toFixed(1)}" y1="${ya.toFixed(1)}" x2="${(xv + 4).toFixed(1)}" y2="${ya.toFixed(1)}" stroke="${VC}" stroke-width="1.2"/><line x1="${(xv - 4).toFixed(1)}" y1="${yb2.toFixed(1)}" x2="${(xv + 4).toFixed(1)}" y2="${yb2.toFixed(1)}" stroke="${VC}" stroke-width="1.2"/><line x1="${xv.toFixed(1)}" y1="${ya.toFixed(1)}" x2="${xv.toFixed(1)}" y2="${yb2.toFixed(1)}" stroke="${VC}" stroke-width="1.6"/>`);
           o.push(`<line x1="${xv.toFixed(1)}" y1="${(top ? ya : yb2).toFixed(1)}" x2="${(xv + 4).toFixed(1)}" y2="${(top ? ly + 3 : ly - 3).toFixed(1)}" stroke="${VC}" stroke-width=".7"/>`);
-          o.push(`<rect x="${(xv + 4).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".95"/>` + t(xv + 4 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: VC, weight: 700 }));
+          o.push(`<rect x="${(xv + 4).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".95"/>` + t(xv + 4 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: VC, weight: 700 }), '<!--/e-->');
           return;
         }
         o.push(`<line x1="${xv.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${xv.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${VC}" stroke-width="1" marker-start="url(#${uid}${vm})" marker-end="url(#${uid}${vm})"/>`);
         const lab = q(gIn), lw = lab.length * 5.4 + 8, ly = (ya + yb2) / 2;
         // number to the right of the arrow (remembered so the red numbers keep clear of it)
         (blueLabs[p.panel] = blueLabs[p.panel] || []).push({ x1: xv + 3, x2: xv + 3 + lw, y: ly + 3.4 });
-        o.push(`<rect x="${(xv + 3).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".9"/>` + t(xv + 3 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: VC, weight: 700 }));
+        o.push(`<rect x="${(xv + 3).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".9"/>` + t(xv + 3 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: VC, weight: 700 }), '<!--/e-->');
       });
     }
     if (p.i === selIdx) { // resize handles: right edge = width, bottom edge = height
@@ -2252,6 +2254,30 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
     }
     p.xa = xa; p.xb = xb + (p.dimR || 0); p.e = p.s + w; p.fitted = fitK < 1; p.yt = y; p.yb = y + h; // a shrunk logo's distances would not be real: none drawn
   });
+  // blue distances between items stacked in the same panel (logo above text above BMC…): from one item's bottom to the
+  // top of the nearest item below it that lines up with it. Hide one with the item's Space top / bottom buttons.
+  for (let i = 1; i <= R.length; i++) {
+    const r = R[i - 1], rowIn = rows[i - 1]; if (!(rowIn > 0)) continue;
+    const its = plates.filter((p) => p.panel === i && p.by0 !== undefined && !p.fitted && p.kind !== 'hole');
+    its.forEach((A) => {
+      let B = null;
+      for (const C of its) if (C !== A && C.by0 >= A.by1 - 0.5 && Math.min(A.bx1, C.bx1) - Math.max(A.bx0, C.bx0) > 2 && (!B || C.by0 < B.by0)) B = C;
+      if (!B || (A.nodim && B.nodim) || hidSide(A, 'bottom') || hidSide(B, 'top')) return;
+      for (const [P, side] of [[A, 'bottom'], [B, 'top']]) { const k = o.indexOf(`<!--e${P.i}${side}-->`); if (k >= 0) for (let j = k; j < o.length; j++) { const end = o[j] === '<!--/e-->'; o[j] = ''; if (end) break; } } // measured to each other instead of to the scores
+      // worked out in inches from each item's position and real size (BMC 2", text 1/2" a line, a plate's typed size); the drawing only if unknown
+      const hIn = (P) => { const side = [90, 270].includes(angleOf(P)), pl = pin(P.plen), pw = pin(P.width);
+        if (P.kind === 'bmc') return BMC_IN;
+        if (P.kind === 'text') return side ? NaN : Math.max(1, String(P.text || '').split('\n').filter((x) => x.trim()).length) * TEXT_IN;
+        const v = side ? pw : pl; return v > 0 ? v : NaN; };
+      const ext = (P) => { const c = (0.5 + Math.max(-0.5, Math.min(0.5, +P.dy || 0))) * rowIn, h = hIn(P); return isFinite(h) ? [c - h / 2, c + h / 2] : [((P.by0 - r.y) * rowIn) / r.h, ((P.by1 - r.y) * rowIn) / r.h]; };
+      const gIn = ext(B)[0] - ext(A)[1]; if (!(gIn > 1 / 32) || B.by0 - A.by1 < 6) return;
+      const xm = (Math.max(A.bx0, B.bx0) + Math.min(A.bx1, B.bx1)) / 2, ya = A.by1, yb2 = B.by0;
+      o.push(`<line x1="${xm.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${xm.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${BLUE}" stroke-width="1" marker-start="url(#${uid}lab)" marker-end="url(#${uid}lab)"/>`);
+      const lab = q(gIn), lw = lab.length * 5.4 + 8, ly = (ya + yb2) / 2;
+      (blueLabs[i] = blueLabs[i] || []).push({ x1: xm + 3, x2: xm + 3 + lw, y: ly + 3.4 });
+      o.push(`<rect x="${(xm + 3).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".9"/>` + t(xm + 3 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: BLUE, weight: 700 }));
+    });
+  }
   // gaps: from the nearest score (or plate) on the left of each plate, and from the last plate to the next score
   for (let i = 1; i <= R.length; i++) {
     const all = plates.filter((p) => p.panel === i && !p.skip && !p.nodim && !p.fitted);
