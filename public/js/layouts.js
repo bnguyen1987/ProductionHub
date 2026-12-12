@@ -1727,7 +1727,10 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   const b3 = box3dSvg(d, opt.print); // 3D view of the box, its own box under the drawing
   // a die-cut box shown alone that is not much wider than tall leaves the right of the page empty: the notes / detail go there
   // a die-cut box without its printed sheet: the drawing on the left, the notes / detail stacked on the right
-  const side = dieOn(d) && d.dieHideSheet === 'yes', natural = side; // only when the printed sheet is taken off // a die-cut box alone is drawn at its own size
+  // printing a die-cut job with both pictures: the page is not wide enough for both side by side at a good size, so they are
+  // stacked on the left (each as big as the page allows) and the notes / detail go in a column on the right
+  const stack = !!opt.print && dieOn(d) && d.dieHideSheet !== 'yes' && d.dieHideBox !== 'yes';
+  const side = (dieOn(d) && d.dieHideSheet === 'yes') || stack, natural = side; // a die-cut box alone is drawn at its own size
   const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
   const dcH = dieOn(d) || d.dieBox === 'yes'; // a die-cut job (sheet, or just its die-cut box): die # and sheet size in the header
@@ -1780,7 +1783,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
         return `<div class="ls-cell" data-edit="print" style="grid-column:span 2" title="From the ink picked on each print"><span>PRINT</span><b>${u.length} color - ${u.map(([n, h]) => `<i class="ls-inkdot" style="background:${h}"></i>${esc(n)}`).join(', ')}</b></div>`; })()}${cell('ROUTING', d.routing, 'routing')}
     </div>
     <div class="ls-h">${corrBadge(d)}BOX LAYOUT &amp; PRINT PLACEMENT <i>${dieOn(d) && d.dieHideSheet === 'yes' ? `${esc(d.view)} view - die-cut box, not to scale. Dimensions in inches.` : dieOn(d) && d.dieHideBox === 'yes' ? `${esc(d.view)} view - printed sheet, to scale. Dimensions in inches.` : dieOn(d) ? `${esc(d.view)} view - 1: printed sheet, to scale · 2: die-cut box, not to scale. Dimensions in inches.` : d.dieBox === 'yes' ? `${esc(d.view)} view - die-cut box, panel sizes from the die drawing · not to scale. Dimensions in inches.` : `${esc(d.view)} view - not to scale (height exaggerated for readability). Dimensions in inches.`}</i></div>
-    ${side ? `<div class="ls-side${natural ? ' nat' : ''}"><div class="ls-sidel">` : ''}${dieOn(d) ? dieTwo(d, selIdx, opt) : drawing(d, selIdx, opt.H, !opt.print)}${side ? '</div>' : ''}
+    ${side ? `<div class="ls-side${natural ? ' nat' : ''}"><div class="ls-sidel">` : ''}${dieOn(d) ? dieTwo(d, selIdx, { ...opt, stack }) : drawing(d, selIdx, opt.H, !opt.print)}${side ? '</div>' : ''}
     <div class="ls-boxes${b3 ? ' has-3d' : ''}"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
       <div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol>${!opt.print && d.box3d === 'off' && !dieOn(d) ? '<div class="ls-picshow"><button type="button" class="linklike" data-b3="on">Show 3D view</button></div>' : ''}</div>
       <div class="ls-box ls-detail"><div class="ls-bh">PRINT DETAIL (ZOOMED IN)</div>
@@ -1891,6 +1894,12 @@ function dieTwo(d, selIdx, opt) {
   const xBtn = (k, what) => opt.print ? '' : `<button type="button" class="ls-picx in ls-capx" data-diepic="${k}" title="Take the ${what} off the sheet (the other picture gets bigger)" aria-label="Hide the ${what}">×</button>`;
   const back = (k, what) => opt.print ? '' : `<button type="button" class="linklike ls-capshow" data-diepic="${k}">+ Show the ${what}</button>`;
   const dimsBtn = opt.print ? '' : `<button type="button" class="linklike ls-capdims" data-diepic="dims" title="Show or hide the print measurements on the die-cut box (the printed sheet keeps them)">${d.dieBoxDims === 'hide' ? 'Show measurements' : 'Hide measurements'}</button>`;
+  if (opt.stack) { // printing: printed sheet above, die-cut box below, each at its own natural size
+    const g0 = dieGeom(d), n0 = g0.uL * g0.uW;
+    const box = drawing({ ...boxView(d), solo: true }, -1, opt.H || 270, false).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace(/<rect class="ls-handle"[^>]*\/>/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
+    return `<div class="ls-cap">1 · PRINTED SHEET <i>before die cut</i></div>${drawing({ ...d, dieHideBox: 'yes' }, -1, opt.H || 270, false)}
+      <div class="ls-cap" style="margin-top:6px">2 · DIE-CUT BOX <i>after die cut${n0 > 1 ? ` · 1 of ${n0}` : ''}</i></div>${box}`;
+  }
   if (d.dieHideSheet === 'yes') { // just the die-cut box, the full width
     const one = drawing({ ...boxView(d), solo: true }, selIdx, opt.H || 270, false).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace(/<rect class="ls-handle"[^>]*\/>/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
     const n = dieGeom(d).uL * dieGeom(d).uW;
