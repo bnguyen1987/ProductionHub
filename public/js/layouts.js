@@ -2467,14 +2467,15 @@ function printSheet() {
   // the drawing's height setting does not map 1:1 to its printed height (a to-scale die-cut box grows faster, a wide box
   // stops growing once it fills the width), so find the tallest setting that still fits, leaving the boxes ~115 px
   const boxNeed = Math.max(0, 115 - m0.boxes), fits = (H) => measure({ H }).h <= AVAIL - boxNeed;
-  if (fits(150)) {
-    let lo = 150, hi = 1100;
+  const LO = 60; // low enough that the stacked die-cut pictures can shrink to fit, rather than the whole page shrinking (empty space at the side)
+  if (fits(LO)) {
+    let lo = LO, hi = 1100;
     for (let i = 0; i < 10; i++) { const mid = Math.round((lo + hi) / 2); if (fits(mid)) lo = mid; else hi = mid; }
     const m1 = measure({ H: lo }), extra = AVAIL - m1.h;
     o = { H: lo, boxesH: extra > 4 ? m1.boxes + extra : 0 }; // what is left goes to the notes / detail boxes
   } else {
     // too tall even with a short drawing: shrink what is left over
-    o = { H: 150 };
+    o = { H: LO };
     const m1 = measure(o);
     if (m1.h > AVAIL) k = Math.min(KW, (AVAIL / m1.h) * KW);
   }
