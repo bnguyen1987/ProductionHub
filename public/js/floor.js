@@ -1252,8 +1252,28 @@ function buildPlant(scene, anims) {
   ow([462, 305], [462, 490]);
   // curved wall from the stairwell corner around to the front room (closes in the entry by the EXIT double door)
   { const p0 = OF(357, 400), p1 = OF(357, 545), p2 = OF(462, 545), crv = new THREE.QuadraticBezierCurve(new THREE.Vector2(...p0), new THREE.Vector2(...p1), new THREE.Vector2(...p2));
-    const pts = crv.getPoints(10);
-    for (let i = 0; i < pts.length - 1; i++) wall(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, 2.4, 0.3, 0xf3f5f9);
+    // glass block wall: 8" blocks with wavy glass, light gray mortar, a white cap on top and a base at the floor
+    const gbTex = canvasTex('glassblock', 256, (x, S, r) => {
+      const n = 4, B = S / n;
+      for (let by = 0; by < n; by++) for (let bx = 0; bx < n; bx++) {
+        const x0 = bx * B, y0 = by * B, gr = x.createLinearGradient(x0, y0, x0 + B, y0 + B);
+        gr.addColorStop(0, '#e9f2f6'); gr.addColorStop(0.5, '#b9ccd6'); gr.addColorStop(1, '#dbe7ee'); x.fillStyle = gr; x.fillRect(x0, y0, B, B);
+        x.save(); x.beginPath(); x.rect(x0 + 5, y0 + 5, B - 10, B - 10); x.clip();
+        for (let k = 0; k < 9; k++) { x.strokeStyle = r() < 0.5 ? 'rgba(255,255,255,0.75)' : 'rgba(95,120,135,0.35)'; x.lineWidth = 1 + r() * 2.5; x.beginPath();
+          const yy = y0 + r() * B; x.moveTo(x0, yy); x.bezierCurveTo(x0 + B * 0.3, yy + (r() - 0.5) * 30, x0 + B * 0.7, yy + (r() - 0.5) * 30, x0 + B, yy + (r() - 0.5) * 20); x.stroke(); }
+        x.restore();
+        x.strokeStyle = 'rgba(255,255,255,0.8)'; x.lineWidth = 2; x.strokeRect(x0 + 6, y0 + 6, B - 12, B - 12);          // the pressed rim of each block
+      }
+      x.fillStyle = '#d7dadd'; for (let k = 0; k <= n; k++) { x.fillRect(k * B - 3, 0, 6, S); x.fillRect(0, k * B - 3, S, 6); } // mortar joints
+    });
+    const capM = smat(0xf3f5f9, { roughness: 0.6 }), pts = crv.getPoints(14);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a2 = pts[i], b2 = pts[i + 1], ax = X(a2.x), az = Z(a2.y), bx = X(b2.x), bz = Z(b2.y), len = Math.hypot(bx - ax, bz - az) + 0.04, ry = -Math.atan2(bz - az, bx - ax);
+      const t2 = gbTex.clone(); t2.needsUpdate = true; t2.repeat.set(len / 0.8, 2.3 / 0.8);       // 4 blocks per 0.8 m: about 8" blocks
+      const gm = new THREE.MeshStandardMaterial({ map: t2, transparent: true, opacity: 0.8, roughness: 0.15, metalness: 0.05 });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(len, 2.3, 0.2), gm); m.position.set((ax + bx) / 2, 0.08 + 1.15, (az + bz) / 2); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; g.add(m);
+      for (const [yy, hh] of [[0.04, 0.08], [2.42, 0.06]]) { const c2 = new THREE.Mesh(new THREE.BoxGeometry(len, hh, 0.26), capM); c2.position.set((ax + bx) / 2, yy, (az + bz) / 2); c2.rotation.y = ry; g.add(c2); }
+    }
     wall(p2[0], p2[1], ...OF(462, 515), 2.4, 0.3, 0xf3f5f9); }
   // entry outside the EXIT doors: sidewalk instead of plant floor
   { const [ax, ay] = OF(357, 225), [bx, by] = OF(462, 400); const sw = new THREE.Mesh(new THREE.PlaneGeometry(X(bx) - X(ax), Z(by) - Z(ay)), smat(0xcfd5df)); sw.rotation.x = -Math.PI / 2; sw.position.set((X(ax) + X(bx)) / 2, 0.02, (Z(ay) + Z(by)) / 2); sw.receiveShadow = true; g.add(sw); }
@@ -1282,9 +1302,10 @@ function buildPlant(scene, anims) {
   const tint = (x1, y1, x2, y2, col) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(X(x2) - X(x1), Z(y2) - Z(y1)), smat(col)); p.rotation.x = -Math.PI / 2; p.position.set((X(x1) + X(x2)) / 2, 0.012, (Z(y1) + Z(y2)) / 2); p.receiveShadow = true; g.add(p); };
   tint(745, 92, 845, 150, 0xe9edf6);
   { const T = (a0, b0, a1, b1, col) => tint(...OF(a0, b0), ...OF(a1, b1), col);
-    T(107, 225, 805, 400, 0xeef1fb); T(235, 400, 805, 770, 0xeef1fb); T(235, 770, 565, 1115, 0xeef1fb);
-    T(290, 595, 565, 770, 0xe6eef7); T(614, 770, 805, 965, 0xf6efe2); }
-  tint(980, OF(0, 965)[1], 1078, 450, 0xeef1fb); tint(700, 85, 745, 150, 0xf4efe6); tint(1032, 452, 1078, 515, 0xf3ece2);
+    const OG = 0xb8bcc1;                                                      // office floors: grey
+    T(107, 225, 805, 400, OG); T(235, 400, 805, 770, OG); T(235, 770, 565, 1115, OG);
+    T(290, 595, 565, 770, OG); T(614, 770, 805, 965, OG); }
+  tint(980, OF(0, 965)[1], 1078, 450, 0xb8bcc1); tint(700, 85, 745, 150, 0xf4efe6); tint(1032, 452, 1078, 515, 0xf3ece2);
   const tag = (txt, px, py, s = 0.75) => { const l = label(txt, '', s); l.position.copy(V(px, py, 3.2)); g.add(l); };
 
   // ===== furniture and fittings =====
