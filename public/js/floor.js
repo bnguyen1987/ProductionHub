@@ -469,7 +469,7 @@ function build(wrap, focusId) {
   const machines = new Map(); // id -> record
   const pickables = [];
 
-  PEOPLE.length = 0; VEHICLES.clear(); DOOR_SEGS.length = 0; NAV.grid = null; EMERG.mode = null;
+  PEOPLE.length = 0; VEHICLES.clear(); AUDIT.pallets.length = 0; DOOR_SEGS.length = 0; NAV.grid = null; EMERG.mode = null;
   buildPlant(scene, anims);
   buildMachines(scene, anims, machines, pickables);
   const crew = buildPeople(scene, anims, machines);
@@ -640,7 +640,7 @@ function build(wrap, focusId) {
   three.intro = !focusId;
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
-  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.SHIFT = SHIFT; three.OFFICE = OFFICE; three.VEHICLES = VEHICLES; three.LIVE = LIVE; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
+  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.SHIFT = SHIFT; three.OFFICE = OFFICE; three.VEHICLES = VEHICLES; three.LIVE = LIVE; three.AUDIT = AUDIT; three.pickables = pickables; three.buildNav = () => buildNav(scene); three.NAV = NAV; three.inPlant = inPlant; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
   // name tags keep about the same size on screen at any zoom
   const tags = [];
   scene.traverse((o) => { if (o.isSprite) { o.userData.base = o.scale.clone(); tags.push(o); } });
@@ -1693,14 +1693,14 @@ function buildPlant(scene, anims) {
     for (const z of [-0.33, 0.33]) j.add(mesh(boxG(1.5, 0.08, 0.2), smat(0x2a2d31, { metalness: 0.4 }), 0.75, 0.06, z));
     j.add(mesh(boxG(0.3, 0.5, 0.8), smat(0xc8302e, { metalness: 0.3, roughness: 0.4 }), -0.1, 0.25, 0)); const h = mesh(boxG(0.06, 1.2, 0.06), smat(0x2a2d31), -0.35, 0.95, 0); h.rotation.z = 0.35; j.add(h); j.add(mesh(boxG(0.06, 0.06, 0.4), smat(0x1c1e21), -0.55, 1.5, 0));
     j.add(mesh(cylG(0.1, 0.18, 12), smat(0x1c1e21), -0.1, 0.1, 0).rotateX(Math.PI / 2)); };
-  jack(845, 262, 0.3); jack(100, 470, -1.2); jack(712, 175, 2.1);
+  jack(845, 262, 0.3); jack(100, 470, -1.2); jack(684, 172, 2.1); /* (out of the forklift aisle at x 708) */
   { const l = new THREE.Group(); l.position.set(X(278), 0, Z(118)); l.rotation.y = Math.PI / 2; g.add(l); // rolling safety ladder
     for (let k = 0; k < 6; k++) l.add(mesh(boxG(0.8, 0.05, 0.28), smat(0x8e959e, { metalness: 0.6 }), 0, 0.35 + k * 0.4, -k * 0.25));
     for (const sx of [-0.42, 0.42]) { const r1 = mesh(boxG(0.06, 2.8, 0.06), smat(C.yellow), sx, 1.3, -0.65); r1.rotation.x = 0.55; l.add(r1); l.add(mesh(boxG(0.06, 1.0, 0.06), smat(C.yellow), sx, 2.95, -1.35)); }
     l.add(mesh(boxG(0.9, 0.06, 0.7), smat(0x8e959e, { metalness: 0.6 }), 0, 2.45, -1.4)); }
   { const ht = new THREE.Group(); ht.position.set(X(560), 0, Z(160)); g.add(ht); ht.add(mesh(boxG(0.5, 0.05, 0.35), smat(0x8e959e, { metalness: 0.6 }), 0.1, 0.03, 0)); for (const z of [-0.2, 0.2]) { const r1 = mesh(boxG(0.05, 1.5, 0.05), smat(0xc8302e), -0.1, 0.75, z); r1.rotation.z = 0.15; ht.add(r1); ht.add(mesh(cylG(0.12, 0.08, 12), smat(0x1c1e21), -0.15, 0.12, z * 1.3).rotateX(Math.PI / 2)); } }
   for (const [px, py] of [[612, 365], [470, 440], [330, 600], [870, 520], [700, 640], [150, 470]]) { g.add(mesh(cylG(0.32, 0.95, 16), smat(0x5d636b, { roughness: 0.6 }), X(px), 0.475, Z(py))); g.add(mesh(cylG(0.34, 0.05, 16), smat(0x3a404b), X(px), 0.97, Z(py))); } // trash cans
-  { const br = new THREE.Group(); br.position.set(X(712), 0, Z(160)); g.add(br); // broom & dustpan station
+  { const br = new THREE.Group(); br.position.set(X(688), 0, Z(150)); g.add(br); // broom & dustpan station
     br.add(mesh(boxG(0.6, 0.06, 0.2), smat(0x2fae6a), 0, 1.6, 0)); for (let k = 0; k < 3; k++) { br.add(mesh(cylG(0.025, 1.5, 6), smat(0x8a6845), -0.2 + k * 0.2, 0.85, 0.1)); br.add(mesh(boxG(0.35, 0.12, 0.08), smat(k ? 0x1c1e21 : 0xc8302e), -0.2 + k * 0.2, 0.1, 0.1)); } }
   // finished goods staged for shipping: painted lanes, stretch-wrapped pallets of bundled boxes, lane signs
   { const wrapM = smat(0xdfe9f0, { transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.3, depthWrite: false });
@@ -1712,6 +1712,7 @@ function buildPlant(scene, anims) {
       const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), smat(0xffffff, { map: lbl })); sg.rotation.x = -Math.PI / 2; sg.rotation.z = -Math.PI / 2; sg.position.set(X(598) - 3.7, 0.012, zL); void sg; // (floor label removed with the floor markings)
       [578, 598, 618].forEach((px, k) => {
         if ((li + k) % 4 === 3) return; // an empty spot in the lane
+        if (li === 2 || (li === 1 && k === 0)) return; // (these spots ran into the EMBA's pre-feeder and outfeed conveyor)
         const x = X(px), z = zL, tiers = (li + k) % 2 ? 2 : 1;
         for (let tier = 0; tier < tiers; tier++) {
           const y0 = tier * 1.55;
@@ -2251,7 +2252,7 @@ function buildMachines(scene, anims, machines, pickables) {
         // plate cylinder with the plate (red band), anilox roll and the doctor blade chamber above it
         const pr = 0.5, py = hl + 0.42;
         const cy = roll(pr, W - 0.66, C.frame, 0, py);
-        const band = ctx.box(0.4, W * 0.86, 0.12, C.red, 0, 0, pr - 0.02, 0.03, cy); band.castShadow = false;
+        const band = ctx.box(0.4, W * 0.86, 0.12, C.red, 0, -W * 0.43, pr - 0.02, 0.03, cy); // (centred on the cylinder: box() sits on its y) band.castShadow = false;
         const an = roll(0.24, W - 0.7, 0, flow * 0.66, py + 0.22, true);
         const ink = INKS[ctx.ink++ % INKS.length];
         ctx.box(0.36, 0.3, W - 0.75, ink, flow * 0.92, py + 0.2, 0, 0.06, g);         // doctor chamber (ink colored)
@@ -2264,7 +2265,7 @@ function buildMachines(scene, anims, machines, pickables) {
         const knives = [];
         for (const [y, dir] of [[hl + 0.55, 1], [hl + 0.05, -1]]) {
           const sh = roll(0.1, W - 0.6, 0, 0, y, true);
-          for (let i = 0; i < 4; i++) { const k = D(ctx.cyl(0.38, 0.07, STEEL, 0, -W * 0.3 + i * W * 0.2, 0, 16, sh)); k.castShadow = false; ctx.box(0.1, 0.08, 0.16, C.red, 0.3, -W * 0.3 + i * W * 0.2, 0, 0.02, sh).castShadow = false; }
+          for (let i = 0; i < 4; i++) { const k = D(ctx.cyl(0.38, 0.07, STEEL, 0, -W * 0.3 + i * W * 0.2, 0, 16, sh)); k.castShadow = false; ctx.box(0.1, 0.08, 0.16, C.red, 0.3, -W * 0.3 + i * W * 0.2 - 0.04, 0, 0.02, sh).castShadow = false; }
           knives.push([sh, dir]);
         }
         knives.forEach(([sh, dir]) => spin(sh, 6 * dir * flow));
@@ -2276,7 +2277,7 @@ function buildMachines(scene, anims, machines, pickables) {
         const drum = roll(dr2, W - 0.66, C.frame, 0, dy);
         const die = new THREE.Mesh(new THREE.CylinderGeometry(dr2 + 0.09, dr2 + 0.09, W - 0.8, 18, 1, true, 0, Math.PI * 1.25), ctx.m(0xc49a62, { side: THREE.DoubleSide }));
         die.castShadow = true; drum.add(die);
-        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 1.2 + 0.1; const r = ctx.box(0.14, W * 0.7, 0.1, i % 2 ? 0xe0383a : 0xf08a24, Math.sin(a) * (dr2 + 0.12), 0, Math.cos(a) * (dr2 + 0.12), 0.03, drum); r.rotation.y = a; r.castShadow = false; }
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 1.2 + 0.1; const r = ctx.box(0.14, W * 0.7, 0.1, i % 2 ? 0xe0383a : 0xf08a24, Math.sin(a) * (dr2 + 0.12), -W * 0.35, Math.cos(a) * (dr2 + 0.12), 0.03, drum); r.rotation.y = a; r.castShadow = false; }
         const anv = roll(0.5, W - 0.7, 0xe8a33a, 0, dy - dr2 - 0.52);
         spin(drum, -2.2 * flow); spin(anv, 3.1 * flow);
         const ch = ctx.pb(len * 0.6, 0.08, 1.3, DARK, 0, 0.55, sideZ + 0.7, g); ch.rotation.x = -0.3; // scrap out the drive side
@@ -2505,7 +2506,7 @@ function buildMachines(scene, anims, machines, pickables) {
     c.anims.push((t, dt) => { wheel.rotation.y += dt * 5; ram.position.y = 1.0 + 0.35 + Math.abs(Math.sin(t * 2.5)) * 0.5; });
   });
   // specialty folder gluer: feeder at one end (local +x), folding section with overhead rails, glue tank, compression section
-  const gluer = (id, x0, x1, yc, wpx, along = 'x') => machine(id, `${id} Gluer`, 'Gluer', (c) => {
+  const gluer = (id, x0, x1, yc, wpx, along = 'x', stitch = false) => machine(id, stitch ? 'Stitcher' : `${id} Gluer`, stitch ? 'Stitcher' : 'Gluer', (c) => { // stitch: the same line with a wire stitching head instead of the glue unit
     const L = (x1 - x0) * SC, W = wpx * SC;
     const grp = new THREE.Group(); grp.position.set(along === 'x' ? X((x0 + x1) / 2) : X(yc), 0, along === 'x' ? Z(yc) : Z((x0 + x1) / 2)); if (along === 'z') grp.rotation.y = -Math.PI / 2; c.g.add(grp);
     const DK = 0x4a505b;
@@ -2523,37 +2524,66 @@ function buildMachines(scene, anims, machines, pickables) {
     // compression section at the out end: upper belt pressing the glued joint
     c.box(L * 0.18, 0.5, W * 0.7, C.body2, -L * 0.4, 1.6, 0, 0.08, grp);
     const ub = stripPlane(L * 0.17, W * 0.5, belt(), 0.4); ub.position.set(-L * 0.4, 1.58, 0); ub.rotation.x = Math.PI; grp.add(ub);
-    const pot = D(c.cyl(0.3, 0.6, C.yellow, L * 0.05, 1.5, W / 2 + 0.1, 12, grp));
-    c.cyl(0.32, 0.8, 0xf1f3f7, L * 0.05, 0.4, W / 2 + 0.55, 12, grp); c.cyl(0.33, 0.06, C.yellow, L * 0.05, 0.82, W / 2 + 0.55, 12, grp); // glue tank
-    c.tube([[L * 0.05, 0.82, W / 2 + 0.55], [L * 0.05, 1.5, W / 2 + 0.45], [L * 0.05, 1.8, W / 2 + 0.1]], 0.035, DK, grp);
+    let pot;
+    if (!stitch) {
+      pot = D(c.cyl(0.3, 0.6, C.yellow, L * 0.05, 1.5, W / 2 + 0.1, 12, grp));
+      c.cyl(0.32, 0.8, 0xf1f3f7, L * 0.05, 0.4, W / 2 + 0.55, 12, grp); c.cyl(0.33, 0.06, C.yellow, L * 0.05, 0.82, W / 2 + 0.55, 12, grp); // glue tank
+      c.tube([[L * 0.05, 0.82, W / 2 + 0.55], [L * 0.05, 1.5, W / 2 + 0.45], [L * 0.05, 1.8, W / 2 + 0.1]], 0.035, DK, grp);
+    } else {
+      // stitching head: a bridge over the belt carrying the head (it hammers down), wire spools on top feeding it
+      for (const s2 of [-1, 1]) c.pb(0.22, 2.6, 0.22, C.blue, L * 0.05, 1.2, s2 * (W / 2 + 0.05), grp);
+      c.pb(0.5, 0.3, W + 0.3, C.blue, L * 0.05, 3.7, 0, grp);
+      pot = D(c.box(0.4, 0.6, 0.45, C.frame, L * 0.05, 2.0, 0, 0.05, grp));
+      c.pb(0.12, 0.25, 0.12, 0xc3c9d3, L * 0.05, 1.8, 0, grp);                                        // anvil under the head
+      pot.userData.stitch = true;
+      for (const s2 of [-0.25, 0.25]) { const sp = new THREE.Group(); sp.position.set(L * 0.05, 4.2, s2 * W); sp.rotation.x = Math.PI / 2; grp.add(sp);
+        const spool = D(c.cyl(0.3, 0.25, 0xb87333, 0, 0, 0, 14, sp)); c.cyl(0.34, 0.04, DK, 0, 0.13, 0, 14, sp); c.cyl(0.34, 0.04, DK, 0, -0.13, 0, 14, sp);
+        c.anims.push((t, dt) => { spool.rotation.y += dt * 2; });
+        c.tube([[L * 0.05, 4.2, s2 * W], [L * 0.05 + 0.2, 3.3, s2 * W * 0.4], [L * 0.05, 2.65, 0]], 0.015, 0xb87333, grp); }
+      c.box(0.7, 1.5, 0.6, C.blue, L * 0.05, 0, -W / 2 - 0.6, 0.08, grp);                            // head drive cabinet (back side, away from the operator)
+    }
     const b = stripPlane(L * 0.9, W * 0.5, belt(), 0.4); b.position.set(0, 1.22, 0); b.rotation.y = Math.PI; grp.add(b);
     const items = [0, 1, 2].map(() => D(c.box(1.0, 0.12, W * 0.55, C.kraft, 0, 1.25, 0, 0.03, grp)));
     c.screen(L * 0.25, 0.55, -W / 2 - 0.02, -1, grp, 0.6);
     c.estop(L * 0.4, 0.75, -W / 2 - 0.02, -1, grp); c.estop(-L * 0.4, 0.75, -W / 2 - 0.02, -1, grp);
     c.outline(-L / 2 - 0.5, L / 2 + 0.5, -W / 2 - 0.6, W / 2 + 0.6, grp);
     const ph = Math.random();
-    c.anims.push((t) => { items.forEach((it, i) => { const u = (t * 0.3 + ph + i / 3) % 1; it.position.x = L / 2 - 0.5 - u * (L - 1); }); pot.scale.y = 1 + 0.05 * Math.sin(t * 6); const k = 1 - ((t * 0.05 + ph) % 1); st.scale.y = 0.2 + k; st.position.y = 1.2 + (0.8 * st.scale.y) / 2; });
+    c.anims.push((t) => { items.forEach((it, i) => { const u = (t * 0.3 + ph + i / 3) % 1; it.position.x = L / 2 - 0.5 - u * (L - 1); }); if (pot.userData.stitch) pot.position.y = 2.0 + 0.25 - Math.abs(Math.sin(t * 7)) * 0.32; else pot.scale.y = 1 + 0.05 * Math.sin(t * 6); const k = 1 - ((t * 0.05 + ph) % 1); st.scale.y = 0.2 + k; st.position.y = 1.2 + (0.8 * st.scale.y) / 2; });
     c.light(-L * 0.38, 1.2, -W / 2 + 0.25, grp);
   });
   gluer('150', 350, 405, 567, 28);
   gluer('151', 220, 262, 572, 19);
   gluer('152', 490, 535, 100, 22, 'z');
-  machine('155', 'Stitcher', 'Stitcher', (c) => {
-    c.box(4.2, 1.1, 1.6, C.body, X(62), 0, Z(506), 0.16);
-    c.box(0.9, 1.7, 1.0, C.blue, X(62), 1.1, Z(506), 0.12);
-    const head = D(c.box(0.5, 0.5, 0.5, C.frame, X(62), 2.8, Z(506) + 0.55, 0.06));
-    c.anims.push((t) => { head.position.y = 2.8 + 0.25 - Math.abs(Math.sin(t * 6)) * 0.55; });
-    // arm over the work, wire spool on top, feed table, foot pedal
-    c.box(0.5, 0.4, 1.3, C.blue, X(62), 2.7, Z(506) + 0.2, 0.08);
-    const sp = new THREE.Group(); sp.position.set(X(62), 3.5, Z(506) - 0.2); sp.rotation.z = Math.PI / 2; c.g.add(sp);
-    const spool = D(c.cyl(0.35, 0.3, 0xb87333, 0, 0, 0, 14, sp)); c.cyl(0.4, 0.04, 0x4a505b, 0, 0.16, 0, 14, sp); c.cyl(0.4, 0.04, 0x4a505b, 0, -0.16, 0, 14, sp);
-    c.tube([[X(62), 3.4, Z(506) - 0.2], [X(62), 3.3, Z(506) + 0.3], [X(62), 3.05, Z(506) + 0.55]], 0.02, 0xb87333);
-    for (const dx of [-1.6, 1.6]) c.pb(1.3, 0.06, 1.5, 0xc3c9d3, X(62) + dx, 1.1, Z(506));
-    c.pb(0.4, 0.1, 0.3, 0x4a505b, X(62), 0, Z(506) + 1.15);
-    c.estop(X(62) - 1.6, 0.6, Z(506) + 0.82, 1);
-    c.anims.push((t, dt) => { spool.rotation.y += dt * 1.5; });
-    c.outline(X(62) - 2.6, X(62) + 2.6, Z(506) - 1.3, Z(506) + 1.6);
-  });
+  gluer('155', 39, 80, 506, 16, 'x', true);                     // stitcher: built like the gluers, with a wire stitching head
+  machine('Shredder', 'Shredder', 'Shredder', (c) => {
+    // a cardboard shredder: inclined infeed belt up into an open hopper with the cutter shafts, control cabinet on the side
+    const GR = 0x2f8a4e, x0 = X(462), xh = X(486), x1 = X(498), zc = Z(358), W = 1.9;
+    const g = new THREE.Group(); c.g.add(g);
+    const inc = new THREE.Group(); inc.position.set((x0 + xh) / 2, 0.85, zc); inc.rotation.z = Math.atan2(1.0, xh - x0); g.add(inc); // the infeed, rising toward the hopper
+    const Li = Math.hypot(xh - x0, 1.0);
+    for (const s2 of [-1, 1]) c.pb(Li, 0.32, 0.12, GR, 0, -0.16, s2 * (W / 2 - 0.06), inc);
+    const bl = stripPlane(Li - 0.1, W - 0.25, belt(), 0.6); bl.position.set(0, 0.02, 0); inc.add(bl);
+    for (const [x, h] of [[x0 + 0.3, 0.55], [x0 + (xh - x0) * 0.55, 1.05]]) for (const s2 of [-1, 1]) c.pb(0.12, h, 0.12, GR, x, 0, zc + s2 * (W / 2 - 0.06), g); // legs
+    for (const s2 of [-1, 1]) c.pb(0.12, 0.06, 0.12, 0x2a2d31, x0 + 0.3, 0, zc + s2 * (W / 2 - 0.06), g);
+    // hopper: four walls, open top, cutter shafts inside
+    const hw = x1 - xh;
+    c.pb(hw, 1.3, W + 0.2, GR, (xh + x1) / 2, 0, zc, g);                                   // base housing
+    for (const s2 of [-1, 1]) c.pb(hw, 1.1, 0.1, GR, (xh + x1) / 2, 1.3, zc + s2 * (W / 2 + 0.05), g);
+    c.pb(0.1, 1.1, W + 0.2, GR, x1 - 0.05, 1.3, zc, g); c.pb(0.1, 0.35, W + 0.2, GR, xh + 0.05, 1.3, zc, g);
+    const shafts = [];
+    for (const dx of [-0.3, 0.3]) { const sh = new THREE.Group(); sh.position.set((xh + x1) / 2 + dx, 1.35, zc); g.add(sh); D(sh);
+      c.cyl(0.08, W - 0.1, 0x55595f, 0, 0, 0, 10, sh).rotation.x = Math.PI / 2;
+      for (let i = 0; i < 7; i++) { const k = c.cyl(0.24, 0.08, 0x2a2d31, 0, 0, -W / 2 + 0.2 + i * (W - 0.4) / 6, 8, sh); k.rotation.x = Math.PI / 2; }
+      shafts.push([sh, dx < 0 ? 1 : -1]); }
+    c.anims.push((t, dt) => shafts.forEach(([sh, d]) => (sh.rotation.z += d * dt * 2.5)));
+    // control cabinet, warning label, e-stop, a few flattened boxes on the belt
+    c.box(0.7, 2.0, 0.9, GR, x1 + 0.45, 0, zc - W / 2 + 0.45, 0.06, g);
+    c.pb(0.3, 0.3, 0.01, C.yellow, (xh + x1) / 2, 1.9, zc + W / 2 + 0.11, g);
+    c.estop(x1 + 0.45, 1.4, zc - W / 2 + 0.9 + 0.01, 1, g);
+    const cut = D(c.pb(1.0, 0.05, 0.8, C.kraft, (x0 + xh) / 2, 0, zc, g)); cut.position.y = 0.85 + 0.3; cut.rotation.z = Math.atan2(1.0, xh - x0);
+    c.anims.push((t) => { const u = (t * 0.12) % 1; cut.position.x = x0 + 0.5 + u * (xh - x0 - 0.6); cut.position.y = 0.85 + 0.05 + (cut.position.x - x0) * 1.0 / (xh - x0); });
+    c.outline(x0 - 0.3, x1 + 1.0, zc - W / 2 - 0.4, zc + W / 2 + 0.4);
+  }, [480, 358]);
   machine('Strapper', 'Strapper', 'Strapper', (c) => {
     conveyor(c, [[452, 491], [261, 491], [261, 238]], 20, { r: 2 });
     conveyor(c, [[295, 412], [295, 478]], 18);
@@ -2978,15 +3008,14 @@ function buildPeople(scene, anims) {
   const crew = [];
   // walking loops through the aisles (drawing coordinates)
   const loops = [
-    { pts: [[195, 192], [440, 192], [440, 199], [195, 199]], speed: 1.5 },
+    { pts: [[195, 150], [440, 150], [440, 156], [195, 156]], speed: 1.5 }, // (clear of the building columns)
     { pts: [[856, 285], [880, 285], [880, 385], [856, 385]], speed: 1.4 },
     { pts: [[130, 525], [340, 525], [340, 532], [130, 532]], speed: 1.3 },
     { pts: [[420, 594], [705, 594], [705, 600], [420, 600]], speed: 1.6 },
     { pts: [[415, 556], [470, 556], [470, 564], [415, 564]], speed: 1.2 },
-    { pts: [[88, 120], [130, 120], [130, 168], [88, 168]], speed: 1.5 },
+    { pts: [[134, 120], [156, 120], [156, 170], [134, 170]], speed: 1.5 }, // beside the finished-goods block, not through it
     { pts: [[890, 500], [965, 500], [965, 512], [890, 512]], speed: 1.25 },
-    { pts: [[898, 140], [922, 140], [922, 186], [898, 186]], speed: 1.1 },
-    { pts: [[1009, 200], [1013, 200], [1013, 300], [1009, 300]], speed: 0.9 },
+    { pts: [[908, 140], [918, 140], [918, 186], [908, 186]], speed: 1.1 }, // clear of the coffee counter
   ];
   loops.forEach((lp, i) => {
     const path = roundedPath(lp.pts, 0.6, true), L = path.getLength();
@@ -3024,7 +3053,7 @@ function buildPeople(scene, anims) {
   });
   // operators: standing at a machine, reaching and stepping side to side
   [[600, 274, 'z', 1], [590, 412, 'z', 1], [520, 478, 'z', 1], [520, 614, 'z', 1], [380, 318, 'z', 1], [570, 342, 'z', 1], [300, 586, 'z', 1],
-    [930, 560, 'z', 1], [990, 634, 'z', 1], [856, 432, 'x', 1], [1035, 259, 'z', 1], [546, 109, 'z', -1], [236, 361, 'x', 1], [72, 520, 'z', -1], [378, 545, 'z', 1], [240, 555, 'z', 1], [118, 512, 'x', -1], [767, 676, 'x', -1]]
+    [930, 560, 'z', 1], /* (no operator at the Isowa: it is switched off) */ [856, 432, 'x', 1], [1035, 259, 'z', 1], [546, 109, 'z', -1], [236, 361, 'x', 1], [72, 520, 'z', -1], [378, 545, 'z', 1], [240, 555, 'z', 1], [118, 512, 'x', -1], [767, 676, 'x', -1]]
     .forEach(([a, b, axis, face], i) => {
       const p = person(scene, { skin: SKINS[i % SKINS.length], hat: i % 2 ? C.blue : 0xffffff, vest: i % 5 === 2 ? 0xc6e03a : C.amber });
       crew.push(p.g);
@@ -3061,7 +3090,7 @@ function buildPeople(scene, anims) {
     const hd = mesh(boxG(0.04, 1.7, 0.04), smat(0x8a6845), 0.55, -0.6, 0); hd.rotation.z = 0.9; broom.add(hd);
     broom.add(mesh(boxG(0.18, 0.1, 1.1), smat(0x1c1e21), 1.25, -1.48, 0)); broom.add(mesh(boxG(0.1, 0.08, 1.1), smat(0xd6a400), 1.25, -1.56, 0));
     const pile = mesh(boxG(0.4, 0.03, 0.5), smat(0x9a8a70), 0, 0.02, 0); scene.add(pile);
-    let x = X(300), dir = 1; const z = Z(170);
+    let x = X(300), dir = 1; const z = Z(164); // (clear of the columns)
     anims.push((t, dt) => {
       const push = Math.max(0, Math.sin(t * 2.2)); x += dir * dt * 0.7 * (0.3 + push); if (x > X(500)) dir = -1; if (x < X(300)) dir = 1;
       p.g.position.set(x, 0, z); p.g.rotation.y = dir > 0 ? 0 : Math.PI;
@@ -3071,7 +3100,7 @@ function buildPeople(scene, anims) {
       pile.position.set(x + dir * 1.7, 0.02, z);
     }); }
   // pairs of workers stopped to talk: gesturing, nodding, shifting weight
-  for (const [px, py] of [[712, 252], [690, 560]]) {
+  for (const [px, py] of [[690, 196], [690, 560]]) { // (out of the WIP block and the forklift aisle)
     [0, 1].forEach((k) => {
       const p = person(scene, { skin: SKINS[(px + k) % SKINS.length], hat: k ? 0xffffff : C.blue, vest: k ? 0xc6e03a : C.amber }); crew.push(p.g); p.role = k ? 'Lead · going over a job' : 'Warehouse crew · going over a job';
       p.g.position.set(X(px) + (k ? 0.65 : -0.65), 0, Z(py)); p.g.rotation.y = k ? Math.PI : 0;
@@ -3109,7 +3138,9 @@ function buildPeople(scene, anims) {
   });
   // people coming and going between the parking lot and the front entrance (up the steps, through the door)
   { const yardY = -0.27, wall = Z(78);
-    const route = [[X(800), YARD.wall - 4.0, yardY], [X(800), wall - 1.0, yardY], [X(945), wall - 1.0, yardY], [X(945), wall + 0.3, 0.02], [X(950), Z(118), 0], [X(950), Z(125), 0]];
+    // up the drive aisle, then in through the striped access aisle between the accessible spaces (not across the parked cars)
+    const hatch = X(772) + 6.5 * 2.9, aisleZ = YARD.wall - 8;
+    const route = [[X(800), aisleZ, yardY], [hatch, aisleZ, yardY], [hatch, wall - 1.0, yardY], [X(945), wall - 1.0, yardY], [X(945), wall + 0.3, 0.02], [X(950), Z(118), 0], [X(950), Z(125), 0]];
     const pts = route.map(([x, z, y]) => new THREE.Vector3(x, y, z)), path = new THREE.CurvePath();
     for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
     const L = path.getLength();
@@ -3129,8 +3160,8 @@ function buildPeople(scene, anims) {
       });
     }); }
   // a supervisor walking the floor between the machine lines with a tablet, stopping to look now and then
-  { const pts = [[650, 360], [470, 360], [470, 470], [700, 470], [700, 590], [420, 590], [420, 360]].map(([a, b]) => V(a, b));
-    const path = roundedPath([[650, 360], [470, 360], [470, 470], [700, 470], [700, 590], [420, 590], [420, 360]], 1.0, true), L = path.getLength();
+  { // (the old loop crossed the McKinley line and an outfeed table: now the aisle between the EMBA and the McKinley)
+    const path = roundedPath([[300, 378], [452, 378], [452, 392], [300, 392]], 1.0, true), L = path.getLength();
     const p = person(scene, { skin: SKINS[1], hat: 0xffffff, vest: 0xc6e03a }); p.role = 'Floor supervisor';
     crew.push(p.g);
     const tab = mesh(boxG(0.04, 0.32, 0.45), smat(0x1c1e21), 0.4, 0.55, -0.1); tab.rotation.z = 0.9; p.up.add(tab);
@@ -3153,7 +3184,9 @@ function buildPeople(scene, anims) {
 // Forklifts: drive their routes, stop to lift and set down loads
 // =====================================================================
 // real pallet: three stringers, seven top deck boards, three bottom boards (1.5 × 1.4, 0.2 high)
+const AUDIT = { pallets: [] }; // (?debug: where every pallet went, to check nothing sits inside a machine)
 function pallet(parent, x, y, z, tone = 0) {
+  AUDIT.pallets.push([parent, x, y, z]);
   const wd = smat([C.wood, 0xa77a48, 0x9a7a55][tone % 3], { roughness: 0.95 });
   for (const zz of [-0.62, 0, 0.62]) parent.add(mesh(boxG(1.5, 0.11, 0.1), wd, x, y + 0.035 + 0.055, z + zz));
   for (let i = 0; i < 7; i++) parent.add(mesh(boxG(0.16, 0.035, 1.4), wd, x - 0.67 + i * 0.223, y + 0.165 + 0.0175, z));
@@ -3333,10 +3366,10 @@ function buildForklifts(scene, anims) {
   [735, 760, 810, 835].forEach((x, i) => full(x, 184, i % 2 === 1, true));
   // WIP: flat sheets from the corrugator waiting for their machine, stacked on pallets in the open floor east of the presses
   // (two blocks with a walkway between, clear of the forklift aisles at x 708 and 760)
-  for (const [x0, x1, y0, y1] of [[722, 748, 232, 318], [774, 822, 232, 318], [726, 748, 498, 556], [774, 798, 498, 556]])
+  for (const [x0, x1, y0, y1] of [[726, 743, 274, 308], [778, 812, 274, 308], [726, 743, 545, 562]] /* clear of the aisles at x 708 and 760, the pick-up spots at y 205 and the run to the Jumbo at y 520 */)
     for (let px = x0; px <= x1; px += 17) for (let py = y0; py <= y1; py += 17) full(px, py, ((px + py) / 17 | 0) % 3 !== 0, true);
   // finished orders waiting to ship: stretch-wrapped bundles, rows by the west wall (clear of the forklift lanes at x 172 and 193)
-  for (let px = 205; px <= 239; px += 17) for (let py = 250; py <= 470; py += 17) { if (py > 352 && py < 370) continue; /* cross aisle */ full(px, py, ((px * 3 + py) / 17 | 0) % 3 !== 1, 'fg'); }
+  for (let px = 205; px <= 239; px += 17) for (let py = 250; py <= 470; py += 17) { if (py >= 350 && py < 370) continue; /* cross aisle (a real gap: 352 used to slip in) */ full(px, py, ((px * 3 + py) / 17 | 0) % 3 !== 1, 'fg'); }
   empties(852, 230, 5); empties(805, 448, 6); empties(830, 448, 4);
   bake(decor);
   for (const slots of Object.values(AREAS)) for (const sl of slots) {
@@ -3456,7 +3489,7 @@ function buildForklifts(scene, anims) {
   });
   // ---- three more forklifts shuttling loads up and down their own aisle (west side, south-west cross aisle, east by the slitters) ----
   // each picks up at one end, drives the aisle loaded, sets the load down at the other end and drives back empty (lanes checked clear)
-  [[[193, 135], [193, 425]], [[145, 521], [420, 521]], [[963, 375], [963, 555]]].forEach(([A, B], si) => {
+  [[[188, 135], [188, 425]], [[145, 521], [420, 521]], [[963, 375], [963, 555]]].forEach(([A, B], si) => {
     const f = forklift(scene), a = V(...A), b = V(...B), len = a.distanceTo(b), dir = b.clone().sub(a).normalize();
     let s0 = (si * 0.37 % 1) * len, fwd = si % 2 === 0, state = 'drive', timer = 0, fh = 0.5, yaw = Math.atan2(-dir.z, dir.x) + (fwd ? 0 : Math.PI);
     f.load.visible = fwd;
