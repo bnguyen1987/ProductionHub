@@ -2479,7 +2479,12 @@ function printSheet() {
   // stops growing once it fills the width), so find the tallest setting that still fits, leaving the boxes ~115 px
   const boxNeed = Math.max(0, 115 - m0.boxes), fits = (H) => measure({ H }).h <= AVAIL - boxNeed;
   const LO = 60; // low enough that the stacked die-cut pictures can shrink to fit, rather than the whole page shrinking (empty space at the side)
-  if (fits(LO)) {
+  const dcAcross = dieOn(L) && L.dieHideSheet !== 'yes' && L.dieHideBox !== 'yes'; // die-cut, both pictures side by side across the top: they fill the width as on screen
+  if (dcAcross) {
+    const m1 = measure({ H: 270 }), extra = AVAIL - m1.h;
+    if (extra >= 0) o = { H: 270, boxesH: extra > 4 ? m1.boxes + extra : 0 };
+    else { o = { H: 270 }; k = Math.min(KW, (AVAIL / m1.h) * KW); }
+  } else if (fits(LO)) {
     let lo = LO, hi = 1100;
     for (let i = 0; i < 10; i++) { const mid = Math.round((lo + hi) / 2); if (fits(mid)) lo = mid; else hi = mid; }
     const m1 = measure({ H: lo }), extra = AVAIL - m1.h;
