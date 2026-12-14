@@ -2467,12 +2467,12 @@ function printSheet() {
     m.remove();
     return r;
   };
-  const best = (() => { if (!(dieOn(L) && L.dieHideSheet !== 'yes' && L.dieHideBox !== 'yes')) return null;
+  const best = (() => { if (true || !(dieOn(L) && L.dieHideSheet !== 'yes' && L.dieHideBox !== 'yes')) return null;
     const size = (row) => { ROW = row ? { row: true } : {}; let lo = 60, hi = 1100; if (measure({ H: lo }).h > AVAIL) return 0;
       for (let i = 0; i < 10; i++) { const mid = Math.round((lo + hi) / 2); if (measure({ H: mid }).h <= AVAIL) lo = mid; else hi = mid; }
       return measure({ H: lo }).pic; };
     const a = size(false), b = size(true); return b > a * 1.03 ? { row: true } : {}; })();
-  ROW = best || {};
+  ROW = {}; void best; // printed die-cut: always one above the other (side by side kept for later, not used)
   let o = { H: 270 }, k = KW;
   const m0 = measure(o);
   // the drawing's height setting does not map 1:1 to its printed height (a to-scale die-cut box grows faster, a wide box
