@@ -719,3 +719,5 @@ details.fold[open]{padding-bottom:16px}
 .fl-btn.fl-photo{color:#ffd27a}
 .floor-who{position:absolute;transform:translate(-50%,calc(-100% - 14px));background:#1f2533;color:#fff;font-size:13px;padding:6px 10px;border-radius:8px;pointer-events:none;white-space:nowrap;z-index:6;box-shadow:0 4px 12px rgba(0,0,0,.25)}
 .lsheet .ls-cap .ls-capdims + .ls-capx{margin-left:0}
+.lsheet .ls-side{width:100%;box-sizing:border-box}
+.lsheet .ls-side .ls-boxes{margin-left:auto} /* the notes / detail column lines up with the right edge of the header boxes */
