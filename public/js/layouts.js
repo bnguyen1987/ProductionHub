@@ -1898,11 +1898,14 @@ function dieTwo(d, selIdx, opt) {
     const g0 = dieGeom(d), n0 = g0.uL * g0.uW;
     // both pictures at the same scale, lined up on the left, same width page: a 54" box looks as wide as it is next to a 55" sheet
     const bv = boxView(d), gs = geom(d), gb = geom(bv), H0 = opt.H || 270, tws = sum(gs.rows), twb = sum(gb.rows);
-    const k = Math.min(dieScale(gs.totL, tws, H0, true), Math.min(786 / gb.totL, (H0 * 1.6) / twb));
-    const vb = Math.ceil(64 + Math.max(gs.totL, gb.totL) * k + 118);
-    const box = drawing({ ...bv, solo: true, forceK: k, forceVbW: vb }, -1, H0, false).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace(/<rect class="ls-handle"[^>]*\/>/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
-    return `<div class="ls-cap">1 · PRINTED SHEET <i>before die cut</i></div>${drawing({ ...d, dieHideBox: 'yes', forceK: k, forceVbW: vb }, -1, H0, false)}
-      <div class="ls-cap" style="margin-top:6px">2 · DIE-CUT BOX <i>after die cut${n0 > 1 ? ` · 1 of ${n0}` : ''}</i></div>${box}`;
+    const X0 = 24, colW = 1000 - 270 - 8, room = opt.row ? (colW - 12) / 2 - X0 - 72 : colW - X0 - 118;   // never wider than its space (it would print shrunk, text and all)
+    const k = Math.min(dieScale(gs.totL, tws, H0, true), Math.min(786 / gb.totL, (H0 * 1.6) / twb), room / Math.max(gs.totL, gb.totL));
+    const vb = Math.ceil(X0 + Math.max(gs.totL, gb.totL) * k + (opt.row ? 72 : 118));
+    const box = drawing({ ...bv, solo: true, forceK: k, forceVbW: vb, forceX0: X0 }, -1, H0, false).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace(/<rect class="ls-handle"[^>]*\/>/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
+    const one = `<div class="ls-cap">1 · PRINTED SHEET <i>before die cut</i></div>${drawing({ ...d, dieHideBox: 'yes', forceK: k, forceVbW: vb, forceX0: X0 }, -1, H0, false)}`;
+    const two = `<div class="ls-cap"${opt.row ? '' : ' style="margin-top:6px"'}>2 · DIE-CUT BOX <i>after die cut${n0 > 1 ? ` · 1 of ${n0}` : ''}</i></div>${box}`;
+    // squarish sheets come out bigger side by side (printSheet tries both and keeps the bigger)
+    return opt.row ? `<div class="ls-stackrow"><div>${one}</div><div>${two}</div></div>` : one + '\n      ' + two;
   }
   if (d.dieHideSheet === 'yes') { // just the die-cut box, the full width
     const one = drawing({ ...boxView(d), solo: true }, selIdx, opt.H || 270, false).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace(/<rect class="ls-handle"[^>]*\/>/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
@@ -1930,7 +1933,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   const mmOn = d.mm === 'on', mm = (x) => Math.floor(x * 25.4 + 1e-6);
   const { f, q } = fmtFor(d); // q = with inch mark in fractions mode
   const uid = 'm' + (++mkSeq) + '-'; // own arrowhead ids per copy (the hidden preview's ids would not print)
-  const x0 = 64, y0 = 30, DC = dieOn(d), dg = DC ? dieGeom(d) : null;
+  const x0 = d.forceX0 || 64, y0 = 30, DC = dieOn(d), dg = DC ? dieGeom(d) : null; // (printed die-cut pictures: a narrower left margin, nothing is drawn there)
   let x1 = x0 + wAvail, H = drawH || 270;
   const wp = nums(d.widthPanels), lp = nums(d.lengthPanels);
   const bw = pin(d.blankW), bl = pin(d.blankL);
@@ -2453,15 +2456,23 @@ function printCheck(go) {
 function printSheet() {
   // letter landscape, 0.25" margins: 10.5" x 8" to print on = 1008 x 768 px; the sheet is laid out 1000 px wide
   const KW = 0.998, AVAIL = Math.floor(756 / KW);
+  let ROW = {}; // die-cut pictures printed side by side ({ row: true }) or one above the other
   const measure = (o) => {
     const m = document.createElement('div');
     m.style.cssText = 'position:absolute;left:-10000px;top:0;width:1000px;visibility:hidden;font-size:12.5px;line-height:1.35;color:#000;background:#fff';
-    m.innerHTML = sheetHtml(L, -1, { print: true, ...o });
+    m.innerHTML = sheetHtml(L, -1, { print: true, ...ROW, ...o });
     document.body.appendChild(m);
-    const r = { h: m.firstElementChild.offsetHeight, boxes: (m.querySelector('.ls-boxes') || {}).offsetHeight || 0 };
+    const sv = m.querySelector('svg.ls-svg');
+    const r = { h: m.firstElementChild.offsetHeight, boxes: (m.querySelector('.ls-boxes') || {}).offsetHeight || 0, pic: sv ? ((+sv.dataset.x1 - +sv.dataset.x0) * sv.getBoundingClientRect().width) / (+(sv.getAttribute('viewBox') || '0 0 1').split(' ')[2] || 1) : 0 }; // the sheet's drawn length on paper
     m.remove();
     return r;
   };
+  const best = (() => { if (!(dieOn(L) && L.dieHideSheet !== 'yes' && L.dieHideBox !== 'yes')) return null;
+    const size = (row) => { ROW = row ? { row: true } : {}; let lo = 60, hi = 1100; if (measure({ H: lo }).h > AVAIL) return 0;
+      for (let i = 0; i < 10; i++) { const mid = Math.round((lo + hi) / 2); if (measure({ H: mid }).h <= AVAIL) lo = mid; else hi = mid; }
+      return measure({ H: lo }).pic; };
+    const a = size(false), b = size(true); return b > a * 1.03 ? { row: true } : {}; })();
+  ROW = best || {};
   let o = { H: 270 }, k = KW;
   const m0 = measure(o);
   // the drawing's height setting does not map 1:1 to its printed height (a to-scale die-cut box grows faster, a wide box
@@ -2488,7 +2499,7 @@ function printSheet() {
     window.addEventListener('afterprint', back);
     setTimeout(back, 60000); // in case the browser never reports the print as done
   }
-  openPrint(`<style>@page{size:letter landscape;margin:0.25in}</style><div class="lsheet-print" style="zoom:${k.toFixed(3)}">${sheetHtml(L, -1, { print: true, ...o })}</div>`);
+  openPrint(`<style>@page{size:letter landscape;margin:0.25in}</style><div class="lsheet-print" style="zoom:${k.toFixed(3)}">${sheetHtml(L, -1, { print: true, ...ROW, ...o })}</div>`);
 }
 
 // ---- original scan(s) ----

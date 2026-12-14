@@ -732,3 +732,7 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-legbox .ls-legend{flex-direction:column;align-items:flex-start;gap:3px;padding:6px 10px;font-size:11px;margin:0}
 .lsheet .ls-side .ls-boxes{grid-template-rows:auto 1fr} /* printed beside the pictures: notes as tall as they need, the detail gets the rest */
 .lsheet .ls-notecol>.ls-box:last-child{min-height:48px}
+.lsheet .ls-stackrow{display:flex;gap:12px;align-items:flex-start;margin:6px 0 0}
+.lsheet .ls-stackrow>div{flex:1 1 0;min-width:0}
+.lsheet .ls-stackrow .ls-svg{width:auto;max-width:100%;height:auto;margin:0 auto}
+.lsheet .ls-side:has(.ls-stackrow) .ls-boxes,.lsheet.ls-print .ls-side .ls-boxes{flex-basis:270px}
