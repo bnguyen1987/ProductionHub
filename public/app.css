@@ -736,3 +736,13 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-stackrow>div{flex:1 1 0;min-width:0}
 .lsheet .ls-stackrow .ls-svg{width:auto;max-width:100%;height:auto;margin:0 auto}
 .lsheet .ls-side:has(.ls-stackrow) .ls-boxes,.lsheet.ls-print .ls-side .ls-boxes{flex-basis:270px}
+/* walk mode */
+.fl-walkbar{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:4;display:flex;gap:10px;align-items:center;padding:7px 8px 7px 14px;border-radius:12px;background:rgba(17,24,39,.85);color:#fff;font-size:12.5px;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:calc(100% - 24px)}
+.fl-walkbar b{color:#f0a020}
+.fl-walkbar .fl-walkhint{color:#c9d1dd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl-walkbar.hidden,.fl-joy.hidden{display:none}
+.fl-joy{position:absolute;left:18px;bottom:70px;z-index:4;width:110px;height:110px;border-radius:50%;background:rgba(17,24,39,.35);border:2px solid rgba(255,255,255,.55);touch-action:none}
+.fl-joy i{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(240,160,32,.9);box-shadow:0 2px 8px rgba(0,0,0,.3);pointer-events:none}
+@media (max-width:700px){.fl-walkbar .fl-walkhint{display:none}}
+.fl-walkbar{top:auto;bottom:66px}
+.floor-wrap.walking .fl-legend,.floor-wrap.walking .fl-kpis{display:none}

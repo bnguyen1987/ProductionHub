@@ -377,10 +377,13 @@ export function render(view, sub) {
         <button class="fl-view" type="button" data-view="shipping">Shipping & docks</button>
         <button class="fl-view" type="button" data-view="offices">Offices</button>
         <button class="fl-view" type="button" data-view="yard">Yard & lot</button>
+        <button class="fl-view fl-walkbtn" type="button" id="flWalk" title="Walk around the plant as an employee">🚶 Walk</button>
         <button class="fl-view" type="button" id="flReset" title="Reset view">⟲</button>
       </div>
       <div class="fl-legend"><span><i class="st-run"></i>Running</span><span><i class="st-maint"></i>Maintenance</span><span><i class="st-stop"></i>Stopped</span><em>Drag to orbit · scroll to zoom · tap a machine</em></div>
       <div class="floor-card hidden" id="flCard" role="dialog" aria-live="polite"></div>
+      <div class="fl-walkbar hidden" id="flWalkBar"><b>Walking</b><span class="fl-walkhint">W A S D / arrows to move · drag to look · Shift to run · tap a machine or person</span><button type="button" class="btn small" id="flWalkView">3rd person</button><button type="button" class="btn small" id="flWalkExit">Exit</button></div>
+      <div class="fl-joy hidden" id="flJoy"><i></i></div>
       <div class="floor-banner hidden" id="flBanner" role="status" aria-live="assertive"><span id="flBannerText"></span><button class="btn small" type="button" id="flEnd">End drill</button></div>
       <div class="fl-photo-panel hidden" id="flPhotoPanel"><div><b id="flPhotoT">Preparing…</b><div class="fl-bar"><i id="flPhotoBar"></i></div><small id="flPhotoS">Drag to reframe — the picture restarts from the new view.</small></div><button class="fl-btn" type="button" id="flPhotoSave" disabled>Save image</button><button class="fl-btn" type="button" id="flPhotoExit">Close</button></div>
       <div class="floor-loading" id="flLoad"><span class="spinner"></span> Building the floor…</div>
@@ -736,6 +739,7 @@ function build(wrap, focusId) {
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), zRay = new THREE.Raycaster(), zP = new THREE.Vector2();
   const onWheel = (e) => {
     e.preventDefault(); e.stopPropagation(); // OrbitControls never sees the wheel
+    if (walk.on) return;
     tw = null;
     let dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 600 : 1);
     dy = Math.max(-150, Math.min(150, dy));                 // one big spike can't jump the whole range
@@ -824,6 +828,95 @@ function build(wrap, focusId) {
   el.addEventListener('pointermove', onMove);
   el.addEventListener('pointerdown', onDown);
   el.addEventListener('pointerup', onUp);
+  // ---------- walk mode: go round the plant and the offices on foot, as an employee ----------
+  const walk = (() => {
+    const W = { on: false, third: false, x: 0, z: 0, yaw: 0, pitch: -0.05, keys: new Set(), joy: [0, 0], av: null, ph: 0, look: null };
+    const bar = $('#flWalkBar'), joyEl = $('#flJoy'), btn = $('#flWalk'), touch = matchMedia('(pointer: coarse)').matches;
+    const R = 0.28, EYE = 1.62;
+    const cell = (x, z) => { const i = Math.floor((x - NAV.x0) / NAV.cs), j = Math.floor((z - NAV.z0) / NAV.cs); return i < 0 || j < 0 || i >= NAV.nx || j >= NAV.nz ? 1 : NAV.grid[j * NAV.nx + i]; };
+    const solid = (x, z) => !!NAV.grid && (cell(x + R, z) || cell(x - R, z) || cell(x, z + R) || cell(x, z - R) || x < X(-130) || x > ROAD_X + 8 || z < Z(-255) || z > Z(760));
+    const groundY = (x, z) => (inPlant(x, z) ? 0 : -0.27);
+    const start = () => {
+      if (!NAV.grid) buildNav(scene);
+      W.x = X(660); W.z = Z(212); W.yaw = -Math.PI / 2; W.pitch = -0.08;                // on the plant floor by the maintenance cage, looking west down the plant
+      if (solid(W.x, W.z)) { let best = null; for (let r = 0.5; r < 12 && !best; r += 0.5) for (let a = 0; a < 16 && !best; a++) { const x = W.x + Math.cos(a * Math.PI / 8) * r, z = W.z + Math.sin(a * Math.PI / 8) * r; if (!solid(x, z)) best = [x, z]; } if (best) [W.x, W.z] = best; }
+      W.on = true; tw = null; zoomGoal = 0; controls.enabled = false; camera.near = 0.08; camera.updateProjectionMatrix();
+      if (!W.av) { W.av = person(scene, { vest: 0xf0a020, hat: C.blue, skin: SKINS[2] }); const i = PEOPLE.indexOf(W.av); if (i >= 0) PEOPLE.splice(i, 1); W.av.role = 'You'; }
+      wrap.classList.add('walking'); W.av.g.visible = W.third; bar.classList.remove('hidden'); joyEl.classList.toggle('hidden', !touch); btn.classList.add('on'); btn.textContent = '🚶 Walking';
+      $$('#flViews .fl-view').forEach((x) => x !== btn && x.classList.remove('on'));
+      $('#flWalkView').textContent = W.third ? '1st person' : '3rd person';
+      select(null);
+    };
+    const stop = () => {
+      if (!W.on) return; W.on = false; W.keys.clear(); W.joy = [0, 0];
+      controls.enabled = true; camera.near = 0.5; camera.updateProjectionMatrix();
+      wrap.classList.remove('walking'); if (W.av) W.av.g.visible = false; bar.classList.add('hidden'); joyEl.classList.add('hidden'); btn.classList.remove('on'); btn.textContent = '🚶 Walk';
+      fit(); $$('#flViews .fl-view').forEach((x) => x.classList.toggle('on', x.dataset.view === 'overview'));
+    };
+    const step = (dt) => {
+      let f = 0, s2 = 0; const k = W.keys;
+      if (k.has('w') || k.has('arrowup')) f += 1; if (k.has('s') || k.has('arrowdown')) f -= 1;
+      if (k.has('a')) s2 -= 1; if (k.has('d')) s2 += 1;
+      if (k.has('arrowleft')) W.yaw += dt * 1.8; if (k.has('arrowright')) W.yaw -= dt * 1.8;
+      f += -W.joy[1]; s2 += W.joy[0];
+      const fx = Math.sin(W.yaw), fz = Math.cos(W.yaw), mag = Math.min(1, Math.hypot(f, s2));
+      let moving = false;
+      if (mag > 0.05) {
+        const sp = (k.has('shift') ? 3.4 : 1.6) * dt / Math.max(1, Math.hypot(f, s2));
+        const dx = (fx * f - fz * s2) * sp, dz = (fz * f + fx * s2) * sp;
+        if (!solid(W.x + dx, W.z)) { W.x += dx; moving = true; }                         // slide along walls
+        if (!solid(W.x, W.z + dz)) { W.z += dz; moving = true; }
+      }
+      const gy = groundY(W.x, W.z), cp = Math.cos(W.pitch);
+      if (!W.third) {
+        camera.position.set(W.x, gy + EYE + (moving ? Math.sin(W.ph * 2) * 0.025 : 0), W.z);
+        camera.lookAt(W.x + fx * cp, gy + EYE + Math.sin(W.pitch), W.z + fz * cp);
+      } else {
+        let back = 3.4; const hgt = 2.3 - W.pitch * 2;
+        for (let b2 = 0.4; b2 <= 3.4; b2 += 0.2) if (cell(W.x - fx * b2, W.z - fz * b2)) { back = Math.max(0.5, b2 - 0.4); break; } // the camera stays on this side of a wall
+        camera.position.set(W.x - fx * back, gy + hgt, W.z - fz * back);
+        camera.lookAt(W.x + fx * 1.5, gy + 1.3, W.z + fz * 1.5);
+      }
+      controls.target.set(W.x + fx * 2, gy + 1, W.z + fz * 2);
+      // the avatar walks when moving (third person)
+      const p = W.av; if (p) { p.g.visible = W.third; p.g.position.set(W.x, gy, W.z); p.g.rotation.y = -Math.atan2(fz, fx);
+        if (moving) { W.ph += dt * (k.has('shift') ? 11 : 7); const sw = Math.sin(W.ph);
+          p.legL.rotation.z = sw * 0.5; p.legR.rotation.z = -sw * 0.5; p.knL.rotation.z = -Math.max(0, Math.cos(W.ph)) * 0.7 - 0.1; p.knR.rotation.z = -Math.max(0, -Math.cos(W.ph)) * 0.7 - 0.1;
+          p.armL.rotation.z = -sw * 0.4; p.armR.rotation.z = sw * 0.4; p.elL.rotation.z = p.elR.rotation.z = 0.25; }
+        else { p.legL.rotation.z = p.legR.rotation.z = 0; p.knL.rotation.z = p.knR.rotation.z = -0.05; p.armL.rotation.z = p.armR.rotation.z = 0; } }
+    };
+    // look around: drag on the view (a click still picks a machine or a person)
+    let drag = null;
+    const onPD = (e) => { if (W.on) drag = { x: e.clientX, y: e.clientY }; };
+    const onPM = (e) => { if (!W.on || !drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
+      W.yaw -= dx * 0.005; W.pitch = Math.max(-1.1, Math.min(1.0, W.pitch - dy * 0.004)); };
+    const onPU = () => { drag = null; };
+    el.addEventListener('pointerdown', onPD); window.addEventListener('pointermove', onPM); window.addEventListener('pointerup', onPU);
+    const typing = (e) => /input|textarea|select/i.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable);
+    const onKD = (e) => { if (!W.on || typing(e)) return; const k = e.key.toLowerCase();
+      if (k === 'escape') { stop(); return; } if (k === 'v') { $('#flWalkView').click(); return; }
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) { W.keys.add(k); e.preventDefault(); } };
+    const onKU = (e) => W.keys.delete(e.key.toLowerCase());
+    const onBlur = () => W.keys.clear();
+    window.addEventListener('keydown', onKD); window.addEventListener('keyup', onKU); window.addEventListener('blur', onBlur);
+    // touch: a joystick in the corner moves, dragging anywhere else looks
+    let jid = null; const knob = joyEl.querySelector('i');
+    const joyMove = (e) => { const r = joyEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, m = r.width / 2;
+      let dx = (e.clientX - cx) / m, dy = (e.clientY - cy) / m; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+      W.joy = [dx, dy]; knob.style.transform = `translate(${dx * m * 0.6}px, ${dy * m * 0.6}px)`; };
+    joyEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); jid = e.pointerId; joyEl.setPointerCapture(jid); joyMove(e); });
+    joyEl.addEventListener('pointermove', (e) => { if (e.pointerId === jid) joyMove(e); });
+    const joyEnd = (e) => { if (e.pointerId !== jid) return; jid = null; W.joy = [0, 0]; knob.style.transform = ''; };
+    joyEl.addEventListener('pointerup', joyEnd); joyEl.addEventListener('pointercancel', joyEnd);
+    btn.addEventListener('click', () => (W.on ? stop() : start()));
+    $('#flWalkExit').addEventListener('click', stop);
+    $('#flWalkView').addEventListener('click', () => { W.third = !W.third; $('#flWalkView').textContent = W.third ? '1st person' : '3rd person'; });
+    $$('#flViews .fl-view').forEach((b) => b !== btn && b.addEventListener('click', () => { if (W.on) { W.on = false; wrap.classList.remove('walking'); controls.enabled = true; camera.near = 0.5; camera.updateProjectionMatrix(); if (W.av) W.av.g.visible = false; bar.classList.add('hidden'); joyEl.classList.add('hidden'); btn.classList.remove('on'); btn.textContent = '🚶 Walk'; } }, true));
+    three.cleanup.push(() => { window.removeEventListener('pointermove', onPM); window.removeEventListener('pointerup', onPU); window.removeEventListener('keydown', onKD); window.removeEventListener('keyup', onKU); window.removeEventListener('blur', onBlur); });
+    W.start = start; W.stop = stop; W.step = step;
+    return W;
+  })();
+  three.walk = walk;
   el.addEventListener('pointerleave', () => { hovered = null; el.style.cursor = ''; });
 
   let saved = {};
@@ -964,9 +1057,7 @@ function build(wrap, focusId) {
     }
     if (three.tween) three.tween();
     for (const w of SHELL) { const c = camera.position; w.visible = w.name === 'n' ? c.z > Z(78) : w.name === 's' ? c.z < Z(698) : w.name === 'w' ? c.x > X(35) : c.x < X(1078); } // cut-away: hide the walls between you and the plant
-    wheelStep(dt);
-    controls.update();
-    keepOnPlant();
+    if (walk.on) walk.step(dt); else { wheelStep(dt); controls.update(); keepOnPlant(); }
     sizeTags();
     if (++frameN % (hq ? 2 : 3) === 0 || frameN < 4) renderer.shadowMap.needsUpdate = true;
     adapt(); // (before drawing: a resize clears the canvas, so never resize between drawing and showing a frame)
