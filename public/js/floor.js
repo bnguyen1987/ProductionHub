@@ -643,7 +643,7 @@ function build(wrap, focusId) {
   three.intro = !focusId;
   banner.classList.add('hidden');
   three.anims = anims; three.fleet = fleet;
-  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.SHIFT = SHIFT; three.OFFICE = OFFICE; three.VEHICLES = VEHICLES; three.LIVE = LIVE; three.AUDIT = AUDIT; three.pickables = pickables; three.buildNav = () => buildNav(scene); three.NAV = NAV; three.inPlant = inPlant; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
+  if (/[?&]debug\b/.test(location.search)) { window.__floor = three; three.THREE = THREE; three.nav = { buildNav, navPath, NAV, scene }; three.machines = machines; three.PEOPLE = PEOPLE; three.DOCKS = DOCKS; three.SHIFT = SHIFT; three.OFFICE = OFFICE; three.VEHICLES = VEHICLES; three.LIVE = LIVE; three.AUDIT = AUDIT; three.pickables = pickables; three.buildNav = () => buildNav(scene); three.NAV = NAV; three.WALK = WALK; three.buildWalk = () => buildWalkGrid(scene); three.inPlant = inPlant; three.make = { forklift, person, palletObj, truck, car }; } // for testing only
   // name tags keep about the same size on screen at any zoom
   const tags = [];
   scene.traverse((o) => { if (o.isSprite) { o.userData.base = o.scale.clone(); tags.push(o); } });
@@ -830,16 +830,24 @@ function build(wrap, focusId) {
   el.addEventListener('pointerup', onUp);
   // ---------- walk mode: go round the plant and the offices on foot, as an employee ----------
   const walk = (() => {
-    const W = { on: false, third: false, x: 0, z: 0, yaw: 0, pitch: -0.05, keys: new Set(), joy: [0, 0], av: null, ph: 0, look: null };
+    const W = { on: false, third: false, x: 0, z: 0, yaw: 0, pitch: -0.05, keys: new Set(), joy: [0, 0], av: null, ph: 0, look: null,
+      vx: 0, vz: 0, tyaw: 0, tpitch: -0.05, bob: 0, cam: new THREE.Vector3(), camOk: false, ayaw: 0 };
     const bar = $('#flWalkBar'), joyEl = $('#flJoy'), btn = $('#flWalk'), touch = matchMedia('(pointer: coarse)').matches;
-    const R = 0.28, EYE = 1.62;
-    const cell = (x, z) => { const i = Math.floor((x - NAV.x0) / NAV.cs), j = Math.floor((z - NAV.z0) / NAV.cs); return i < 0 || j < 0 || i >= NAV.nx || j >= NAV.nz ? 1 : NAV.grid[j * NAV.nx + i]; };
-    const solid = (x, z) => !!NAV.grid && (cell(x + R, z) || cell(x - R, z) || cell(x, z + R) || cell(x, z - R) || x < X(-130) || x > ROAD_X + 8 || z < Z(-255) || z > Z(760));
+    const R = 0.26, EYE = 1.62, RING = Array.from({ length: 12 }, (_, i) => [Math.cos(i * Math.PI / 6) * R, Math.sin(i * Math.PI / 6) * R]);
+    const cell = (x, z) => { const i = Math.floor((x - WALK.x0) / WALK.cs), j = Math.floor((z - WALK.z0) / WALK.cs); return i < 0 || j < 0 || i >= WALK.nx || j >= WALK.nz ? 1 : WALK.grid[j * WALK.nx + i]; };
+    const out = (x, z) => x < X(-130) || x > ROAD_X + 8 || z < Z(-255) || z > Z(760);
+    const wallHit = (x, z) => { if (!WALK.grid || out(x, z) || cell(x, z)) return true; for (const [ox, oz] of RING) if (cell(x + ox, z + oz)) return true; return false; };
+    // things that move: you bump into forklifts, trucks, cars and people (only when walking towards them, so nobody can trap you)
+    const movers = () => { const L = []; scene.children.forEach((o) => { if (!o.visible) return; if (o.userData.mover) L.push([o.position.x, o.position.z, 1.4]); else if (VEHICLES.has(o)) L.push([o.position.x, o.position.z, 2.2]); });
+      for (const p of PEOPLE) if (p.g.visible && p.g.parent === scene) L.push([p.g.position.x, p.g.position.z, 0.5]); return L; };
+    let near = [], nearT = 0;
+    const bump = (x0, z0, x1, z1) => { for (const [mx, mz, r] of near) { const d1 = Math.hypot(x1 - mx, z1 - mz); if (d1 < r && d1 < Math.hypot(x0 - mx, z0 - mz)) return true; } return false; };
     const groundY = (x, z) => (inPlant(x, z) ? 0 : -0.27);
     const start = () => {
       if (!NAV.grid) buildNav(scene);
-      W.x = X(660); W.z = Z(212); W.yaw = -Math.PI / 2; W.pitch = -0.08;                // on the plant floor by the maintenance cage, looking west down the plant
-      if (solid(W.x, W.z)) { let best = null; for (let r = 0.5; r < 12 && !best; r += 0.5) for (let a = 0; a < 16 && !best; a++) { const x = W.x + Math.cos(a * Math.PI / 8) * r, z = W.z + Math.sin(a * Math.PI / 8) * r; if (!solid(x, z)) best = [x, z]; } if (best) [W.x, W.z] = best; }
+      buildWalkGrid(scene, W.av && W.av.g);                                     // fresh every time: doors, parked cars and pallets as they are now
+      W.x = X(660); W.z = Z(212); W.yaw = W.tyaw = -Math.PI / 2; W.pitch = W.tpitch = -0.08; W.vx = W.vz = 0; W.camOk = false; W.ayaw = W.yaw; // on the plant floor by the maintenance cage, looking west down the plant
+      if (wallHit(W.x, W.z)) { let best = null; for (let r = 0.25; r < 12 && !best; r += 0.25) for (let a = 0; a < 24 && !best; a++) { const x = W.x + Math.cos(a * Math.PI / 12) * r, z = W.z + Math.sin(a * Math.PI / 12) * r; if (!wallHit(x, z)) best = [x, z]; } if (best) [W.x, W.z] = best; }
       W.on = true; tw = null; zoomGoal = 0; controls.enabled = false; camera.near = 0.08; camera.updateProjectionMatrix();
       if (!W.av) { W.av = person(scene, { vest: 0xf0a020, hat: C.blue, skin: SKINS[2] }); const i = PEOPLE.indexOf(W.av); if (i >= 0) PEOPLE.splice(i, 1); W.av.role = 'You'; }
       wrap.classList.add('walking'); W.av.g.visible = W.third; bar.classList.remove('hidden'); joyEl.classList.toggle('hidden', !touch); btn.classList.add('on'); btn.textContent = '🚶 Walking';
@@ -853,43 +861,71 @@ function build(wrap, focusId) {
       wrap.classList.remove('walking'); if (W.av) W.av.g.visible = false; bar.classList.add('hidden'); joyEl.classList.add('hidden'); btn.classList.remove('on'); btn.textContent = '🚶 Walk';
       fit(); $$('#flViews .fl-view').forEach((x) => x.classList.toggle('on', x.dataset.view === 'overview'));
     };
-    const step = (dt) => {
+    const ease = (rate, dt) => 1 - Math.exp(-rate * dt);                       // frame-rate independent smoothing
+    // try a move; if it hits something, slide along it (or squeeze past a corner) instead of stopping dead
+    const tryMove = (dx, dz) => {
+      const x0 = W.x, z0 = W.z, stuck = wallHit(x0, z0);                        // already overlapping something: let any move out
+      const okAt = (x, z) => (stuck || !wallHit(x, z)) && !bump(x0, z0, x, z);
+      if (okAt(x0 + dx, z0 + dz)) { W.x += dx; W.z += dz; return [dx, dz]; }
+      if (okAt(x0 + dx, z0)) { W.x += dx; return [dx, 0]; }
+      if (okAt(x0, z0 + dz)) { W.z += dz; return [0, dz]; }
+      const L = Math.hypot(dx, dz);                                              // glance off at an angle
+      for (const t of [0.5, -0.5, 0.9, -0.9, 1.4, -1.4, 1.65, -1.65]) { const c = Math.cos(t), s2 = Math.sin(t), rx = (dx * c - dz * s2) * 0.7, rz = (dx * s2 + dz * c) * 0.7; if (L > 0 && okAt(x0 + rx, z0 + rz)) { W.x += rx; W.z += rz; return [rx, rz]; } }
+      return [0, 0];
+    };
+    const step = (dt0) => {
+      const dt = Math.min(dt0, 0.05);
+      if ((nearT -= dt) <= 0) { nearT = 0.2; near = movers().filter(([mx, mz, r]) => Math.hypot(mx - W.x, mz - W.z) < r + 6); }
       let f = 0, s2 = 0; const k = W.keys;
       if (k.has('w') || k.has('arrowup')) f += 1; if (k.has('s') || k.has('arrowdown')) f -= 1;
       if (k.has('a')) s2 -= 1; if (k.has('d')) s2 += 1;
-      if (k.has('arrowleft')) W.yaw += dt * 1.8; if (k.has('arrowright')) W.yaw -= dt * 1.8;
+      if (k.has('arrowleft')) W.tyaw += dt * 1.9; if (k.has('arrowright')) W.tyaw -= dt * 1.9;
       f += -W.joy[1]; s2 += W.joy[0];
-      const fx = Math.sin(W.yaw), fz = Math.cos(W.yaw), mag = Math.min(1, Math.hypot(f, s2));
-      let moving = false;
-      if (mag > 0.05) {
-        const sp = (k.has('shift') ? 3.4 : 1.6) * dt / Math.max(1, Math.hypot(f, s2));
-        const dx = (fx * f - fz * s2) * sp, dz = (fz * f + fx * s2) * sp;
-        if (!solid(W.x + dx, W.z)) { W.x += dx; moving = true; }                         // slide along walls
-        if (!solid(W.x, W.z + dz)) { W.z += dz; moving = true; }
+      // look eases towards where you dragged
+      W.yaw += (W.tyaw - W.yaw) * ease(18, dt); W.pitch += (W.tpitch - W.pitch) * ease(18, dt);
+      const fx = Math.sin(W.yaw), fz = Math.cos(W.yaw), mag = Math.hypot(f, s2);
+      // speed builds up and eases off instead of snapping
+      const top = k.has('shift') ? 3.6 : 1.7, sc = mag > 0.05 ? top / Math.max(1, mag) : 0;
+      const tvx = (fx * f - fz * s2) * sc, tvz = (fz * f + fx * s2) * sc, acc = mag > 0.05 ? 9 : 12;
+      W.vx += (tvx - W.vx) * ease(acc, dt); W.vz += (tvz - W.vz) * ease(acc, dt);
+      let spd = 0;
+      if (Math.hypot(W.vx, W.vz) > 0.01) {
+        const [mx, mz] = tryMove(W.vx * dt, W.vz * dt);
+        spd = Math.hypot(mx, mz) / dt;
+        if (spd < 0.05) { W.vx *= 0.5; W.vz *= 0.5; }                            // against a wall: lose the momentum
       }
+      const moving = spd > 0.2;
+      W.ph += dt * spd * 4.2;                                                    // step rhythm follows the actual speed
+      W.bob += ((moving ? 1 : 0) - W.bob) * ease(6, dt);
       const gy = groundY(W.x, W.z), cp = Math.cos(W.pitch);
       if (!W.third) {
-        camera.position.set(W.x, gy + EYE + (moving ? Math.sin(W.ph * 2) * 0.025 : 0), W.z);
-        camera.lookAt(W.x + fx * cp, gy + EYE + Math.sin(W.pitch), W.z + fz * cp);
+        const by = Math.abs(Math.sin(W.ph)) * 0.03 * W.bob, bx = Math.sin(W.ph) * 0.012 * W.bob;
+        camera.position.set(W.x + fz * bx, gy + EYE + by, W.z - fx * bx);
+        camera.lookAt(camera.position.x + fx * cp, camera.position.y + Math.sin(W.pitch), camera.position.z + fz * cp);
+        W.camOk = false;
       } else {
         let back = 3.4; const hgt = 2.3 - W.pitch * 2;
-        for (let b2 = 0.4; b2 <= 3.4; b2 += 0.2) if (cell(W.x - fx * b2, W.z - fz * b2)) { back = Math.max(0.5, b2 - 0.4); break; } // the camera stays on this side of a wall
-        camera.position.set(W.x - fx * back, gy + hgt, W.z - fz * back);
+        for (let b2 = 0.4; b2 <= 3.4; b2 += 0.15) if (cell(W.x - fx * b2, W.z - fz * b2)) { back = Math.max(0.5, b2 - 0.35); break; } // the camera stays on this side of a wall
+        const want = new THREE.Vector3(W.x - fx * back, gy + hgt, W.z - fz * back);
+        if (!W.camOk) { W.cam.copy(want); W.camOk = true; } else W.cam.lerp(want, ease(10, dt));
+        camera.position.copy(W.cam);
         camera.lookAt(W.x + fx * 1.5, gy + 1.3, W.z + fz * 1.5);
       }
       controls.target.set(W.x + fx * 2, gy + 1, W.z + fz * 2);
-      // the avatar walks when moving (third person)
-      const p = W.av; if (p) { p.g.visible = W.third; p.g.position.set(W.x, gy, W.z); p.g.rotation.y = -Math.atan2(fz, fx);
-        if (moving) { W.ph += dt * (k.has('shift') ? 11 : 7); const sw = Math.sin(W.ph);
-          p.legL.rotation.z = sw * 0.5; p.legR.rotation.z = -sw * 0.5; p.knL.rotation.z = -Math.max(0, Math.cos(W.ph)) * 0.7 - 0.1; p.knR.rotation.z = -Math.max(0, -Math.cos(W.ph)) * 0.7 - 0.1;
-          p.armL.rotation.z = -sw * 0.4; p.armR.rotation.z = sw * 0.4; p.elL.rotation.z = p.elR.rotation.z = 0.25; }
-        else { p.legL.rotation.z = p.legR.rotation.z = 0; p.knL.rotation.z = p.knR.rotation.z = -0.05; p.armL.rotation.z = p.armR.rotation.z = 0; } }
+      // the avatar turns smoothly to face where it is going and walks in step with its speed (third person)
+      const p = W.av; if (p) { p.g.visible = W.third;
+        const face = moving ? Math.atan2(W.vx, W.vz) : W.yaw; let dA = face - W.ayaw; dA = Math.atan2(Math.sin(dA), Math.cos(dA)); W.ayaw += dA * ease(10, dt);
+        p.g.position.set(W.x, gy + Math.abs(Math.cos(W.ph)) * 0.04 * W.bob, W.z); p.g.rotation.y = -Math.atan2(Math.cos(W.ayaw), Math.sin(W.ayaw));
+        const sw = Math.sin(W.ph) * W.bob, amp = Math.min(1, spd / 1.7) * 0.5 + 0.1;
+        p.legL.rotation.z = sw * amp; p.legR.rotation.z = -sw * amp;
+        p.knL.rotation.z = -Math.max(0, Math.cos(W.ph)) * 0.7 * W.bob - 0.05; p.knR.rotation.z = -Math.max(0, -Math.cos(W.ph)) * 0.7 * W.bob - 0.05;
+        p.armL.rotation.z = -sw * amp * 0.8; p.armR.rotation.z = sw * amp * 0.8; p.elL.rotation.z = p.elR.rotation.z = 0.25 * W.bob; }
     };
     // look around: drag on the view (a click still picks a machine or a person)
     let drag = null;
     const onPD = (e) => { if (W.on) drag = { x: e.clientX, y: e.clientY }; };
     const onPM = (e) => { if (!W.on || !drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
-      W.yaw -= dx * 0.005; W.pitch = Math.max(-1.1, Math.min(1.0, W.pitch - dy * 0.004)); };
+      W.tyaw -= dx * 0.005; W.tpitch = Math.max(-1.1, Math.min(1.0, W.tpitch - dy * 0.004)); };
     const onPU = () => { drag = null; };
     el.addEventListener('pointerdown', onPD); window.addEventListener('pointermove', onPM); window.addEventListener('pointerup', onPU);
     const typing = (e) => /input|textarea|select/i.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable);
@@ -2794,6 +2830,47 @@ function buildNav(scene) {
   }
   NAV.grid = grid;
 }
+// ---- walk mode map: a finer 0.25 m grid built by sampling each triangle (not its bounding box), without anything that drives
+// or walks around (forklifts, trucks, cars, people) — those are bumped into live instead
+const WALK = { x0: 0, z0: 0, cs: 0.25, nx: 0, nz: 0, grid: null };
+function buildWalkGrid(scene, skipObj) {
+  WALK.x0 = NAV.x0; WALK.z0 = NAV.z0;
+  WALK.nx = Math.ceil((ROAD_X + 10 - WALK.x0) / WALK.cs); WALK.nz = Math.ceil((Z(780) - WALK.z0) / WALK.cs);
+  const grid = new Uint8Array(WALK.nx * WALK.nz), cs = WALK.cs;
+  const lo = 0.3, hi = 1.9;                                                    // a curb or pallet edge under 0.3 m is a step; an overhead beam above 1.9 m clears your head
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const set = (x, z) => { const i = Math.floor((x - WALK.x0) / cs), j = Math.floor((z - WALK.z0) / cs); if (i >= 0 && j >= 0 && i < WALK.nx && j < WALK.nz) grid[j * WALK.nx + i] = 1; };
+  const skipTree = (o) => { for (let p = o; p; p = p.parent) { if (p.userData.mover || VEHICLES.has(p) || p === skipObj) return true; } return false; };
+  const people = new Set(); for (const p of PEOPLE) people.add(p.g);
+  const shell = new Set(SHELL);
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!o.isMesh || (o.material && (o.material.blending === THREE.AdditiveBlending || (o.material.transparent && o.material.opacity < 0.05)))) return;
+    let ok = true; for (let p = o; p; p = p.parent) { if (people.has(p)) { ok = false; break; } if (!p.visible && !shell.has(p)) { ok = false; break; } } if (!ok || skipTree(o)) return;
+    const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count, m = o.matrixWorld;
+    const gr = (x, y, z) => y - (inPlant(x, z) ? 0 : -0.27 + wellY(x, z));
+    for (let k = 0; k < n; k += 3) {
+      a.fromBufferAttribute(pos, idx ? idx.getX(k) : k).applyMatrix4(m); b.fromBufferAttribute(pos, idx ? idx.getX(k + 1) : k + 1).applyMatrix4(m); c.fromBufferAttribute(pos, idx ? idx.getX(k + 2) : k + 2).applyMatrix4(m);
+      const y0 = Math.min(a.y, b.y, c.y), y1 = Math.max(a.y, b.y, c.y);
+      if (y1 - y0 < 0.02 && y1 < 0.3) continue;                                // floor, paint, mats
+      if (y1 < lo - 1.4 || y0 > hi + 0.3) continue;                            // nowhere near body height (allows for the lower yard)
+      const hz = (p, q) => Math.hypot(p.x - q.x, p.z - q.z), Lh = Math.max(hz(a, b), hz(b, c), hz(c, a));
+      const N = Math.max(1, Math.ceil(Lh / (cs * 0.6)), Math.min(8, Math.ceil((y1 - y0) / 0.5))); // dense across the floor plan, a few steps up a tall face
+      for (let u = 0; u <= N; u++) for (let v = 0; v <= N - u; v++) {        // points across the triangle itself
+        const wa = u / N, wb = v / N, wc = 1 - wa - wb;
+        const x = a.x * wa + b.x * wb + c.x * wc, y = a.y * wa + b.y * wb + c.y * wc, z = a.z * wa + b.z * wb + c.z * wc, h = gr(x, y, z);
+        if (h >= lo && h <= hi) set(x, z);
+      }
+    }
+  });
+  for (let z = YARD.wall - WELL.flat - WELL.ramp; z <= YARD.wall; z += cs / 2) for (let x = WELL.x0; x <= WELL.x1; x += cs / 2) set(x, z); // the truck well is a drop
+  for (const [ax, az, bx, bz] of DOOR_SEGS) {                                // door leaves swing: doorways stay open
+    const L = Math.hypot(bx - ax, bz - az), steps = Math.ceil(L / 0.1), nx2 = -(bz - az) / L, nz2 = (bx - ax) / L;
+    for (let k = 1; k < steps; k++) { const x = ax + (bx - ax) * k / steps, z = az + (bz - az) * k / steps;
+      for (let d = -0.9; d <= 0.9; d += 0.1) { const i = Math.floor((x + nx2 * d - WALK.x0) / cs), j = Math.floor((z + nz2 * d - WALK.z0) / cs); if (i >= 0 && j >= 0 && i < WALK.nx && j < WALK.nz) grid[j * WALK.nx + i] = 0; } }
+  }
+  WALK.grid = grid;
+}
 const inPlant = (x, z) => x > X(35) && x < X(1078) && z > Z(78) && z < Z(698);
 const cellOf = (x, z) => [Math.floor((x - NAV.x0) / NAV.cs), Math.floor((z - NAV.z0) / NAV.cs)];
 const free = (i, j) => i >= 0 && j >= 0 && i < NAV.nx && j < NAV.nz && !NAV.grid[j * NAV.nx + i];
@@ -3299,7 +3376,7 @@ function stackBox(w, h, d) {
   gcache.set(k, g); return g;
 }
 function forklift(scene) {
-  const g = new THREE.Group(); scene.add(g);
+  const g = new THREE.Group(); g.userData.mover = true; scene.add(g);
   const amber = paint(C.amber), dark = smat(0x2a2d31, { roughness: 0.6 }), steel = smat(0x8e959e, { roughness: 0.4, metalness: 0.7, userData: { keep: true } });
   const black = smat(0x15171a, { roughness: 0.85 }), rubber = smat(0x1b1d20, { roughness: 0.95 }), rim = smat(0xd6d9dd, { roughness: 0.35, metalness: 0.6 });
   // body (side profile) with a heavy rounded counterweight at the back
