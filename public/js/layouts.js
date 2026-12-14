@@ -1729,7 +1729,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
   // a die-cut box without its printed sheet: the drawing on the left, the notes / detail stacked on the right
   // printing a die-cut job with both pictures: the page is not wide enough for both side by side at a good size, so they are
   // stacked on the left (each as big as the page allows) and the notes / detail go in a column on the right
-  const stack = !!opt.print && dieOn(d) && d.dieHideSheet !== 'yes' && d.dieHideBox !== 'yes';
+  const stack = false && !!opt.print && dieOn(d) && d.dieHideSheet !== 'yes' && d.dieHideBox !== 'yes'; // (off: printed like an RSC - pictures across the top, notes / detail underneath)
   const side = (dieOn(d) && d.dieHideSheet === 'yes') || stack, natural = side; // a die-cut box alone is drawn at its own size
   const cell = (t, v, k, span = 1) => `<div class="ls-cell"${k ? ` data-edit="${k}"` : ''}${span > 1 ? ` style="grid-column:span ${span}"` : ''}><span>${t}</span><b>${esc(v) || '&nbsp;'}</b></div>`;
   const F = fmtFor(d).f, sh = (v) => { const x = pin(v); return isFinite(x) ? F(x) : String(v ?? '').trim(); };
