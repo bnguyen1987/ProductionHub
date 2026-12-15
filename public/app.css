@@ -435,6 +435,8 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-detail{display:flex;flex-direction:column}
 .lsheet .ls-pics{display:flex;gap:10px;padding:8px;justify-content:center;align-items:flex-end}
 .lsheet .ls-pics figure{margin:0;flex:1;min-width:0;text-align:center}
+.lsheet .ls-pics .ls-pstack{flex:2;min-width:0;display:flex;flex-direction:column;gap:12px;align-self:center}
+.lsheet .ls-pics .ls-pstack figure{flex:none}
 .lsheet .ls-pics img{display:block;width:100%;max-height:105px;object-fit:contain;margin:0 auto;border:1px solid #ccd3db;background:#fff}
 .lsheet .ls-pics figcaption{font-size:9.5px;color:#333;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lsheet .ls-nopic{padding:10px;font-size:10.5px}

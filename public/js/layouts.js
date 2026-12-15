@@ -75,7 +75,7 @@ function inksUsed(d) {
   const seen = new Map();
   (d.plates || []).forEach((p) => {
     if (p.kind === 'hole' || !p.ink) return;
-    const k = plateInk(d, p), name = !k ? 'Black' : k[1] === 'Custom' ? k[2] : `GCMI ${k[0]} ${k[2]}`;
+    const k = plateInk(d, p), name = !k ? 'Black' : k[1] === 'Custom' ? k[2] : `GCMI ${k[0]} ${k[1]}`; // on the sheet just the color: GCMI 34 Blue
     if (!seen.has(name)) seen.set(name, k ? k[3] : '#111');
   });
   return [...seen];
@@ -83,7 +83,7 @@ function inksUsed(d) {
 // class + style for an inked item (text fill, BMC ring, logo filter)
 const inkCls = (d, p) => (plateInk(d, p) ? ' ik' : '');
 const inkSty = (d, p) => { const k = plateInk(d, p); return k ? ` style="--ink:${k[3]};--inkf:url(#gwInk${k[0]})"` : ''; };
-const inkOptions = (cur, customs = []) => `<option value="">Auto${'\u00a0'}(Print box)</option><option value="black"${cur === 'black' ? ' selected' : ''}>Black</option>${customs.length ? `<optgroup label="Custom / PMS">${customs.map((c) => `<option value="${esc(c)}"${cur === c ? ' selected' : ''}>${esc(customInk(c)[2])}</option>`).join('')}</optgroup>` : ''}<option value="+custom">+ Custom / PMS color…</option>${INK_GROUPS.map((g) => `<optgroup label="${g}">${GCMI.filter((x) => x[1] === g).map(([n, , nm]) => `<option value="${n}"${cur === n ? ' selected' : ''}>GCMI ${n} - ${nm}</option>`).join('')}</optgroup>`).join('')}`;
+const inkOptions = (cur, customs = []) => `<option value="">Auto${'\u00a0'}(Print box)</option><option value="black"${cur === 'black' ? ' selected' : ''}>Black</option>${customs.length ? `<optgroup label="Custom / PMS">${customs.map((c) => `<option value="${esc(c)}"${cur === c ? ' selected' : ''}>${esc(customInk(c)[2])}</option>`).join('')}</optgroup>` : ''}<option value="+custom">+ Custom / PMS color…</option>${INK_GROUPS.map((g) => `<optgroup label="${g}">${GCMI.filter((x) => x[1] === g).map(([n, gp, nm]) => `<option value="${n}"${cur === n ? ' selected' : ''}>GCMI ${n} ${gp}${nm.toLowerCase() !== gp.toLowerCase() ? ` (${nm.toLowerCase()})` : ''}</option>`).join('')}</optgroup>`).join('')}`;
 // Fields compared by "Add my edits"
 const TRACK = [['style', 'Style'], ['size', 'Size'], ['board', 'Board'], ['blankW', 'Blank width'], ['blankL', 'Blank length'], ['print', 'Print'], ['routing', 'Routing'], ['widthPanels', 'Panel scores'], ['lengthPanels', 'Length scores']];
 
@@ -1816,6 +1816,14 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
     const h = side ? l : w, v = side ? w : l;
     return h || v ? { h, v, i: +x.x.slice(1) } : null;
   };
+  // wide, short logos next to a tall one: stack the wide ones in one column, so every picture comes out bigger
+  const picRow = (list, fig) => {
+    const asp = (x) => { const dm = picDims(x); return dm && dm.h > 0 && dm.v > 0 ? dm.h / dm.v : 0; };
+    const wide = list.filter((x) => asp(x) >= 2.5);
+    if (!(list.length >= 3 && wide.length >= 2 && wide.length < list.length)) return list.map(fig).join('');
+    let done = false;
+    return list.map((x) => { if (!wide.includes(x)) return fig(x); if (done) return ''; done = true; return `<div class="ls-pstack">${wide.map(fig).join('')}</div>`; }).join('');
+  };
   const dimFig = (x) => {
     const dm = picDims(x);
     const img = `<img src="${x.img}" alt="">`;
@@ -1839,7 +1847,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
     <div class="ls-boxes${b3 ? ' has-3d' : ''}"${opt.boxesH ? ` style="min-height:${opt.boxesH}px"` : ''}>
       <div class="ls-notecol"><div class="ls-box ls-legbox"><div class="ls-bh">MEASUREMENT COLORS</div><div class="ls-legend">${[['#222', 'Panel / sheet sizes'], ['#c0392b', 'Across, to the scores / edges'], ['#1565c0', 'Up & down, to the scores / edges'], ['#7b2cbf', 'Between prints'], ...((d.plates || []).some((p) => p.kind === 'hole') ? [['#1e8e3e', 'Hand holes']] : [])].map(([c, n]) => `<span><i style="background:${c};color:${c}"></i>${esc(n)}</span>`).join('')}</div></div><div class="ls-box"><div class="ls-bh">PRINT &amp; PRODUCTION NOTES</div><ol>${notes.map((x, k) => `<li data-edit="notes:${k}">${esc(x)}</li>`).join('')}<li class="ls-add" data-edit="notes:new">+ add note</li></ol>${!opt.print && d.box3d === 'off' && !dieOn(d) ? '<div class="ls-picshow"><button type="button" class="linklike" data-b3="on">Show 3D view</button></div>' : ''}</div></div>
       <div class="ls-box ls-detail"><div class="ls-bh">PRINT DETAIL (ZOOMED IN)</div>
-        ${pics.length ? `<div class="ls-pics">${pics.map((x) => `<figure${x.p ? ` class="${inkCls(d, x.p).trim()}"${inkSty(d, x.p)}` : ''}>${opt.print ? '' : `<button type="button" class="ls-picx" data-picx="${x.x}" title="Take this picture off the sheet" aria-label="Remove picture">×</button>`}${dimFig(x)}${x.caption ? `<figcaption>${esc(x.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : '<div class="ls-empty ls-nopic">No close-up yet. Add one under "Print detail box", or add a logo to a plate.</div>'}
+        ${pics.length ? `<div class="ls-pics">${picRow(pics, (x) => `<figure${x.p ? ` class="${inkCls(d, x.p).trim()}"${inkSty(d, x.p)}` : ''}>${opt.print ? '' : `<button type="button" class="ls-picx" data-picx="${x.x}" title="Take this picture off the sheet" aria-label="Remove picture">×</button>`}${dimFig(x)}${x.caption ? `<figcaption>${esc(x.caption)}</figcaption>` : ''}</figure>`)}</div>` : '<div class="ls-empty ls-nopic">No close-up yet. Add one under "Print detail box", or add a logo to a plate.</div>'}
         ${sizeList.length ? `<div class="ls-sizes"><b>Plate sizes (W × L):</b>${sizeList.map((r) => `<span class="ls-sz">${esc(r.name)}${r.n > 1 ? ` (×${r.n})` : ''} — <b>${r.sz}</b>${opt.print ? '' : `<button type="button" class="ls-szx in" data-szx="${r.idx.join(',')}" title="Hide this size" aria-label="Hide size">×</button>`}</span>`).join('')}</div>` : ''}
         ${!opt.print && hiddenSz ? `<div class="ls-picshow"><button type="button" class="linklike" data-szshow="1">Show ${hiddenSz} hidden size${hiddenSz > 1 ? 's' : ''}</button></div>` : ''}
         ${!opt.print && d.detailLogos !== false && hiddenLogos.size ? `<div class="ls-picshow"><button type="button" class="linklike" data-picshow="1">Show ${hiddenLogos.size} hidden logo${hiddenLogos.size > 1 ? 's' : ''}</button></div>` : ''}
@@ -1969,7 +1977,8 @@ function dieTwo(d, selIdx, opt) {
   const g = geom(d), H0 = opt.H || 270, k = dieScale(g.totL, sum(g.rows), H0);
   const vb1 = Math.ceil(64 + g.totL * k + 48); let vb2 = Math.max(330, 1000 - vb1 - 14);
   const H1 = sum(g.rows) * k; // picture 2 as tall as the sheet
-  const two = drawing(boxView(d), -1, Math.max(180, H1 * 1.25), false, vb2 - 64 - 70, vb2).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
+  const bx0 = d.dieBoxDims === 'hide' ? 14 : 64; // measurements hidden: nothing is drawn left of the box, so it gets that room too
+  const two = drawing({ ...boxView(d), ...(bx0 !== 64 ? { forceX0: bx0 } : {}) }, -1, Math.max(180, H1 * 1.4), false, vb2 - bx0 - 62, vb2).replace(/ data-(?:hpi|edit)="[^"]*"/g, '').replace('<svg class="ls-svg"', '<svg class="ls-svg" data-box="1"');
   const n = dieGeom(d).uL * dieGeom(d).uW;
   { const vw = +((two.match(/viewBox="0 0 (\d+(?:\.\d+)?)/) || [])[1]); if (vw > 0) vb2 = vw; } // the box picture's own width: the two pictures share the row by what they really use
   return `<div class="ls-two">
@@ -2003,7 +2012,7 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
   const R = rows.map((r, i) => { const h = (wts[i] / ws) * H; const o = { y: yy, h, m: yy + h / 2 }; yy += h; return o; });
   const scores = [0]; lp.forEach((v) => scores.push(scores[scores.length - 1] + v));
   const pp = new Set(d.printPanels || []);
-  const o = [];
+  const o = []; o.hl = []; o.vl = []; // o.hl: red / purple lines across; o.vl: up / down numbers that can slide along their arrow
   if (d.bgImg) o.push(`<image class="ls-bg" href="${d.bgImg}" x="${x0}" y="${y0}" width="${(x1 - x0).toFixed(1)}" height="${H.toFixed(1)}" preserveAspectRatio="none" opacity=".9" style="mix-blend-mode:multiply"/>`);
   const RED = '#c0392b', BLUE = '#1565c0', GREEN = '#1e8e3e', PURPLE = '#7b2cbf', INK = '#222', DASH = 'stroke-dasharray="6 4"';
   const t = (x, y, s, a = {}) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${a.size || 10}" fill="${a.fill || INK}" text-anchor="${a.anchor || 'middle'}"${a.weight ? ` font-weight="${a.weight}"` : ''}${a.tr ? ` transform="${a.tr}"` : ''}>${esc(s)}</text>`;
@@ -2318,8 +2327,10 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
         o.push(`<line x1="${xv.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${xv.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${VC}" stroke-width="1" marker-start="url(#${uid}${vm})" marker-end="url(#${uid}${vm})"/>`);
         const lab = q(gIn), lw = lab.length * 5.4 + 8, ly = (ya + yb2) / 2;
         // number to the right of the arrow (remembered so the red numbers keep clear of it)
-        (blueLabs[p.panel] = blueLabs[p.panel] || []).push({ x1: xv + 3, x2: xv + 3 + lw, y: ly + 3.4 });
-        o.push(`<rect x="${(xv + 3).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".9"/>` + t(xv + 3 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: VC, weight: 700 }), '<!--/e-->');
+        const bl = { x1: xv + 3, x2: xv + 3 + lw, y: ly + 3.4 }; (blueLabs[p.panel] = blueLabs[p.panel] || []).push(bl);
+        const mkV = (yy) => `<g data-dl="1"><rect x="${(xv + 3).toFixed(1)}" y="${(yy - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff"/>` + t(xv + 3 + lw / 2, yy + 3.4, lab, { size: 9.5, fill: VC, weight: 700 }) + '</g>';
+        o.vl.push({ k: o.length, ya: ya + 7, yb: yb2 - 7, ly, mk: mkV, bl, x1: xv - 1, x2: xv + 3 + lw });
+        o.push(mkV(ly), '<!--/e-->');
       });
     }
     if (p.i === selIdx) { // resize handles: right edge = width, bottom edge = height
@@ -2348,8 +2359,10 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       const xm = (Math.max(A.bx0, B.bx0) + Math.min(A.bx1, B.bx1)) / 2, ya = A.by1, yb2 = B.by0;
       o.push(`<line x1="${xm.toFixed(1)}" y1="${(ya + 0.5).toFixed(1)}" x2="${xm.toFixed(1)}" y2="${(yb2 - 0.5).toFixed(1)}" stroke="${PURPLE}" stroke-width="1" marker-start="url(#${uid}lap)" marker-end="url(#${uid}lap)"/>`);
       const lab = q(gIn), lw = lab.length * 5.4 + 8, ly = (ya + yb2) / 2;
-      (blueLabs[i] = blueLabs[i] || []).push({ x1: xm + 3, x2: xm + 3 + lw, y: ly + 3.4 });
-      o.push(`<rect x="${(xm + 3).toFixed(1)}" y="${(ly - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff" fill-opacity=".9"/>` + t(xm + 3 + lw / 2, ly + 3.4, lab, { size: 9.5, fill: PURPLE, weight: 700 }));
+      const bl = { x1: xm + 3, x2: xm + 3 + lw, y: ly + 3.4 }; (blueLabs[i] = blueLabs[i] || []).push(bl);
+      const mkV = (yy) => `<g data-dl="1"><rect x="${(xm + 3).toFixed(1)}" y="${(yy - 6).toFixed(1)}" width="${lw.toFixed(1)}" height="12" fill="#fff"/>` + t(xm + 3 + lw / 2, yy + 3.4, lab, { size: 9.5, fill: PURPLE, weight: 700 }) + '</g>';
+      o.vl.push({ k: o.length, ya: ya + 7, yb: yb2 - 7, ly, mk: mkV, bl, x1: xm - 1, x2: xm + 3 + lw });
+      o.push(mkV(ly));
     });
   }
   // gaps: from the nearest score (or plate) on the left of each plate, and from the last plate to the next score
@@ -2386,11 +2399,21 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       if (gap > 0.01 && !hidSide(p, 'left')) gapMark(o, xs, p.xa, y, (isEst(p) ? '≈' : '') + q(gap), p.kind === 'hole' ? GREEN : fromPlate ? PURPLE : RED, t, arrow, topY, p.vdim ? p.xa - 12 : null, placed, botY);
       prevEnd = Math.max(prevEnd ?? -Infinity, p.e); prevDim = p.dimR || 0; prev = p;
       // gap to the next score, when that score comes before the next plate
-      const next = row.slice(k + 1).find((n) => n.s >= p.e - 1e-6), scR = scores.find((s) => s >= p.e - 1e-6) ?? totL;
+      // (an item further along that sits above / below this one, not beside it, does not count: this one still gets its own right distance,
+      // unless that line would run through another item)
+      const runsThrough = (n) => n.yt !== undefined && p.cy > n.yt - 2 && p.cy < n.yb + 2;
+      const next = row.slice(k + 1).find((n) => n.s >= p.e - 1e-6 && (sideBySide(p, n) || runsThrough(n))), scR = scores.find((s) => s >= p.e - 1e-6) ?? totL;
       if ((!next || scR <= next.s + 1e-6) && scR - p.e > 0.01 && p.kind !== 'hole' && !hidSide(p, 'right')) { /* a hand hole is measured from the left only */ gapMark(o, X(scR) - p.xb >= 8 ? p.xb : X(scR) - (p.xb - (p.dimR || 0)) >= 4 ? p.xb - (p.dimR || 0) : Math.min(X(p.e), X(scR) - 2), X(scR), y, (isEst(p) ? '≈' : '') + q(scR - p.e), p.kind === 'hole' ? GREEN : RED, t, arrow, topY, null, placed, botY); prevEnd = scR; prevDim = 0; }
     });
   }
 
+  // an up / down number never sits on a line running across: slide it along its own arrow to a clear spot
+  { const crosses = (yy, L) => o.hl.some((h) => h.y > yy - 8 && h.y < yy + 8 && Math.min(h.x2, L.x2) - Math.max(h.x1, L.x1) > 0);
+    for (const L of o.vl) { if (!o[L.k] || !crosses(L.ly, L)) continue;
+      let ny; for (let dd = 3; dd <= L.yb - L.ya && ny === undefined; dd += 3) ny = [L.ly - dd, L.ly + dd].find((yy) => yy >= L.ya && yy <= L.yb && !crosses(yy, L) && !o.vl.some((M) => M !== L && o[M.k] && M.x1 < L.x2 && M.x2 > L.x1 && Math.abs(M.ly - yy) < 13));
+      if (ny !== undefined) { o[L.k] = L.mk(ny); L.ly = ny; L.bl.y = ny + 3.4; } } }
+  // numbers on top of every line, so a line never runs through a number (it goes behind it)
+  { const labs = [], rest = []; for (const x of o) (typeof x === 'string' && x.startsWith('<g data-dl')) ? labs.push(x) : rest.push(x); o.length = 0; o.push(...rest, ...labs); }
   const mk = (id, c) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="${c}"/></marker>`;
   return `<svg class="ls-svg" data-x0="${x0}" data-x1="${x1}" data-totl="${totL}" data-rowsin="${rows.join(',')}" data-rows="${R.map((r) => r.y.toFixed(1) + ',' + r.h.toFixed(1)).join(';')}" viewBox="0 0 ${vbW} ${yb + (d.estNote ? 44 : 36)}"${d.solo || (DC && d.dieHideBox === 'yes') ? ` width="${vbW}" height="${yb + (d.estNote ? 44 : 36)}"` : ''} xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif"><defs>${mk(uid + 'lak', INK)}${mk(uid + 'lar', RED)}${mk(uid + 'lab', BLUE)}${mk(uid + 'lag', GREEN)}${mk(uid + 'lap', PURPLE)}</defs>${o.join('')}</svg>`;
 }
@@ -2430,7 +2453,8 @@ function rowEnds(d, n, lp, X, x0, x1, tab) {
 }
 function gapMark(o, xa, xb, y, label, c, t, arrow, topY = null, maxRight = null, placed = null, botY = null) {
   if (xb - xa < 1.5) return;
-  const w = label.length * 5.4 + 8, cx = (xa + xb) / 2;
+  const w = label.length * 5.4 + 8; let cx = (xa + xb) / 2;
+  if (o.hl) o.hl.push({ x1: xa, x2: xb, y });
   if (xb - xa >= 8) o.push(arrow(xa + 1, xb - 1, y, c));
   else o.push(`<line x1="${xa.toFixed(1)}" y1="${y.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="2"/>`); // too tight for arrowheads
   if (xb - xa < w + 14) { // short gap: label goes at the top of the panel (clear of the plate) so the arrow stays visible
@@ -2439,14 +2463,16 @@ function gapMark(o, xa, xb, y, label, c, t, arrow, topY = null, maxRight = null,
     const hits = (yy) => placed && placed.some((b) => Math.abs(b.y - yy) < 11 && lx - w / 2 < b.x2 + 2 && lx + w / 2 > b.x1 - 2);
     if (hits(ly) && botY !== null && !hits(botY)) ly = botY;
     if (placed) placed.push({ x1: lx - w / 2, x2: lx + w / 2, y: ly });
-    o.push(`<rect x="${(lx - w / 2).toFixed(1)}" y="${(ly - 9).toFixed(1)}" width="${w.toFixed(1)}" height="11" fill="#fff" fill-opacity=".85"/>`);
-    o.push(t(lx, ly, label, { size: 9, fill: c, weight: 700 }));
+    o.push(`<g data-dl="1"><rect x="${(lx - w / 2).toFixed(1)}" y="${(ly - 9).toFixed(1)}" width="${w.toFixed(1)}" height="11" fill="#fff"/>` + t(lx, ly, label, { size: 9, fill: c, weight: 700 }) + '</g>');
     const below = ly > y;
     if (Math.abs(y - ly) > 14 || lx !== cx) o.push(`<line x1="${lx.toFixed(1)}" y1="${(below ? ly - 10 : ly + 2).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(below ? y + 2 : y - 2).toFixed(1)}" stroke="${c}" stroke-width=".6" stroke-dasharray="2 2"/>`);
     return;
   }
-  o.push(`<rect x="${(cx - w / 2).toFixed(1)}" y="${(y - 6.5).toFixed(1)}" width="${w.toFixed(1)}" height="13" fill="#fff"/>`);
-  o.push(t(cx, y + 3.5, label, { size: 9.5, fill: c, weight: 700 }));
+  // keep the number off an up / down number that sits on this line: slide it along the line
+  const hitsB = (xx) => placed && placed.some((b) => Math.abs(b.y - (y + 3.5)) < 12 && xx - w / 2 < b.x2 + 3 && xx + w / 2 > b.x1 - 3);
+  if (hitsB(cx)) { for (let dd = 6; dd < (xb - xa) / 2; dd += 6) { const ok = [cx - dd, cx + dd].find((xx) => xx - w / 2 > xa + 6 && xx + w / 2 < xb - 6 && !hitsB(xx)); if (ok !== undefined) { cx = ok; break; } } }
+  if (placed) placed.push({ x1: cx - w / 2, x2: cx + w / 2, y: y + 3.5 });
+  o.push(`<g data-dl="1"><rect x="${(cx - w / 2).toFixed(1)}" y="${(y - 6.5).toFixed(1)}" width="${w.toFixed(1)}" height="13" fill="#fff"/>` + t(cx, y + 3.5, label, { size: 9.5, fill: c, weight: 700 }) + '</g>');
 }
 
 // Word wrap that splits words longer than a line instead of cutting them off.
