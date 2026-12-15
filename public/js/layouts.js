@@ -708,7 +708,8 @@ export function render(v) {
     if (dp && dp.dataset.diepic === 'dims') { L.dieBoxDims = L.dieBoxDims === 'hide' ? '' : 'hide'; update(); return; }
     if (dp) { const a = dp.dataset.diepic; L.dieHideSheet = a === 'hidesheet' ? 'yes' : ''; L.dieHideBox = a === 'hidebox' ? 'yes' : ''; paintDie(); update(); return; }
     const b3e = e.target.closest('[data-b3]');
-    if (b3e) { const a = b3e.dataset.b3; L.box3d = a === 'off' ? 'off' : a === 'on' ? '' : String(((+L.box3d || 0) + 1) % 4); update(); return; }
+    if (b3e) { const a = b3e.dataset.b3, k3 = parseInt(L.box3d, 10) || 0, f3 = /f/.test(L.box3d || '');
+      L.box3d = a === 'off' ? 'off' : a === 'on' ? '' : a === 'flip' ? String(k3) + (f3 ? '' : 'f') : String((k3 + 1) % 4) + (f3 ? 'f' : ''); update(); return; }
     const px = e.target.closest('[data-picx]');
     if (px) {
       const k = px.dataset.picx, n = +k.slice(1);
@@ -1857,7 +1858,7 @@ function sheetHtml(d, selIdx = -1, opt = {}) {
 }
 
 // ---- 3D picture of the box (regular 4-panel boxes): the flat layout folded up, seen from one corner ----
-// d.box3d: '' / '1' / '2' / '3' = which panel is in front (Turn box), 'off' = hidden
+// d.box3d: '' / '1' / '2' / '3' = which panel is in front (Turn box), plus 'f' = turned upside down (Flip); 'off' = hidden
 function box3dSvg(d, print) {
   if (dieOn(d) || d.box3d === 'off') return '';
   const g = geom(d), lp = g.lp; let body = lp.slice(), off = 0;
@@ -1866,8 +1867,10 @@ function box3dSvg(d, print) {
   if (body.length !== 4 || body.some((v) => !(v > 0))) return '';
   const rows = g.rows, flaps = rows.length >= 3 ? new Set([0, rows.length - 1]) : g.flap;
   let bi = rows.findIndex((v, i) => !flaps.has(i)); if (bi < 0) bi = 0;
-  const D = rows[bi], top = bi > 0 && flaps.has(bi - 1) ? bi - 1 : null, h0 = top !== null ? rows[top] : 0;
-  const k = (+d.box3d || 0) % 4, at = (j) => (k + j) % 4, Lf = body[at(0)], Ws = body[at(1)];
+  // flipped upside down (turned over front to back): the bottom flaps are on top, each side shows upside down, left and right swap
+  const flip = /f/.test(d.box3d || '');
+  const D = rows[bi], top = flip ? (flaps.has(bi + 1) && bi + 1 < rows.length ? bi + 1 : null) : bi > 0 && flaps.has(bi - 1) ? bi - 1 : null, h0 = top !== null ? rows[top] : 0;
+  const k = (parseInt(d.box3d, 10) || 0) % 4, at0 = (j) => (k + j) % 4, at = (j) => at0(flip ? (4 - j) % 4 : j), Lf = body[at(0)], Ws = body[at(1)];
   const C = 0.866, S2 = 0.5, P = ([x, y, z]) => [(x + y) * C, (x - y) * S2 - z];
   const add = (a, b, m = 1) => a.map((v, i) => v + b[i] * m), up = [0, 0, 1];
   // front, right, back, left: start corner, direction along the panel, outward side
@@ -1884,7 +1887,8 @@ function box3dSvg(d, print) {
       const mid = (sp[0] + sp[1]) / 2; if (mid < a || mid >= a + len) return;
       const w = sp[1] - sp[0], ang = angleOf(p), side = ang === 90 || ang === 270, ir = p.img ? ratioOf(p.img) : 0;
       const h = p.kind === 'bmc' ? BMC_IN : pin(p.plen) > 0 ? pin(p.plen) : p.img && ir ? (side ? w / ir : w * ir) : p.kind === 'text' ? Math.min(rh * 0.5, textIn(p)) : Math.min(rh * 0.6, 3);
-      const cx = mid - a, cy = rh * (0.5 + Math.max(-0.5, Math.min(0.5, +p.dy || 0))), vw = side ? h : w, vh = side ? w : h;
+      let cx = mid - a, cy = rh * (0.5 + Math.max(-0.5, Math.min(0.5, +p.dy || 0))); const vw = side ? h : w, vh = side ? w : h;
+      if (flip) { cx = len - cx; cy = rh - cy; }
       let inner = '';
       if (p.kind === 'bmc') inner = `<circle r=".5" fill="none" stroke="#111" stroke-width=".06"/><text y=".1" font-size=".28" text-anchor="middle" font-weight="700" fill="#111">BMC</text>`;
       else if (p.kind === 'hole') inner = `<rect x="${(-vw / 2).toFixed(3)}" y="${(-vh / 2).toFixed(3)}" width="${vw.toFixed(3)}" height="${vh.toFixed(3)}" rx="${(Math.min(vw, vh) / 2).toFixed(3)}" fill="#3a2a16"/>`;
@@ -1894,7 +1898,7 @@ function box3dSvg(d, print) {
         const fs = Math.max(0.15, Math.min((vh * 0.85) / lines.length / 1.2, vw / (Math.max(...lines.map((l) => l.length)) * 0.58)));
         inner = lines.map((l, j) => `<text y="${((j - (lines.length - 1) / 2) * fs * 1.2 + fs * 0.35).toFixed(3)}" font-size="${fs.toFixed(3)}" text-anchor="middle" font-weight="700" fill="#111">${esc(l)}</text>`).join('');
       }
-      out.push(`<g class="b3p${inkCls(d, p)}"${inkSty(d, p)} transform="translate(${cx.toFixed(3)} ${cy.toFixed(3)}) rotate(${ang})">${inner}</g>`);
+      out.push(`<g class="b3p${inkCls(d, p)}"${inkSty(d, p)} transform="translate(${cx.toFixed(3)} ${cy.toFixed(3)}) rotate(${(ang + (flip ? 180 : 0)) % 360})">${inner}</g>`);
     });
     return out.join('');
   };
@@ -1909,7 +1913,8 @@ function box3dSvg(d, print) {
   facePic(0, '#d9b27c'); facePic(1, '#c39a62');
   // top: open (no top flaps) or closed with the two outer flaps (on the longer panels) meeting in the middle
   const T = [[0, 0, D], [Lf, 0, D], [Lf, Ws, D], [0, Ws, D]];
-  if (top === null) { o.push(poly(T, '#8a6a3e')); o.push(poly([[0.4, 0.4, D], [Lf - 0.4, 0.4, D], [Lf - 0.4, Ws - 0.4, D], [0.4, Ws - 0.4, D]], '#6f5330')); }
+  if (top === null && flip) o.push(poly(T, '#e7c995')); // upside down with no bottom flaps drawn: a plain bottom
+  else if (top === null) { o.push(poly(T, '#8a6a3e')); o.push(poly([[0.4, 0.4, D], [Lf - 0.4, 0.4, D], [Lf - 0.4, Ws - 0.4, D], [0.4, Ws - 0.4, D]], '#6f5330')); }
   else {
     o.push(poly(T, '#e7c995'));
     const outer = body[at(0)] >= body[at(1)] ? [0, 2] : [1, 3];
@@ -1945,7 +1950,7 @@ function box3dSvg(d, print) {
   const pts = [[0, 0, 0], [Lf, 0, 0], [Lf, Ws, 0], [0, Ws, 0]].flatMap((q) => [P(q), P(add(q, up, D))]).concat(extra);
   const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), pad = Math.max(Lf, Ws, D) * 0.03;
   const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + 2 * pad, Math.max(...ys) - Math.min(...ys) + 2 * pad].map((v) => v.toFixed(2)).join(' ');
-  return `<div class="ls-box ls-3dbox"><div class="ls-bh">3D VIEW${print ? '' : `<span class="ls-3db"><button type="button" class="ls-3dturn" data-b3="turn" title="Turn the box to see the next side">↻ Turn</button><button type="button" class="ls-picx in" data-b3="off" title="Take the 3D view off the sheet" aria-label="Hide 3D view">×</button></span>`}</div>
+  return `<div class="ls-box ls-3dbox"><div class="ls-bh">3D VIEW${print ? '' : `<span class="ls-3db"><button type="button" class="ls-3dturn" data-b3="turn" title="Turn the box to see the next side">↻ Turn</button><button type="button" class="ls-3dturn${/f/.test(d.box3d || '') ? ' on' : ''}" data-b3="flip" title="Turn the box upside down to see the bottom">⇅ Flip</button><button type="button" class="ls-picx in" data-b3="off" title="Take the 3D view off the sheet" aria-label="Hide 3D view">×</button></span>`}</div>
     <svg class="ls-3dsvg" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif">${o.join('')}</svg></div>`;
 }
 
