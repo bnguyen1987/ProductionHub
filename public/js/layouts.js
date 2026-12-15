@@ -1706,7 +1706,7 @@ async function readLayout(input) {
           // by colour later, which keeps the die's own lines whole; the AI's boxes can cut through them)
           const bluish = (() => { const x0 = Math.round(b[0] * c.width), y0 = Math.round(b[1] * c.height), ww = Math.max(1, Math.round((b[2] - b[0]) * c.width)), hh = Math.max(1, Math.round((b[3] - b[1]) * c.height));
             const d0 = cx.getImageData(x0, y0, ww, hh).data; let n = 0, tot = 0; for (let k = 0; k < d0.length; k += 16) { tot++; if (d0[k + 2] > d0[k] + 25 && d0[k + 2] > 70 && d0[k + 2] < 245) n++; } return n / Math.max(1, tot) > 0.002; })();
-          if (!bluish) arr(r.die_drawing.erase).forEach((eb) => { const e2 = Array.isArray(eb) && eb.map(Number); if (!e2 || e2.length !== 4 || !e2.every(isFinite)) return;
+          if (!bluish) arr(r.die_drawing.erase).slice(0, 60).forEach((eb) => { const e2 = Array.isArray(eb) && eb.map(Number); if (!e2 || e2.length !== 4 || !e2.every(isFinite)) return;
             cx.fillRect(Math.min(e2[0], e2[2]) * c.width, Math.min(e2[1], e2[3]) * c.height, Math.abs(e2[2] - e2[0]) * c.width, Math.abs(e2[3] - e2[1]) * c.height); });
           let url = toLogo(c, b[0] * c.width, b[1] * c.height, (b[2] - b[0]) * c.width, (b[3] - b[1]) * c.height, false, false, +r.die_drawing.rotation || 0, 1600);
           if (url) { try { url = await straightenTrim(url); } catch { /* keep it as cut */ } L.dieImg = url; paintDie(); update(); }

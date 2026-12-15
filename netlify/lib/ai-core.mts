@@ -55,7 +55,7 @@ printed_panels: 1-based numbers of the width panels that receive print.
 plates: each print plate / copy block. panel = the 1-based width panel it sits on. start_in = inches from the LEFT edge of the blank to the left side of the plate (if the sheet says "start print 18 in from the score" and that score is at 4 3/4, start_in is 22.75). width_in = plate length along the sheet; if not given, work it out from the stated gaps ("60 in between plates") or estimate. text = the copy on the plate in a few words. upside_down = true if the copy is printed upside down on the drawing.
 Return strict JSON only, no markdown fences, no commentary:
 {"customer":string|null,"ship_to":string|null,"file_no":string|null,"spec_no":string|null,"plate_no":string|null,"design_no":string|null,"ident":string|null,
-"style":string|null,"joint":"glue|stitch|tape"|null,"shows_mm":boolean|null,"die_cut":boolean|null,"die_blank_width_in":number|null,"die_blank_length_in":number|null,"sheet_width_in":number|null,"sheet_length_in":number|null,"up_across_length":number|null,"up_across_width":number|null,"corr_direction":"down|across"|null,"lead_edge":"top|bottom|left|right"|null,"die_no":string|null,"die_panels_length_in":number[]|null,"die_panels_width_in":number[]|null,"die_pages":{"production_card":number|null,"die_drawing":number|null,"print_layout":number|null}|null,"die_left_panel":string|null,"die_top_panel":string|null,"die_style":"retf|retfd|rett|rettd|ret|rst|rerst|dst|klik|gif|hsc|rsc|ste|rte|ttab"|null,"die_drawing":{"file":number,"page":number,"box":[x0,y0,x1,y1],"rotation":0|90|180|270,"erase":[[x0,y0,x1,y1]]}|null,"slots":boolean|null,"slots_at":"flap_rows|end_panels"|null,"size":string|null,"board":string|null,"blank_width":string|null,"blank_length":string|null,
+"style":string|null,"joint":"glue|stitch|tape"|null,"shows_mm":boolean|null,"die_cut":boolean|null,"die_blank_width_in":number|null,"die_blank_length_in":number|null,"sheet_width_in":number|null,"sheet_length_in":number|null,"up_across_length":number|null,"up_across_width":number|null,"corr_direction":"down|across"|null,"lead_edge":"top|bottom|left|right"|null,"die_no":string|null,"die_panels_length_in":number[]|null,"die_panels_width_in":number[]|null,"die_pages":{"production_card":number|null,"die_drawing":number|null,"print_layout":number|null}|null,"die_left_panel":string|null,"die_top_panel":string|null,"die_style":"retf|retfd|rett|rettd|ret|rst|rerst|dst|klik|gif|hsc|rsc|ste|rte|ttab"|null,"slots":boolean|null,"slots_at":"flap_rows|end_panels"|null,"size":string|null,"board":string|null,"blank_width":string|null,"blank_length":string|null,
 "print":string|null,"routing":string|null,"view":"Outside|Inside"|null,
 "width_panels":[string],"length_panels":[string],"printed_panels":[number],
 "plates":[{"panel":number,"length_panel":number|null,"align":"left|center|right","offset_in":number|null,"start_in":number|null,"width_in":number|null,"height_in":number|null,"text":string,"upside_down":boolean,"turn":0|90|180|270,"ink":string|null,"die_x_in":number|null,"die_y_in":number|null,"source":{"file":number,"page":number,"box":[left,top,right,bottom],"rotation":0|90|180|270}|null}],
@@ -63,6 +63,7 @@ Return strict JSON only, no markdown fences, no commentary:
 "texts":[{"panel":number,"length_panel":number|null,"align":"left|center|right","offset_in":number|null,"start_in":number|null,"text":string,"upside_down":boolean,"turn":0|90|180|270}],
 "hand_holes":[{"panel":number,"length_panel":number|null,"align":"left|center|right","offset_in":number|null,"start_in":number|null,"width_in":number|null,"height_in":number|null,"top_in":number|null,"type":"cut|hinge","hinge":"top|bottom"}],
 "notes":[string],"changes":[string],"original_date":string|null,"sales":string|null,"designer":string|null,
+"die_drawing":{"file":number,"page":number,"box":[x0,y0,x1,y1],"rotation":0|90|180|270,"erase":[[x0,y0,x1,y1]]}|null,
 "confidence":"high|medium|low","unclear":"one short sentence on anything you could not read, or empty"}
 POSITIONS (plates, texts, BMC): print layout drawings are usually hand drawn and NOT to scale, so never measure positions off the drawing.
 - panel = the width row it sits in (1 = top flap row, then body, then bottom flap).
@@ -82,6 +83,8 @@ BMC = Box Maker's (Manufacturer's) Certificate stamp. It is often only a handwri
 texts: other short words the old sheet places ON the blank drawing that are not print plates (e.g. "THIS SIDE UP" marks or handwritten callouts that belong on a panel). Leave empty if none; general instructions go in notes.
 Hand holes (an oval / slot cut through the board, often marked "H.H." or "hand hole"): list each one in hand_holes, placed like plates; type "hinge" when it is a flap left on along one straight edge (hinged / perforated / "push-in"), with hinge = the side where its STRAIGHT fold / score edge is (the rounded edge is on the other side; judge after righting a sideways scan). top_in = inches from the top score of its panel down to the hole, when shown. Do not list them as plates.
 Keep it short: at most 12 plates, 12 texts and 12 notes, 6 hand holes, each a few words. Never repeat an item. Ignore rows of #, dots or dashes (they are drawing marks).
+Write the keys in the order shown: die_drawing near the end. die_drawing.erase: at most 40 boxes, one per dimension mark / note (merge marks that sit together); never repeat a box.
+The file name can hold the spec number (e.g. "SPEC__95099.pdf" → 95099): use it to check a handwritten Spec #.
 size is the box size as written (L x W x D). print is like "1 color - BLACK ink". notes are short production/print notes in plain words (one idea each). Use null when a value is not on the sheet.`;
 
 
@@ -123,7 +126,7 @@ export async function runAi(task: string, files: any[]): Promise<{ status: numbe
     : { type: "image", source: { type: "base64", media_type: f.mediaType, data: f.data } };
   const content: any[] = [];
   files.forEach((f, i) => {
-    if (files.length > 1) content.push({ type: "text", text: `Attachment ${i + 1}${f.name ? ` (${String(f.name).slice(0, 80)})` : ""}:` });
+    content.push({ type: "text", text: `Attachment ${i + 1}${f.name ? ` (${String(f.name).slice(0, 80)})` : ""}:` });
     content.push(blockOf(f));
   });
   try {
@@ -131,7 +134,7 @@ export async function runAi(task: string, files: any[]): Promise<{ status: numbe
     // Streamed, so a long read (busy scans take over a minute) is not cut off by the 60 s limit on a single wait.
     const stream = client.messages.stream({
       model: MODEL,
-      max_tokens: task === "layout" ? 16000 : 1200,
+      max_tokens: task === "layout" ? 24000 : 1200,
       messages: [{ role: "user", content: [...content, { type: "text", text: PROMPTS[task] }] }],
     });
     const msg: any = await stream.finalMessage();

@@ -19,7 +19,7 @@ export default async (req: Request) => {
       if (!okId(id)) return Response.json({ error: "Bad id" }, { status: 400 });
       const job: any = await blobs.get("job/" + id, { type: "json" });
       if (!job) return Response.json({ error: "Job not found" }, { status: 404 });
-      if (job.status === "running" && Date.now() - job.at > 4 * 60 * 1000) return Response.json({ status: "error", error: "The AI took too long. Try again." });
+      if (job.status === "running" && Date.now() - job.at > 6 * 60 * 1000) return Response.json({ status: "error", error: "The AI took too long. Try again." });
       return Response.json(job);
     }
     if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
