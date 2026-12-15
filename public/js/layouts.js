@@ -2274,11 +2274,6 @@ function drawing(d, selIdx = -1, drawH = 270, editable = false, wAvail = 786, vb
       : lines.map((ln, k) => t(p.ta === 'left' ? vxa + 4 : p.ta === 'right' ? vxb - 4 : cx, y1 + k * lh, ln, { size: fs, weight: 600, anchor: p.ta === 'left' ? 'start' : p.ta === 'right' ? 'end' : 'middle' })).join('');
     if (p.kind === 'hole') o.push(`<g class="ls-plate" data-pi="${p.i}">${holeSvg(p, xa, y, bw, h)}</g>`); else
     o.push(`<g class="ls-plate${inkCls(d, p)}"${inkSty(d, p)} data-pi="${p.i}"><rect class="ls-pbox" x="${xa.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${p.hl ? '#ffeb3b' : '#fff'}" fill-opacity="${p.hl ? 1 : 0}" stroke="#8a96a3" stroke-width=".8" stroke-dasharray="3 3"/><g${rot(cx, ym)}>${txt}</g></g>`);
-    // printed upside down: a tag on the top edge of the plate so nobody misses it (on screen and printed)
-    if ((p.kind === 'plate' || p.kind === 'text') && angleOf(p) === 180) {
-      const tg = '\u21BB UPSIDE DOWN', tw = tg.length * 4.9 + 8, ty = y - 4;
-      o.push(`<g data-dl="1" class="ls-upd"><rect x="${(cx - tw / 2).toFixed(1)}" y="${(ty - 5.5).toFixed(1)}" width="${tw.toFixed(1)}" height="11" rx="2.5" fill="#c2410c"/>` + t(cx, ty + 3, tg, { size: 7.5, weight: 800, fill: '#fff' }) + '</g>');
-    }
     selBox(xa, y, xb - xa, h);
     // plate length (its width along the sheet): arrow across the plate, under it (or over it when there is no room)
     const pw = pin(p.width);
