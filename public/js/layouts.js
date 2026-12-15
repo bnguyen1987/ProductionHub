@@ -1949,7 +1949,10 @@ function box3dSvg(d, print) {
   });
   const pts = [[0, 0, 0], [Lf, 0, 0], [Lf, Ws, 0], [0, Ws, 0]].flatMap((q) => [P(q), P(add(q, up, D))]).concat(extra);
   const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), pad = Math.max(Lf, Ws, D) * 0.03;
-  const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + 2 * pad, Math.max(...ys) - Math.min(...ys) + 2 * pad].map((v) => v.toFixed(2)).join(' ');
+  // the box itself sits in the middle (the size tags stick out more on one side: the other side gets the same room)
+  const bxs = [[0, 0, 0], [Lf, 0, 0], [Lf, Ws, 0], [0, Ws, 0]].map((q) => P(q)[0]), bcx = (Math.min(...bxs) + Math.max(...bxs)) / 2;
+  const half = Math.max(bcx - Math.min(...xs), Math.max(...xs) - bcx) + pad;
+  const vb = [bcx - half, Math.min(...ys) - pad, 2 * half, Math.max(...ys) - Math.min(...ys) + 2 * pad].map((v) => v.toFixed(2)).join(' ');
   return `<div class="ls-box ls-3dbox"><div class="ls-bh">3D VIEW${print ? '' : `<span class="ls-3db"><button type="button" class="ls-3dturn" data-b3="turn" title="Turn the box to see the next side">↻ Turn</button><button type="button" class="ls-3dturn${/f/.test(d.box3d || '') ? ' on' : ''}" data-b3="flip" title="Turn the box upside down to see the bottom">⇅ Flip</button><button type="button" class="ls-picx in" data-b3="off" title="Take the 3D view off the sheet" aria-label="Hide 3D view">×</button></span>`}</div>
     <svg class="ls-3dsvg" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif">${o.join('')}</svg></div>`;
 }
