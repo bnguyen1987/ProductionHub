@@ -752,3 +752,5 @@ details.fold[open]{padding-bottom:16px}
 .lsheet .ls-updtag{position:relative;display:inline-block;margin-top:9px;padding:1px 6px;border-radius:3px;background:#c2410c;color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.02em;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .lsheet .ls-updtag::before{content:'';position:absolute;left:50%;top:-7px;margin-left:-7px;border:7px solid transparent;border-top:0;border-bottom-color:#c2410c;-webkit-print-color-adjust:exact;print-color-adjust:exact} /* points up at the logo it belongs to */
 .lsheet .ls-3dturn.on{background:#ffd27a}
+.lsheet .ls-3dbox{display:flex;flex-direction:column}
+.lsheet .ls-3dbox .ls-3dsvg{flex:1 1 auto;min-height:0;margin:auto;padding:8px} /* the box sits in the middle of the panel, up/down and across */
