@@ -1536,7 +1536,7 @@ function startDrag(e) {
 async function aiJob(body) {
   const { id } = await api('/api/aijob', { method: 'POST', body: JSON.stringify(body) });
   const t0 = Date.now();
-  while (Date.now() - t0 < 4 * 60 * 1000) {
+  while (Date.now() - t0 < 6 * 60 * 1000) {
     await new Promise((z) => setTimeout(z, 3000));
     let j;
     try { j = await api('/api/aijob?id=' + encodeURIComponent(id)); } catch (e) { if (/not found|Bad id/i.test(e.message)) throw e; continue; }
